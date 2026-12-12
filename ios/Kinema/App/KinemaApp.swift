@@ -2,9 +2,14 @@ import SwiftUI
 
 @main
 struct KinemaApp: App {
+    @State private var app = AppModel()
+
     var body: some Scene {
         WindowGroup {
-            Text("Kinema")
+            RootView()
+                .environment(app)
+                .preferredColorScheme(.dark)
+                .tint(Palette.accent)
         }
     }
 }
