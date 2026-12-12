@@ -104,7 +104,12 @@ struct PosterButton<Menu: View>: View {
         }
         .buttonStyle(PressStyle())
         .contextMenu { menu() }
-        .onAppear { app.prefetchSoon(title) }
+        // A poster that stays on screen a moment starts loading its title; scrolling past cancels it.
+        .task(id: title.id) {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            app.prefetch(title)
+        }
     }
 }
 

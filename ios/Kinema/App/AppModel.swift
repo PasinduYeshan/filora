@@ -84,7 +84,6 @@ final class AppModel {
     /// The audio and subtitle tracks of the episode just left for the next one, by title ID.
     var carriedTracks: (titleId: String, tracks: [Track])?
 
-    @ObservationIgnored private var prefetching: [String: Task<Void, Never>] = [:]
 
     init() {
         let support = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
@@ -125,13 +124,9 @@ final class AppModel {
 
     func play(_ request: PlayRequest) { playing = request }
 
-    /// Starts loading a title shown on screen, after a moment, so opening it is quick.
-    func prefetchSoon(_ ref: TitleRef) {
-        guard prefetching[ref.id] == nil, !catalog.hasDetail(ref) else { return }
-        prefetching[ref.id] = Task { [catalog] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            catalog.prefetch(ref) { _ in }
-        }
+    /// Starts loading a title, so opening it is quick.
+    func prefetch(_ ref: TitleRef) {
+        guard !catalog.hasDetail(ref) else { return }
+        catalog.prefetch(ref) { _ in }
     }
 }

@@ -1,8 +1,546 @@
+// The title page, from android/.../ui/DetailScreen.kt at 5570daf, laid out for touch.
 import KinemaCore
+import KinemaServices
 import SwiftUI
 
-// Stub: replaced by the real screen.
+/// Detail: decide to watch this title (or one of its episodes).
 struct DetailScreen: View {
     let ref: TitleRef
-    var body: some View { Text("DetailScreen") }
+
+    @Environment(AppModel.self) private var app
+    // What is already known draws on the first frame: a title opened before, or one prefetched.
+    @State private var detail: TitleDetail?
+    @State private var complete = false
+    @State private var error: String?
+    @State private var attempt = 0
+    @State private var started = false
+
+    var body: some View {
+        Group {
+            if let d = detail {
+                DetailBody(d: d, complete: complete)
+            } else if let error {
+                Message("Couldn't load \(ref.name)", body: error, action: "Try again") { attempt += 1 }
+                    .frame(maxHeight: .infinity)
+            } else {
+                DetailPlaceholder(ref: ref)
+            }
+        }
+        .navigationTitle(detail == nil ? ref.name : "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .task(id: "\(ref.id)#\(attempt)") {
+            if !started {
+                started = true
+                detail = app.catalog.knownDetail(ref)
+                complete = app.catalog.hasDetail(ref)
+            }
+            guard !complete else { return }
+            error = nil
+            do {
+                for try await d in app.catalog.detailUpdates(ref) { detail = d }
+                complete = true
+            } catch is CancellationError {
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+    }
+}
+
+/// The card's own title and year where the page will be, while the first provider answers.
+private struct DetailPlaceholder: View {
+    let ref: TitleRef
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(ref.name).font(.largeTitle.weight(.bold)).foregroundStyle(Palette.text).lineLimit(2)
+            Text([ref.year, "Loading…"].compactMap { $0 }.joined(separator: "  ·  ")).foregroundStyle(Palette.muted)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Spacing.page)
+        .padding(.top, 40)
+    }
+}
+
+/// What a round button opens over the page.
+private enum Extra: String, Identifiable {
+    case cast = "Cast", similar = "More like this", about = "About"
+    var id: String { rawValue }
+}
+
+private struct DetailBody: View {
+    let d: TitleDetail
+    let complete: Bool
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.openURL) private var openURL
+    @State private var season: Int?
+    @State private var extra: Extra?
+
+    var body: some View {
+        let library = app.library.state
+        let title = d.ref
+        let seasons = d.seasons
+        let continueAt = continuePoint(d, library)
+        let notOut = Release.notOutYet(title, Release.today())
+        let primary = primaryTarget(continueAt, notOut)
+        let progress = primary.flatMap { library.entry(title.id, season: $0.season, episode: $0.episode) }
+        let resuming = progress.map { !$0.watched && $0.positionMs > 0 } ?? false
+        let label = primaryLabel(primary, continueAt, resuming)
+        let fraction: Double? = resuming ? progress?.durationMs.flatMap { $0 > 0 ? min(1, Double(progress!.positionMs) / Double($0)) : nil } : nil
+        let left: String? = resuming ? progress?.durationMs.map { timeLeft(max(0, $0 - progress!.positionMs)) } : nil
+        let showEpisodes = title.kind == .series && !seasons.isEmpty && title.imdbId != nil
+        let shownSeason = season ?? defaultSeason(nil, continueAt, seasons.map { SeasonCount(season: $0, episodes: d.episodesIn($0).count) }) ?? seasons.first
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Hero(d: d)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(title.name)
+                        .font(.system(size: sizeClass == .compact ? 30 : 40, weight: .bold))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(2)
+                    Text(facts(seasons).joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Palette.muted)
+                    if let story = d.description {
+                        Button { extra = .about } label: {
+                            Text(story).font(.body).foregroundStyle(Palette.text).lineLimit(3).multilineTextAlignment(.leading)
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: 680, alignment: .leading)
+                    }
+                    if notOut { ComingLine(title: title) }
+                    // How far in, on its own line above the buttons: the buttons carry one label each.
+                    if let fraction, let left {
+                        HStack(spacing: 12) {
+                            ProgressLine(fraction: fraction).frame(width: 160)
+                            Text([episodeLabel(primary?.season, primary?.episode), left].compactMap { $0 }.joined(separator: "  ·  "))
+                                .font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                        .padding(.top, 4)
+                    }
+                    actions(primary: primary, label: label)
+                        .padding(.top, 6)
+                    if title.imdbId == nil && !notOut {
+                        Text("No IMDb ID is known for this title, so sources can't be looked up.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
+                .padding(.horizontal, Spacing.page)
+                .padding(.top, -60)
+
+                if title.kind == .series && !showEpisodes && !complete {
+                    Text("Loading episodes…").foregroundStyle(Palette.muted).padding(.horizontal, Spacing.page).padding(.top, Spacing.section)
+                }
+                if showEpisodes, let shownSeason {
+                    EpisodeSection(
+                        d: d,
+                        seasons: seasons,
+                        season: Binding(get: { shownSeason }, set: { season = $0 }),
+                        current: primary
+                    )
+                    .padding(.top, Spacing.section)
+                }
+                if !d.sources.isEmpty {
+                    Text("Data from " + d.sources.joined(separator: " and "))
+                        .font(.caption).foregroundStyle(Palette.muted)
+                        .padding(.horizontal, Spacing.page).padding(.top, Spacing.section)
+                }
+            }
+            .padding(.bottom, 40)
+        }
+        .ignoresSafeArea(edges: .top)
+        .task(id: d.ref.id) { app.library.touch(title) }
+        .sheet(item: $extra) { extra in
+            ExtraSheet(d: d, extra: extra)
+        }
+    }
+
+    @ViewBuilder private func actions(primary: PlayTarget?, label: String?) -> some View {
+        let title = d.ref
+        let library = app.library.state
+        let inLibrary = library.titles.contains { $0.title.id == title.id }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: Spacing.buttons + 6) {
+                if let primary, let label {
+                    Button { app.open(.sources(primary)) } label: {
+                        Label(label, systemImage: "play.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 22).padding(.vertical, 12)
+                            .foregroundStyle(Palette.onAccent)
+                            .background(Palette.accent, in: Capsule())
+                    }
+                    .buttonStyle(PressStyle())
+                }
+                if let trailer = d.trailer, let url = URL(string: "https://www.youtube.com/watch?v=\(trailer)") {
+                    RoundAction(icon: "play.rectangle", label: "Trailer") { openURL(url) }
+                }
+                RoundAction(icon: inLibrary ? "checkmark" : "plus", label: inLibrary ? "In watchlist" : "Watchlist") {
+                    app.library.toggle(title)
+                }
+                if title.kind == .movie, primary != nil {
+                    let watched = library.entry(title.id)?.watched == true
+                    RoundAction(icon: watched ? "checkmark.circle.fill" : "checkmark.circle", label: watched ? "Watched" : "Mark watched") {
+                        app.library.setWatched(title.id, season: nil, episode: nil, watched: !watched)
+                    }
+                }
+                if app.catalog.extrasActive {
+                    RoundAction(icon: "person.2", label: "Cast") { extra = .cast }
+                    RoundAction(icon: "square.stack", label: "More like this") { extra = .similar }
+                }
+                RoundAction(icon: "info.circle", label: "About") { extra = .about }
+            }
+            .padding(.vertical, 4)
+        }
+        .scrollClipDisabled()
+    }
+
+    private func facts(_ seasons: [Int]) -> [String] {
+        let title = d.ref
+        let count = seasons.filter { $0 > 0 }.count
+        let length: String? = title.kind == .series && count > 0 ? (count == 1 ? "1 season" : "\(count) seasons") : d.runtime
+        let genres = d.genres.prefix(3).joined(separator: ", ")
+        return [title.year, length, d.rating, genres.isEmpty ? nil : genres].compactMap { $0 }
+    }
+
+    private func primaryTarget(_ continueAt: Episode?, _ notOut: Bool) -> PlayTarget? {
+        let title = d.ref
+        if notOut || title.imdbId == nil { return nil }
+        if title.kind == .movie { return PlayTarget(title: title) }
+        if let c = continueAt { return PlayTarget(title: title, season: c.season, episode: c.episode) }
+        return d.episodes.filter { $0.season > 0 }
+            .min { ($0.season, $0.episode) < ($1.season, $1.episode) }
+            .map { PlayTarget(title: title, season: $0.season, episode: $0.episode) }
+    }
+
+    private func primaryLabel(_ target: PlayTarget?, _ continueAt: Episode?, _ resuming: Bool) -> String? {
+        guard let target else { return nil }
+        if d.ref.kind == .movie { return resuming ? "Resume" : "Play" }
+        let episode = episodeLabel(target.season, target.episode) ?? ""
+        return continueAt != nil ? "Continue \(episode)" : "Play \(episode)"
+    }
+}
+
+/// The backdrop across the top, fading into the page.
+private struct Hero: View {
+    let d: TitleDetail
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        let height: CGFloat = sizeClass == .compact ? 260 : 440
+        // The image fills a fixed frame; overlays keep the fade inside that frame.
+        Palette.background
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .overlay {
+                if let bg = d.background, let url = URL(string: bg) {
+                    RemoteImage(url: url, points: 1400)
+                }
+            }
+            .overlay {
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(0.35), location: 0),
+                    .init(color: .clear, location: 0.3),
+                    .init(color: Palette.background.opacity(0.6), location: 0.7),
+                    .init(color: Palette.background, location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+            .clipped()
+    }
+}
+
+/// A round button with its name under it: on a touch screen every name shows.
+private struct RoundAction: View {
+    let icon: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 46, height: 46)
+                    .background(Color.white.opacity(0.1), in: Circle())
+                    .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                Text(label).font(.caption).lineLimit(1)
+            }
+            .foregroundStyle(Palette.text)
+            .frame(minWidth: 64)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(label)
+    }
+}
+
+/// A thin bar showing how far in: accent over a faint track.
+struct ProgressLine: View {
+    let fraction: Double
+    var square = false
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Color.white.opacity(0.3)
+                Palette.accent.frame(width: geo.size.width * min(max(fraction, 0), 1))
+            }
+        }
+        .frame(height: 4)
+        .clipShape(RoundedRectangle(cornerRadius: square ? 0 : 2))
+    }
+}
+
+/// When a title that isn't out yet comes out, where Play would be.
+private struct ComingLine: View {
+    let title: TitleRef
+    var body: some View {
+        let day = Release.fullDay(title.released)
+        let headline: String = {
+            guard let day else { return title.year.map { "Coming \($0.prefix(4))" } ?? "Coming soon" }
+            return title.kind == .movie ? "In cinemas \(day)" : "Starts \(day)"
+        }()
+        HStack(spacing: 12) {
+            Image(systemName: "calendar")
+                .foregroundStyle(Palette.accent)
+                .frame(width: 36, height: 36)
+                .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(headline).font(.headline).foregroundStyle(Palette.text)
+                Text("Not out to stream yet. Play appears here once it is.").font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+        .padding(.top, 6)
+    }
+}
+
+/// Season tabs and the season's episodes as a list: tap plays, the menu marks watched.
+private struct EpisodeSection: View {
+    let d: TitleDetail
+    let seasons: [Int]
+    @Binding var season: Int
+    let current: PlayTarget?
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        let library = app.library.state
+        let episodes = d.episodesIn(season)
+        VStack(alignment: .leading, spacing: 14) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.buttons) {
+                        ForEach(seasons, id: \.self) { s in
+                            Button { season = s } label: {
+                                VStack(spacing: 5) {
+                                    Text(s == 0 ? "Specials" : "Season \(s)")
+                                        .font(.headline)
+                                        .foregroundStyle(s == season ? Palette.text : Palette.muted)
+                                    Capsule().fill(s == season ? Palette.accent : .clear).frame(width: 28, height: 3)
+                                }
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                            }
+                            .buttonStyle(.plain)
+                            .id(s)
+                        }
+                    }
+                    .padding(.horizontal, Spacing.page - 8)
+                }
+                .onAppear { proxy.scrollTo(season, anchor: .center) }
+            }
+            LazyVStack(spacing: 4) {
+                ForEach(episodes, id: \.episode) { e in
+                    EpisodeRow(title: d.ref, e: e, progress: library.entry(d.ref.id, season: e.season, episode: e.episode),
+                               isCurrent: current?.season == e.season && current?.episode == e.episode)
+                }
+            }
+            .padding(.horizontal, Spacing.page - 10)
+            Text("Touch and hold an episode to mark it watched or unwatched.")
+                .font(.caption).foregroundStyle(Palette.muted)
+                .padding(.horizontal, Spacing.page)
+        }
+    }
+}
+
+private struct EpisodeRow: View {
+    let title: TitleRef
+    let e: EpisodeInfo
+    let progress: WatchProgress?
+    let isCurrent: Bool
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        let watched = progress?.watched == true
+        let fraction: Double? = progress.flatMap { p in
+            guard !p.watched, p.positionMs > 0, let d = p.durationMs, d > 0 else { return nil }
+            return min(1, Double(p.positionMs) / Double(d))
+        }
+        let state: String? = {
+            if watched { return "Watched" }
+            if let p = progress, p.positionMs > 0, let d = p.durationMs { return timeLeft(max(0, d - p.positionMs)) }
+            return nil
+        }()
+        let thumbWidth: CGFloat = sizeClass == .compact ? 150 : 220
+        Button { app.open(.sources(PlayTarget(title: title, season: e.season, episode: e.episode))) } label: {
+            HStack(alignment: .top, spacing: 16) {
+                ZStack(alignment: .topLeading) {
+                    if let t = e.thumbnail, let url = URL(string: t) {
+                        RemoteImage(url: url, points: thumbWidth)
+                    } else {
+                        Palette.surfaceHigh
+                    }
+                    Text("E\(e.episode)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Palette.background.opacity(0.75), in: RoundedRectangle(cornerRadius: 4))
+                        .padding(6)
+                    if watched {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Palette.background)
+                            .frame(width: 22, height: 22)
+                            .background(Palette.ok, in: Circle())
+                            .padding(6)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    if let fraction {
+                        VStack { Spacer(); ProgressLine(fraction: fraction, square: true) }
+                    }
+                }
+                .frame(width: thumbWidth, height: thumbWidth * 9 / 16)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(e.title).font(.headline).foregroundStyle(Palette.text).lineLimit(2)
+                    let meta = [e.released.map { "Aired \($0.prefix(10))" }, state].compactMap { $0 }
+                    if !meta.isEmpty {
+                        Text(meta.joined(separator: "  ·  ")).font(.footnote).foregroundStyle(isCurrent ? Palette.accent : Palette.muted)
+                    }
+                    if let overview = e.overview {
+                        Text(overview).font(.subheadline).foregroundStyle(Palette.muted).lineLimit(sizeClass == .compact ? 2 : 3)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(isCurrent ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .contextMenu {
+            Button { app.open(.sources(PlayTarget(title: title, season: e.season, episode: e.episode))) } label: {
+                Label("Play", systemImage: "play.fill")
+            }
+            Button {
+                app.library.setWatched(title.id, season: e.season, episode: e.episode, watched: !watched)
+            } label: {
+                Label(watched ? "Mark unwatched" : "Mark watched", systemImage: watched ? "circle" : "checkmark.circle")
+            }
+        }
+    }
+}
+
+/// Cast, titles like this one, or the whole story, in a sheet. Cast and More like this load when opened.
+private struct ExtraSheet: View {
+    let d: TitleDetail
+    let extra: Extra
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var cast: [CastMember]?
+    @State private var similar: [TitleRef]?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    switch extra {
+                    case .about: about
+                    case .cast: castGrid
+                    case .similar: similarGrid
+                    }
+                }
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Palette.background)
+            .navigationTitle(extra.rawValue)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Text(d.ref.name).font(.headline).foregroundStyle(Palette.muted) }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.large])
+        .task {
+            switch extra {
+            case .cast: cast = (try? await app.catalog.cast(d.ref)) ?? []
+            case .similar: similar = (try? await app.catalog.similar(d.ref)) ?? []
+            case .about: break
+            }
+        }
+    }
+
+    private var about: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            let facts = [d.ref.year, d.runtime, d.rating].compactMap { $0 }
+            if !facts.isEmpty { Text(facts.joined(separator: "  ·  ")).foregroundStyle(Palette.muted) }
+            if !d.genres.isEmpty { Text(d.genres.joined(separator: ", ")).foregroundStyle(Palette.muted) }
+            if let story = d.description { Text(story).font(.title3).foregroundStyle(Palette.text) }
+        }
+        .padding(.horizontal, Spacing.page)
+        .frame(maxWidth: 760, alignment: .leading)
+    }
+
+    @ViewBuilder private var castGrid: some View {
+        if let cast {
+            if cast.isEmpty {
+                note("No cast is listed for this title.")
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 20, alignment: .top)], spacing: 22) {
+                    ForEach(Array(cast.enumerated()), id: \.offset) { _, c in
+                        VStack(spacing: 6) {
+                            ZStack {
+                                Palette.surfaceHigh
+                                Text(c.name.split(separator: " ").prefix(2).compactMap { $0.first.map { String($0).uppercased() } }.joined())
+                                    .font(.title3.weight(.semibold)).foregroundStyle(Palette.muted)
+                                if let p = c.photo, let url = URL(string: p) { RemoteImage(url: url, points: 90) }
+                            }
+                            .frame(width: 84, height: 84)
+                            .clipShape(Circle())
+                            Text(c.name).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
+                            if let role = c.role { Text(role).font(.caption).foregroundStyle(Palette.muted).lineLimit(1) }
+                        }
+                        .multilineTextAlignment(.center)
+                    }
+                }
+                .padding(.horizontal, Spacing.page)
+            }
+        } else {
+            Loading(label: "Loading the cast…")
+        }
+    }
+
+    @ViewBuilder private var similarGrid: some View {
+        if let similar {
+            if similar.isEmpty {
+                note("No titles like this are listed.")
+            } else {
+                PosterGrid(items: similar, open: { t in
+                    dismiss()
+                    app.openTitle(t)
+                })
+            }
+        } else {
+            Loading(label: "Loading titles like this…")
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).foregroundStyle(Palette.muted).padding(.horizontal, Spacing.page)
+    }
 }
