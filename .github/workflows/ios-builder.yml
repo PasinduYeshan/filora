@@ -20,10 +20,9 @@ jobs:
        (github.event.action != 'labeled' || github.event.label.name == 'trigger-pr-builder'))
     runs-on: macos-26
     timeout-minutes: 45
-    # The Xcode the app is built and tested with locally. Xcode 26.6's compiler gives up
-    # type-checking an expression inside AetherEngine 7.82.0.
+    # The latest stable Xcode, named so a new runner default doesn't change the build.
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Core and services tests
@@ -34,6 +33,9 @@ jobs:
         if: hashFiles('ios/project.yml') != ''
         working-directory: ios
         run: brew install xcodegen && xcodegen generate
+      # Xcode 26.6's type checker gives up on a long array expression in AetherEngine
+      # 7.82.0 (Diagnostics/PerFrameBenchmark.swift) at its default limits, so the build
+      # gives it more room. Drop the two flags once AetherEngine splits that expression.
       - name: Build the app for the simulator
         if: hashFiles('ios/project.yml') != ''
         working-directory: ios
@@ -41,3 +43,4 @@ jobs:
           xcodebuild -project Kinema.xcodeproj -scheme Kinema -configuration Debug
           -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd
           ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+          'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000'
