@@ -1,0 +1,7 @@
+Kinema.xcodeproj/
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.build/
+.swiftpm/
