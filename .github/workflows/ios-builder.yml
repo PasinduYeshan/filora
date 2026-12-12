@@ -20,6 +20,10 @@ jobs:
        (github.event.action != 'labeled' || github.event.label.name == 'trigger-pr-builder'))
     runs-on: macos-26
     timeout-minutes: 45
+    # The Xcode the app is built and tested with locally. Xcode 26.6's compiler gives up
+    # type-checking an expression inside AetherEngine 7.82.0.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Core and services tests
@@ -36,4 +40,4 @@ jobs:
         run: >-
           xcodebuild -project Kinema.xcodeproj -scheme Kinema -configuration Debug
           -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd
-          CODE_SIGNING_ALLOWED=NO build
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
