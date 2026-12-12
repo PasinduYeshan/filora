@@ -71,7 +71,7 @@ struct HomeScreen: View {
             }
             .padding(.vertical, 16)
         }
-        .navigationTitle("Kinema")
+        .navigationTitle("Filora")
         .task(id: watched.map(\.id)) {
             // Genres of titles played before they were kept: one light request each, once.
             for ref in watched where app.library.state.genres[ref.id] == nil {

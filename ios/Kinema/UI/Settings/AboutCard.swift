@@ -10,13 +10,14 @@ struct AboutCard: View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
-                Text("K")
-                    .font(.system(size: 30, weight: .heavy))
-                    .foregroundStyle(Palette.onAccent)
+                Image("Mark")
+                    .resizable().scaledToFit().frame(height: 30)
                     .frame(width: 56, height: 56)
-                    .background(Palette.accent, in: RoundedRectangle(cornerRadius: 14))
+                    .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Kinema for iPad").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
+                    Text("Filora for iPad").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
+                    Text("Your stories. Your screens.").font(.footnote).foregroundStyle(Palette.muted)
                     HStack(spacing: 8) {
                         Text("Version \(version)")
                             .font(.caption.weight(.medium))

@@ -90,7 +90,7 @@ private struct SettingsHome: View {
                     TwoLines("Catalog and sources", "\((prefs.providers.first ?? .cinemeta).label) first · \(prefs.indexer.label)")
                 }
                 NavigationLink(value: SettingsPage.about) {
-                    TwoLines("About Kinema", "Version \(appVersion) · credits and help")
+                    TwoLines("About Filora", "Version \(appVersion) · credits and help")
                 }
             }
         }
@@ -319,7 +319,7 @@ private struct CatalogPage: View {
 
 private struct AboutPage: View {
     var body: some View {
-        Form { Section { AboutCard() } }.settingsPage("About Kinema")
+        Form { Section { AboutCard() } }.settingsPage("About Filora")
     }
 }
 
