@@ -1,8 +1,10 @@
 package com.yeshandev.kinematv.providers
 
+import com.yeshandev.kinematv.data.ProviderException
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.Genre
 import com.yeshandev.kinematv.model.Kind
+import com.yeshandev.kinematv.model.Listing
 import com.yeshandev.kinematv.model.Region
 import com.yeshandev.kinematv.model.Sort
 import kotlinx.coroutines.runBlocking
@@ -12,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
@@ -28,6 +31,25 @@ class TmdbBrowseTest {
     private fun reply(body: String) = server.enqueue(MockResponse.Builder().code(200).body(body).build())
 
     private val page = """{"page":2,"total_pages":3,"results":[{"id":1,"name":"One","first_air_date":"2020-01-01","poster_path":"/a.jpg"}]}"""
+
+    @Test
+    fun aTokenTmdbTurnsDownLeavesItsRowsOutUntilTheTokenChanges() = runBlocking {
+        var current = "0123456789abcdef0123456789abcdef"
+        val tmdb = Tmdb({ current }, server.url("/"))
+        assertTrue(tmdb.active && tmdb.offers(Listing.Trending))
+        server.enqueue(MockResponse.Builder().code(401).body("""{"success":false,"status_code":7}""").build())
+        try {
+            tmdb.check()
+            fail("expected CredentialRejected")
+        } catch (_: ProviderException.CredentialRejected) {
+        }
+        assertFalse(tmdb.active || tmdb.offers(Listing.Trending))
+        current = "eyJ.new.token"
+        assertTrue(tmdb.active)
+        reply("""{"success":true}""")
+        tmdb.check()
+        assertTrue(tmdb.active)
+    }
 
     @Test
     fun aGenrePageAsksDiscoverWithItsGenreOrderAndPage() = runBlocking {

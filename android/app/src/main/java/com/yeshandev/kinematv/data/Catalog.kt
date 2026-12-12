@@ -25,6 +25,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -314,6 +315,9 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
 
     /** Whether cast and More like this can be shown: they come from TMDB. */
     val extrasActive: Boolean get() = tmdb.active
+
+    /** Changes when TMDB turns a token down; screens that ask what TMDB offers read it to update. */
+    val tmdbRefused: StateFlow<String?> get() = tmdb.refused
 
     private val casts = BoundedCache<String, List<CastMember>>(TITLES_KEPT)
     private val similars = BoundedCache<String, List<TitleRef>>(TITLES_KEPT)

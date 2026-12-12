@@ -107,10 +107,12 @@ fun HomeScreen(
     val continuing = remember(library) { app.library.continueWatching(library) }
     val saved = remember(library) { library.titles.map { it.title } }
     val prefs by app.settings.state.collectAsState()
+    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
     // Trending and Top rated need a provider that has them (TMDB). Without one they are left
     // out of the list, not drawn empty: an empty row would stop Down from reaching the rows below.
-    val trending = remember(prefs.providers) { app.catalog.listingSource(Listing.Trending) != null }
-    val topRated = remember(prefs.providers) { app.catalog.listingSource(Listing.TopRated) != null }
+    val trending = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.Trending) != null }
+    val topRated = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.TopRated) != null }
+    val extras = remember(prefs.providers, tmdbRefused) { app.catalog.extrasActive }
     val categories = remember(prefs.providers) { app.catalog.categories() }
     // Rows from what was watched: titles like the last one, and the genres watched most.
     val watched = remember(library.history) { library.historyTitles() }
@@ -178,7 +180,7 @@ fun HomeScreen(
             item(key = "trending-series", contentType = SHELF) { CatalogShelf(app, "Trending shows", Kind.Series, null, open, listing = Listing.Trending, firstFocus = catalogFocus) }
             item(key = "trending-movies", contentType = SHELF) { CatalogShelf(app, "Trending movies", Kind.Movie, null, open, listing = Listing.Trending) }
         }
-        if (lastWatched != null && app.catalog.extrasActive) {
+        if (lastWatched != null && extras) {
             item(key = "because-${lastWatched.id}", contentType = SHELF) { SimilarShelf(app, lastWatched, open) }
         }
         item(key = "series", contentType = SHELF) {
@@ -263,8 +265,9 @@ fun BrowseScreen(app: KinemaApp, kind: Kind, open: (TitleRef) -> Unit, find: (Fi
     val genres = remember(kind) { Genre.rows(kind) }
     // Genre rows leave out what the Popular row already shows, so rows don't repeat.
     val prefs by app.settings.state.collectAsState()
-    val trending = remember(prefs.providers) { app.catalog.listingSource(Listing.Trending) != null }
-    val topRated = remember(prefs.providers) { app.catalog.listingSource(Listing.TopRated) != null }
+    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    val trending = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.Trending) != null }
+    val topRated = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.TopRated) != null }
     var popularIds by remember(kind) { mutableStateOf(app.catalog.cachedRow(kind)?.map { it.id }?.toSet().orEmpty()) }
     LazyColumn(
         state = listState,
@@ -310,8 +313,9 @@ private fun CatalogShelf(
 ) {
     val prefs by app.settings.state.collectAsState()
     val library by app.library.state.collectAsState()
+    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
     // A list no active provider offers is left out, not filled with something else.
-    val source = listing?.let { app.catalog.listingSource(it) }
+    val source = remember(prefs.providers, tmdbRefused, listing) { listing?.let { app.catalog.listingSource(it) } }
     if (listing != null && source == null) return
     var items by remember(prefs.providers, source) {
         mutableStateOf(if (listing != null) app.catalog.cachedListing(kind, listing) else app.catalog.cachedRow(kind, genre))
