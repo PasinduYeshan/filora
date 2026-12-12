@@ -1,20 +1,22 @@
-name: PR builder
-# Builds and tests a pull request only when a maintainer adds the
-# "trigger-pr-builder" label. While the label stays on, every new push builds again.
-# It also builds main after each merge: GitHub shares a branch's caches only with
-# that branch, and caches saved on main reach every pull request, so pull requests
-# start with the Gradle downloads already in place.
+name: Android builder
+# Builds and tests the Android app for a pull request that changes it, only when a
+# maintainer adds the "trigger-pr-builder" label. While the label stays on, every
+# new push builds again. The iPad app has its own builder (ios-builder.yml); each
+# runs only for the files it builds, so a pull request runs one, the other or both.
+# It also builds main after each merge that changes the Android app: GitHub shares a
+# branch's caches only with that branch, and caches saved on main reach every pull
+# request, so pull requests start with the Gradle downloads already in place.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-    paths-ignore: ["site/**", "docs/**", "**/*.md"]
+    paths: ["android/**", ".github/workflows/pr-builder.yml"]
   push:
     branches: [main]
-    paths-ignore: ["site/**", "docs/**", "**/*.md"]
+    paths: ["android/**", ".github/workflows/pr-builder.yml"]
   workflow_dispatch:
 permissions: { contents: read }
 concurrency:
-  group: pr-builder-${{ github.event.pull_request.number || github.ref }}
+  group: android-builder-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   build:

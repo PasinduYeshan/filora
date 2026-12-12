@@ -72,8 +72,11 @@ slower. Check a screen's frame times with
 
 ## Pull requests and releases
 
-- Features go through a pull request; the PR builder runs once the
-  `trigger-pr-builder` label is on. Small fixes can go straight to `main`.
+- Features go through a pull request; the builders run once the
+  `trigger-pr-builder` label is on. Each builds only its own app: the Android
+  builder runs when `android/` changes, the iPad builder when `ios/` changes, so
+  a pull request runs one, the other or both. Small fixes can go straight to
+  `main`.
 - Show UI changes with a short GIF, not a set of screenshots: record on the TV
   with `adb shell screenrecord --size 1280x720 /sdcard/k.mp4`, then
   `swift scripts/make-gif.swift k.mp4 docs/media/<name>.gif 720 8 <start> <end>`.

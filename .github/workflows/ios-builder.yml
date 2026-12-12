@@ -1,0 +1,39 @@
+name: iPad builder
+# Builds and tests the iPad app for a pull request that changes it, only when a
+# maintainer adds the "trigger-pr-builder" label, the same label the Android builder
+# uses. While the label stays on, every new push builds again. Nothing is signed:
+# the app is built for the simulator. On a branch without ios/ the steps are skipped.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths: ["ios/**", ".github/workflows/ios-builder.yml"]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: ios-builder-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'trigger-pr-builder') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'trigger-pr-builder'))
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core and services tests
+        if: hashFiles('ios/project.yml') != ''
+        working-directory: ios/KinemaKit
+        run: swift test
+      - name: Generate the Xcode project
+        if: hashFiles('ios/project.yml') != ''
+        working-directory: ios
+        run: brew install xcodegen && xcodegen generate
+      - name: Build the app for the simulator
+        if: hashFiles('ios/project.yml') != ''
+        working-directory: ios
+        run: >-
+          xcodebuild -project Kinema.xcodeproj -scheme Kinema -configuration Debug
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd
+          CODE_SIGNING_ALLOWED=NO build
