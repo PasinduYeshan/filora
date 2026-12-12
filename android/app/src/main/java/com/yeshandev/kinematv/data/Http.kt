@@ -21,7 +21,7 @@ sealed class ProviderException(message: String) : Exception(message) {
     class CredentialRejected(service: String) : ProviderException("$service rejected the API token. Update it in Settings.")
     class RateLimited(service: String) : ProviderException("$service is busy. Try again in a minute.")
     class Service(service: String, detail: String) : ProviderException("$service: $detail")
-    class Malformed(service: String) : ProviderException("$service sent a response Kinema can't read.")
+    class Malformed(service: String) : ProviderException("$service sent a response Filora can't read.")
     class TooLarge(service: String) : ProviderException("$service sent too much data.")
     /** The prepared job can't serve this file (any more); prepare again. */
     class FileNotFound(service: String) : ProviderException("$service no longer has this file. Try again.")

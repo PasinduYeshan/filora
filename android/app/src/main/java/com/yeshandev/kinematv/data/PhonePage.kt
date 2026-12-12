@@ -11,9 +11,9 @@ internal object PhonePage {
 
     private val head = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Kinema keys</title><style>
-:root{color-scheme:light dark;--bg:#f4f5f7;--card:#fff;--text:#16171b;--muted:#5e616b;--line:#c9ccd4;--soft:#e2e4e9;--accent:#8a5a00;--onaccent:#fff;--pick:#fff4df;--ok:#1d7a3e;--bad:#b42318}
-@media (prefers-color-scheme:dark){:root{--bg:#0e0f13;--card:#1a1c22;--text:#edeef2;--muted:#a9adb8;--line:#3a3e49;--soft:#2c2f38;--accent:#e8b04a;--onaccent:#1b1405;--pick:#3a2f18;--ok:#5fd08a;--bad:#ff8a80}}
+<meta name="referrer" content="no-referrer"><title>Filora keys</title><style>
+:root{color-scheme:light dark;--bg:#f4f5f7;--card:#fff;--text:#16171b;--muted:#5e616b;--line:#c9ccd4;--soft:#e2e4e9;--accent:#5b4fc4;--onaccent:#fff;--pick:#eeebfd;--ok:#1d7a3e;--bad:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#101116;--card:#1c1d27;--text:#f2f0f8;--muted:#92929f;--line:#30313d;--soft:#282934;--accent:#8175e8;--onaccent:#101116;--pick:#2a2747;--ok:#5fd08a;--bad:#ff8a80}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,sans-serif}
 main{max-width:520px;margin:0 auto;padding:24px 16px 32px;display:flex;flex-direction:column;gap:16px}
 a{color:var(--accent)}.brand{font-weight:700;font-size:15px;color:var(--accent)}
@@ -44,7 +44,7 @@ label.lbl{font-size:14px;font-weight:600}
 .hero{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:8px 0}
 .circle{width:64px;height:64px;border-radius:32px;display:flex;align-items:center;justify-content:center}
 .circle svg{width:32px;height:32px}
-</style></head><body><main><span class="brand">Kinema</span>"""
+</style></head><body><main><span class="brand">Filora</span>"""
 
     private const val SCRIPT = """<script>
 document.querySelectorAll('.eye').forEach(function(b){b.addEventListener('click',function(){var i=document.getElementById(b.getAttribute('data-for'));var show=i.type==='password';i.type=show?'text':'password';b.setAttribute('aria-pressed',show);b.setAttribute('aria-label',show?'Hide key':'Show key')})});
@@ -107,7 +107,7 @@ document.querySelectorAll('input[name=service]').forEach(function(r){r.addEventL
         append("<div class=\"hero\" role=\"status\">")
         if (failed == 0) {
             append("<span class=\"circle ok\" style=\"background:color-mix(in srgb,var(--ok) 18%,transparent)\">$CHECK</span>")
-            append("<h1>Saved on your TV</h1><p class=\"muted\">Kinema checked each key. You can put your phone away.</p>")
+            append("<h1>Saved on your TV</h1><p class=\"muted\">Filora checked each key. You can put your phone away.</p>")
         } else {
             append("<span class=\"circle bad\" style=\"background:color-mix(in srgb,var(--bad) 16%,transparent)\">$ALERT</span>")
             append("<h1>Saved, but ${if (failed == 1) "a key" else "$failed keys"} didn't work</h1><p class=\"muted\">Check the key below and paste it again.</p>")

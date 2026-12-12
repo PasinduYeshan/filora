@@ -21,7 +21,7 @@ import androidx.tv.material3.SelectableChipScale
  * button eats the whole gap.
  */
 
-/** How much a focused button or chip grows. The white fill shows focus; this only adds a little lift. */
+/** How much a focused button or chip grows. The lavender fill shows focus; this only adds a little lift. */
 const val FOCUS_GROWTH = 1.04f
 
 @Composable
@@ -30,7 +30,7 @@ fun Button(
     modifier: Modifier = Modifier,
     scale: ButtonScale = ButtonDefaults.scale(focusedScale = FOCUS_GROWTH),
     shape: ButtonShape = ButtonDefaults.shape(),
-    colors: ButtonColors = ButtonDefaults.colors(),
+    colors: ButtonColors = ButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
     border: ButtonBorder = ButtonDefaults.border(),
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
@@ -49,7 +49,7 @@ fun Button(
 fun OutlinedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    colors: ButtonColors = OutlinedButtonDefaults.colors(),
+    colors: ButtonColors = OutlinedButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
     content: @Composable RowScope.() -> Unit,
 ) = androidx.tv.material3.OutlinedButton(
     onClick = onClick,

@@ -41,7 +41,7 @@ fun movieHashChunk(): UInt = MOVIE_HASH_CHUNK.toUInt()
 fun subtitleRejection(extension: String?, size: ULong): String? =
     when (admitSubtitle(extension, isFile = true, size = size)) {
         null -> null
-        SubtitleRejection.NOT_SUBTITLE, SubtitleRejection.NOT_FILE -> "That file isn't a subtitle format Kinema can load."
+        SubtitleRejection.NOT_SUBTITLE, SubtitleRejection.NOT_FILE -> "That file isn't a subtitle format Filora can load."
         SubtitleRejection.EMPTY -> "The subtitle file is empty."
         SubtitleRejection.TOO_LARGE -> "The subtitle file is too large."
     }

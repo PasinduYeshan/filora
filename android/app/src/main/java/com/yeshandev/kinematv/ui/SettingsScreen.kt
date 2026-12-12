@@ -142,10 +142,10 @@ fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
                             contentColor = Palette.text,
                             selectedContainerColor = Palette.surfaceHigh,
                             selectedContentColor = Palette.text,
-                            focusedContainerColor = Palette.text,
-                            focusedContentColor = Palette.background,
-                            focusedSelectedContainerColor = Palette.text,
-                            focusedSelectedContentColor = Palette.background,
+                            focusedContainerColor = Palette.focus,
+                            focusedContentColor = Palette.onFocus,
+                            focusedSelectedContainerColor = Palette.focus,
+                            focusedSelectedContentColor = Palette.onFocus,
                         ),
                         scale = ListItemDefaults.scale(focusedScale = 1f),
                     )
@@ -318,8 +318,8 @@ private fun ValueRow(title: String, value: String, help: String, modifier: Modif
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Palette.raised,
             contentColor = Palette.text,
-            focusedContainerColor = Palette.text,
-            focusedContentColor = Palette.background,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
@@ -410,8 +410,8 @@ private fun <T> ChoicePanel(
                     colors = ListItemDefaults.colors(
                         containerColor = Color.Transparent,
                         contentColor = Palette.text,
-                        focusedContainerColor = Palette.text,
-                        focusedContentColor = Palette.background,
+                        focusedContainerColor = Palette.focus,
+                        focusedContentColor = Palette.onFocus,
                     ),
                     scale = ListItemDefaults.scale(focusedScale = 1f),
                 )
@@ -435,8 +435,8 @@ internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: 
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Palette.raised,
             contentColor = Palette.text,
-            focusedContainerColor = Palette.text,
-            focusedContentColor = Palette.background,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
@@ -463,7 +463,7 @@ internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: 
     }
 }
 
-/** A drawn switch: amber with the knob right when on, grey with a white knob left when off. */
+/** A drawn switch: violet with the knob right when on, grey with a white knob left when off. */
 @Composable
 private fun SwitchMark(checked: Boolean, focused: Boolean) {
     val track = when {
@@ -637,7 +637,7 @@ private fun StyleTile(style: SubtitleStyle, selected: Boolean, onClick: () -> Un
         colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
         border = ClickableSurfaceDefaults.border(
             border = Border(BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Palette.accent else Palette.outline)),
-            focusedBorder = Border(BorderStroke(3.dp, Palette.text)),
+            focusedBorder = Border(BorderStroke(3.dp, Palette.focus)),
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     ) {

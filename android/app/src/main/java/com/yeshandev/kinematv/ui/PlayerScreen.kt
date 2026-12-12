@@ -1448,8 +1448,8 @@ private fun ControlButton(icon: Int, label: String, onClick: () -> Unit) {
         colors = IconButtonDefaults.colors(
             containerColor = Color.White.copy(alpha = 0.12f),
             contentColor = Palette.text,
-            focusedContainerColor = Palette.text,
-            focusedContentColor = Palette.background,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
         ),
     ) {
         Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(20.dp))
@@ -1581,8 +1581,8 @@ internal fun PanelAction(
         colors = ListItemDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = Palette.text,
-            focusedContainerColor = Palette.text,
-            focusedContentColor = Palette.background,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
         ),
         scale = ListItemDefaults.scale(focusedScale = 1f),
     )

@@ -10,7 +10,7 @@
     <!-- Reading Continue watching: only apps signed with Kinema's own key (a home screen such as Foyer). -->
     <permission
         android:name="com.yeshandev.kinematv.permission.READ_CONTINUE_WATCHING"
-        android:label="Read Kinema's Continue watching"
+        android:label="Read Filora's Continue watching"
         android:protectionLevel="signature" />
 
     <uses-feature

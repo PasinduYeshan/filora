@@ -136,8 +136,8 @@ internal fun PanelRow(icon: Int?, primary: String, detail: String?, modifier: Mo
         colors = ListItemDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = Palette.text,
-            focusedContainerColor = Palette.text,
-            focusedContentColor = Palette.background,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
         ),
         scale = ListItemDefaults.scale(focusedScale = 1f),
     )
