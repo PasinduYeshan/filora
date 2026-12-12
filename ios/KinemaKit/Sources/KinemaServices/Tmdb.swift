@@ -1,15 +1,20 @@
 // Ported from android/app/src/main/java/com/yeshandev/kinematv/providers/Tmdb.kt at 5570daf.
 import Foundation
 import KinemaCore
+import Observation
 
 /**
- * TMDB with the user's own API Read Access Token. Without a token it is
- * inactive. "This product uses the TMDB API but is not endorsed or certified by TMDB."
+ * TMDB with the user's own API Read Access Token. Without a token, or with one
+ * TMDB has turned down, it is inactive, so its rows, cast and filters are left
+ * out rather than failing. "This product uses the TMDB API but is not endorsed or certified by TMDB."
  */
-public final class Tmdb: MetadataSource {
+public final class Tmdb: MetadataSource, Observable {
     public let name = "TMDB"
     private let token: @Sendable () -> String?
     private let base: String
+    /** The last token TMDB answered 401 or 403 to; a different token is tried again. */
+    private let refused = Locked<String?>(nil)
+    private let registrar = ObservationRegistrar()
 
     public init(token: @escaping @Sendable () -> String?, base: String = "https://api.themoviedb.org/3/") {
         self.token = token
@@ -17,8 +22,14 @@ public final class Tmdb: MetadataSource {
     }
 
     public var active: Bool {
-        guard let t = token() else { return false }
-        return !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        registrar.access(self, keyPath: \.active)
+        guard let t = token()?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return false }
+        return refused.current != t
+    }
+
+    private func refuse(_ t: String) {
+        guard refused.current != t else { return }
+        registrar.withMutation(of: self, keyPath: \.active) { refused.withLock { $0 = t } }
     }
 
     public var seasonsSeparately: Bool { true }
@@ -30,7 +41,11 @@ public final class Tmdb: MetadataSource {
     }
 
     private func call(_ path: String, _ query: [(String, String)]) async throws -> JSON {
-        guard let t = token(), !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, isHeaderSafe(t) else {
+        guard let t = token()?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else {
+            throw ProviderException.credentialRejected(service: name)
+        }
+        guard isHeaderSafe(t) else {
+            refuse(t)
             throw ProviderException.credentialRejected(service: name)
         }
         guard var c = URLComponents(string: base + path) else { throw ProviderException.malformed(service: name) }
@@ -38,7 +53,12 @@ public final class Tmdb: MetadataSource {
         // URLComponents leaves `+` as is; a query value must not read as a space.
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         let request = HttpRequest(url: c.url!, headers: ["Authorization": "Bearer \(t)", "Accept": "application/json"])
-        return try await Http.getJson(request, service: name, maxBytes: 2 * 1024 * 1024)
+        do {
+            return try await Http.getJson(request, service: name, maxBytes: 2 * 1024 * 1024)
+        } catch ProviderException.credentialRejected {
+            refuse(t)
+            throw ProviderException.credentialRejected(service: name)
+        }
     }
 
     /** Checks the token authenticates. */
