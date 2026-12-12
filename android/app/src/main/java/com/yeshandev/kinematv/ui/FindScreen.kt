@@ -161,7 +161,8 @@ internal fun FilterBar(
     firstChip: Modifier = Modifier,
 ) {
     val prefs by app.settings.state.collectAsState()
-    val full = remember(prefs.providers) { app.catalog.filtersActive }
+    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    val full = remember(prefs.providers, tmdbRefused) { app.catalog.filtersActive }
     val genres = remember(kind, prefs.providers) { app.catalog.genres(kind) }
     var panel by remember { mutableStateOf<Facet?>(null) }
     // Coming down into the row lands on the chip used last, else Genre, not whichever sits below.

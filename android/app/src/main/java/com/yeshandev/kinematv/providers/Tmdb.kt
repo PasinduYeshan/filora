@@ -25,6 +25,9 @@ import com.yeshandev.kinematv.model.tmdb
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonElement
@@ -33,22 +36,29 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 
 /**
- * TMDB with the user's own API Read Access Token. Without a token it is
- * inactive. "This product uses the TMDB API but is not endorsed or certified by TMDB."
+ * TMDB with the user's own API Read Access Token. Without a token, or with one
+ * TMDB has turned down, it is inactive, so its rows, cast and filters are left
+ * out rather than failing. "This product uses the TMDB API but is not endorsed or certified by TMDB."
  */
 class Tmdb(
     private val token: () -> String?,
     private val base: HttpUrl = "https://api.themoviedb.org/3/".toHttpUrl(),
 ) : MetadataSource {
     override val name = "TMDB"
-    override val active get() = !token().isNullOrBlank()
+    private val _refused = MutableStateFlow<String?>(null)
+    /** The last token TMDB answered 401 or 403 to; a different token is tried again. */
+    val refused: StateFlow<String?> = _refused.asStateFlow()
+    override val active get() = token().let { !it.isNullOrBlank() && it != _refused.value }
     override val seasonsSeparately get() = true
 
     private fun kindPath(kind: Kind) = if (kind == Kind.Movie) "movie" else "tv"
 
     private suspend fun call(path: String, vararg query: Pair<String, String>): JsonElement {
-        val t = token()?.takeIf { it.isNotBlank() && it.all { c -> c in '!'..'~' } }
-            ?: throw ProviderException.CredentialRejected(name)
+        val t = token()?.takeIf { it.isNotBlank() } ?: throw ProviderException.CredentialRejected(name)
+        if (!t.all { c -> c in '!'..'~' }) {
+            _refused.value = t
+            throw ProviderException.CredentialRejected(name)
+        }
         val url = base.newBuilder().addPathSegments(path).addQueryParameter("language", "en-US").apply {
             query.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
@@ -56,7 +66,12 @@ class Tmdb(
             .header("Authorization", "Bearer $t")
             .header("Accept", "application/json")
             .build()
-        return Http.getJson(request, name, 2L * 1024 * 1024)
+        return try {
+            Http.getJson(request, name, 2L * 1024 * 1024)
+        } catch (e: ProviderException.CredentialRejected) {
+            _refused.value = t
+            throw e
+        }
     }
 
     /** Checks the token authenticates. */

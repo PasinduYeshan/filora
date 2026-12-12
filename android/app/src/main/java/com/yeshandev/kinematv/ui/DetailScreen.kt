@@ -152,6 +152,9 @@ private fun DetailBody(
     onPlay: (PlayTarget) -> Unit,
     onOpenTitle: (TitleRef) -> Unit,
 ) {
+    val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    // Cast and More like this come from TMDB; a token it turns down hides them.
+    val extras = remember(tmdbRefused) { app.catalog.extrasActive }
     val title = d.ref
     val playFocus = remember { FocusRequester() }
     var playFocusedOnce by remember { mutableStateOf(false) }
@@ -345,7 +348,7 @@ private fun DetailBody(
                                 app.library.setWatched(title.id, null, null, !watched)
                             }
                         }
-                        if (app.catalog.extrasActive) {
+                        if (extras) {
                             RoundAction(R.drawable.ic_cast, "Cast", Modifier.focusRequester(panelFocus.getValue(Extra.Cast))) { panel = Extra.Cast }
                             RoundAction(R.drawable.ic_similar, "More like this", Modifier.focusRequester(panelFocus.getValue(Extra.Similar))) { panel = Extra.Similar }
                         }
