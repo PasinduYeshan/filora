@@ -43,19 +43,25 @@ enum Route: Hashable {
     case find(Filters, Kind, Sort?)
 }
 
-enum Tab: String, CaseIterable, Identifiable {
-    case home = "Home", movies = "Movies", shows = "Shows", search = "Search", watchlist = "Watchlist", settings = "Settings"
+/// The tabs. Search is drawn apart, as the round button at the end of the tab bar;
+/// Settings is not a tab but a sheet behind the gear on every tab's first page.
+enum AppTab: String, CaseIterable, Identifiable {
+    case home = "Home", movies = "Movies", shows = "Shows", watchlist = "Watchlist", search = "Search"
     var id: String { rawValue }
     var icon: String {
         switch self {
         case .home: "house"
         case .movies: "film"
         case .shows: "tv"
-        case .search: "magnifyingglass"
         case .watchlist: "bookmark"
-        case .settings: "gearshape"
+        case .search: "magnifyingglass"
         }
     }
+}
+
+/// What the last check of a saved key found.
+enum AccountCheck: Equatable {
+    case checking, ok, failed(String)
 }
 
 /// The app's single instances, and what screens hand each other. There is no DI framework.
@@ -73,9 +79,14 @@ final class AppModel {
     /// One engine for the app's lifetime, as AetherEngine asks.
     let engine: AetherEngine
 
-    var tab: Tab = .home
+    var tab: AppTab = .home
     /// Each tab's own stack of pages.
-    var paths: [Tab: [Route]] = [:]
+    var paths: [AppTab: [Route]] = [:]
+    /// Settings, shown as a sheet over every tab, and the pages open in it.
+    var settingsOpen = false
+    var settingsPath: [SettingsPage] = []
+    /// Each saved key's last check, so the Settings list and the key's own page agree. Nil: not checked yet.
+    var accountChecks: [Secret: AccountCheck] = [:]
     /// The video playing, shown full screen over everything.
     var playing: PlayRequest?
 
@@ -116,7 +127,39 @@ final class AppModel {
 
     // MARK: Navigation
 
-    func open(_ route: Route, in tab: Tab? = nil) {
+    /// Opens Settings, at `page` when one is given.
+    func openSettings(_ page: SettingsPage? = nil) {
+        settingsPath = page.map { [$0] } ?? []
+        settingsOpen = true
+    }
+
+    /// Checks a saved key with its service and keeps what it found in `accountChecks`.
+    func checkAccount(_ secret: Secret) async {
+        guard let token = secrets.get(secret), secrets.has(secret) else {
+            accountChecks[secret] = nil
+            return
+        }
+        accountChecks[secret] = .checking
+        let found: AccountCheck?
+        do {
+            switch secret {
+            case .realDebrid: try await playback.check(.realDebrid)
+            case .allDebrid: try await playback.check(.allDebrid)
+            case .tmdb: try await catalog.checkTmdb()
+            case .openSubtitlesKey: try await openSubtitles.checkKey()
+            case .openSubtitlesUser, .openSubtitlesPassword: break
+            }
+            found = .ok
+        } catch is CancellationError {
+            found = nil
+        } catch {
+            found = .failed(error.localizedDescription.isEmpty ? "The service didn't accept it." : error.localizedDescription)
+        }
+        // A key replaced while this one was checked gets its own check.
+        if secrets.get(secret) == token { accountChecks[secret] = found }
+    }
+
+    func open(_ route: Route, in tab: AppTab? = nil) {
         paths[tab ?? self.tab, default: []].append(route)
     }
 

@@ -1,4 +1,5 @@
-// Settings, from android/.../ui/SettingsScreen.kt at 5570daf, as an iPad form.
+// Settings, from android/.../ui/SettingsScreen.kt at 5570daf, laid out for iPad: a sheet that
+// opens with how each account stands and the choices changed most; the rest is one tap in.
 import KinemaCore
 import KinemaServices
 import SwiftUI
@@ -6,42 +7,290 @@ import SwiftUI
 private let INTRODB_NOTE =
     "Times come from IntroDB, a shared list kept by viewers, and also say when the credits start. It gets the IMDb ID, season and episode you play."
 
-/// Every setting in one form, in the TV app's groups. Keys are pasted straight in.
-struct SettingsScreen: View {
+/// The pages one tap into Settings.
+enum SettingsPage: Hashable {
+    case debrid, tmdb, openSubtitles, subtitles, catalog, about
+}
+
+/// Settings as a sheet over every tab, with its own stack of pages.
+struct SettingsSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        @Bindable var app = app
+        NavigationStack(path: $app.settingsPath) {
+            SettingsHome()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+                .navigationDestination(for: SettingsPage.self) { page in
+                    switch page {
+                    case .debrid: DebridPage()
+                    case .tmdb: TmdbPage()
+                    case .openSubtitles: OpenSubtitlesPage()
+                    case .subtitles: SubtitlesPage()
+                    case .catalog: CatalogPage()
+                    case .about: AboutPage()
+                    }
+                }
+        }
+        .tint(Palette.accent)
+    }
+}
+
+/// The first page: accounts and their state, then playback, then the rest with a summary of each.
+private struct SettingsHome: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         let prefs = app.settings.state
+        let debrid = debridSecret(prefs)
         Form {
-            // Debrid account
             Section {
-                Picker("Service", selection: binding(\.debrid)) {
+                NavigationLink(value: SettingsPage.debrid) {
+                    AccountRow(name: "Debrid", detail: prefs.debrid.label, secret: debrid, needed: true)
+                }
+                NavigationLink(value: SettingsPage.tmdb) {
+                    AccountRow(name: "TMDB", detail: "optional", secret: .tmdb)
+                }
+                NavigationLink(value: SettingsPage.openSubtitles) {
+                    AccountRow(name: "OpenSubtitles", detail: "optional", secret: .openSubtitlesKey)
+                }
+            } header: {
+                Text("Accounts")
+            } footer: {
+                Text("Keys stay in this iPad's Keychain. Tap one to add, replace, check or remove it.")
+            }
+
+            Section("Watching") {
+                NavigationLink {
+                    ChoicePage(title: "When you press Play", options: PlayMode.allCases, selection: binding(\.playMode), label: \.label, help: \.help)
+                } label: {
+                    LabeledContent("When you press Play", value: prefs.playMode.label)
+                }
+                Toggle(isOn: binding(\.autoplayNext)) {
+                    TwoLines("Play the next episode", "Counts down from 10 when the credits start.")
+                }
+                NavigationLink {
+                    ChoicePage(title: "Skip intros and recaps", options: SkipMode.allCases, selection: binding(\.skipMode), label: \.label, help: \.help, footer: INTRODB_NOTE)
+                } label: {
+                    LabeledContent("Skip intros and recaps", value: prefs.skipMode.label)
+                }
+                Toggle(isOn: binding(\.externalPlayer)) {
+                    TwoLines("External player", "Opens sources in VLC or Infuse instead. That app gets the debrid link, and progress isn't tracked.")
+                }
+            }
+
+            Section("More") {
+                NavigationLink(value: SettingsPage.subtitles) {
+                    TwoLines("Subtitles and audio", subtitlesSummary(prefs))
+                }
+                NavigationLink(value: SettingsPage.catalog) {
+                    TwoLines("Catalog and sources", "\((prefs.providers.first ?? .cinemeta).label) first · \(prefs.indexer.label)")
+                }
+                NavigationLink(value: SettingsPage.about) {
+                    TwoLines("About Kinema", "Version \(appVersion) · credits and help")
+                }
+            }
+        }
+        .settingsPage("Settings")
+        .task(id: debrid) {
+            // Check the saved keys not checked yet, side by side, so each row can say where it stands.
+            for secret in [debrid, Secret.tmdb, .openSubtitlesKey] where app.secrets.has(secret) && app.accountChecks[secret] == nil {
+                Task { await app.checkAccount(secret) }
+            }
+        }
+    }
+
+    private func binding<T>(_ key: WritableKeyPath<Prefs, T>) -> Binding<T> {
+        settingsBinding(app, key)
+    }
+
+    private func subtitlesSummary(_ prefs: Prefs) -> String {
+        let names = prefs.subtitleLanguages.map(languageLabel)
+        let languages = names.count > 2 ? names.prefix(2).joined(separator: ", ") + " +\(names.count - 2)" : names.joined(separator: ", ")
+        return [prefs.autoSubtitles ? "On" : "Off", languages, "\(prefs.subtitleSize.label), \(prefs.subtitleStyle.label.lowercased())"]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+}
+
+/// An account in the list: its name, then where its key stands.
+private struct AccountRow: View {
+    let name: String
+    let detail: String
+    let secret: Secret
+    /// Kinema can't play without it, so a missing key is shown in the accent colour.
+    var needed = false
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let _ = app.secrets.revision
+        HStack(spacing: 10) {
+            (Text(name) + Text("  ·  \(detail)").foregroundStyle(Palette.muted))
+            Spacer(minLength: 8)
+            state
+        }
+        // The status dot is a Label icon; keep the row's divider at the row's start, not at the dot.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+    }
+
+    @ViewBuilder private var state: some View {
+        if !app.secrets.has(secret) {
+            Text(needed ? "Not connected" : "Not added").foregroundStyle(needed ? Palette.accent : Palette.muted)
+        } else {
+            switch app.accountChecks[secret] {
+            case .ok: Label { Text("Connected") } icon: { Circle().fill(Palette.ok).frame(width: 8, height: 8) }.foregroundStyle(Palette.ok)
+            case .failed: Label { Text("Check failed") } icon: { Circle().fill(Palette.error).frame(width: 8, height: 8) }.foregroundStyle(Palette.error)
+            case .checking: HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Checking").foregroundStyle(Palette.muted) }
+            case nil: Text("Saved").foregroundStyle(Palette.muted)
+            }
+        }
+    }
+}
+
+/// A title with a quieter line under it.
+private struct TwoLines: View {
+    let title: String
+    let detail: String
+
+    init(_ title: String, _ detail: String) {
+        self.title = title
+        self.detail = detail
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.footnote).foregroundStyle(Palette.muted)
+        }
+    }
+}
+
+/// One choice out of a few, each with a line saying what it does.
+private struct ChoicePage<Option: Hashable>: View {
+    let title: String
+    let options: [Option]
+    @Binding var selection: Option
+    let label: (Option) -> String
+    let help: (Option) -> String
+    var footer: String? = nil
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(options, id: \.self) { option in
+                    Button { selection = option } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(label(option)).foregroundStyle(Palette.text)
+                                Text(help(option)).font(.footnote).foregroundStyle(Palette.muted)
+                            }
+                            Spacer(minLength: 8)
+                            if option == selection {
+                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Palette.accent)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(option == selection ? .isSelected : [])
+                }
+            } footer: {
+                if let footer { Text(footer) }
+            }
+        }
+        .settingsPage(title)
+    }
+}
+
+private struct DebridPage: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let prefs = app.settings.state
+        let secret = debridSecret(prefs)
+        Form {
+            Section {
+                Picker("Service", selection: settingsBinding(app, \.debrid)) {
                     ForEach(DebridService.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                let secret: Secret = prefs.debrid == .realDebrid ? .realDebrid : .allDebrid
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            } footer: {
+                Text("Sources play through your own debrid account.")
+            }
+            Section {
                 AccountCard(
                     secret: secret,
-                    check: { [app] in try await app.playback.check(prefs.debrid) },
                     help: secret == .realDebrid
                         ? "Get your token at real-debrid.com/apitoken, then paste it here."
                         : "Create an API key at alldebrid.com/apikeys, then paste it here.",
                     onChanged: { [app] in app.playback.onCredentialChanged() }
                 )
                 .id(secret)
-            } header: {
-                SectionHeader(title: "Debrid account", body: "Sources play through your own debrid account.")
             }
+        }
+        .settingsPage("Debrid")
+    }
+}
 
-            // Sources
+private struct TmdbPage: View {
+    var body: some View {
+        Form {
             Section {
-                Picker("Indexer", selection: binding(\.indexer)) {
-                    ForEach(Indexer.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-            } header: {
-                SectionHeader(title: "Sources", body: "One public indexer is asked for streams. No account details are sent to it.")
+                AccountCard(
+                    secret: .tmdb,
+                    help: "Copy the long API Read Access Token from themoviedb.org/settings/api, not the shorter API Key."
+                )
+            } footer: {
+                Text("Adds Trending, Top rated, cast, More like this and more filters. This product uses the TMDB API but is not endorsed or certified by TMDB.")
             }
+        }
+        .settingsPage("TMDB")
+    }
+}
 
-            // Catalog
+private struct OpenSubtitlesPage: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let _ = app.secrets.revision
+        Form {
+            Section {
+                AccountCard(
+                    secret: .openSubtitlesKey,
+                    help: "Finds subtitles from the player when a video has none in your language. Uses your own free API key, from API consumers in your opensubtitles.com profile.",
+                    onChanged: { [app] in app.openSubtitles.reset() },
+                    noun: "key"
+                )
+            }
+            if app.secrets.has(.openSubtitlesKey) {
+                Section {
+                    LoginCard()
+                } header: {
+                    Text("Sign in")
+                }
+            }
+        }
+        .settingsPage("OpenSubtitles")
+    }
+}
+
+private struct SubtitlesPage: View {
+    var body: some View {
+        Form { SubtitlesSection() }.settingsPage("Subtitles and audio")
+    }
+}
+
+private struct CatalogPage: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let prefs = app.settings.state
+        Form {
             Section {
                 Picker("Browse and search with", selection: Binding(
                     get: { prefs.providers.first ?? .cinemeta },
@@ -49,111 +298,65 @@ struct SettingsScreen: View {
                 )) {
                     ForEach(MetadataProvider.allCases, id: \.self) { Text("\($0.label) first").tag($0) }
                 }
-                AccountCard(
-                    secret: .tmdb,
-                    check: { [app] in try await app.catalog.checkTmdb() },
-                    help: "Copy the API Read Access Token from themoviedb.org/settings/api. "
-                        + "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                    title: "TMDB account (optional)"
-                )
             } header: {
-                SectionHeader(title: "Catalog", body: "The first provider runs browse and search; the other only fills in missing details.")
-            }
-
-            // Playback
-            Section {
-                Picker(selection: binding(\.playMode)) {
-                    ForEach(PlayMode.allCases, id: \.self) { mode in
-                        VStack(alignment: .leading) {
-                            Text(mode.label)
-                            Text(mode.help).font(.footnote).foregroundStyle(Palette.muted)
-                        }
-                        .tag(mode)
-                    }
-                } label: {
-                    Text("When you press Play")
-                }
-                .pickerStyle(.navigationLink)
-                Toggle(isOn: binding(\.autoplayNext)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Play the next episode")
-                        Text("Counts down from 10 when the credits start.").font(.footnote).foregroundStyle(Palette.muted)
-                    }
-                }
-                Picker(selection: binding(\.skipMode)) {
-                    ForEach(SkipMode.allCases, id: \.self) { mode in
-                        VStack(alignment: .leading) {
-                            Text(mode.label)
-                            Text(mode.help).font(.footnote).foregroundStyle(Palette.muted)
-                        }
-                        .tag(mode)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Skip intros and recaps")
-                        Text(prefs.skipMode == .off ? prefs.skipMode.help : "Times come from IntroDB, which gets the episode you play.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
-                    }
-                }
-                .pickerStyle(.navigationLink)
-                Toggle(isOn: binding(\.externalPlayer)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("External player")
-                        Text("Opens sources in VLC or Infuse instead. That app gets the debrid link, and progress isn't tracked.")
-                            .font(.footnote).foregroundStyle(Palette.muted)
-                    }
-                }
-            } header: {
-                SectionHeader(title: "Playback", body: nil)
+                Text("Catalog")
             } footer: {
-                Text(INTRODB_NOTE)
+                Text("The first provider runs browse and search; the other only fills in missing details.")
             }
-
-            SubtitlesSection()
-
             Section {
-                AboutCard()
+                Picker("Indexer", selection: settingsBinding(app, \.indexer)) {
+                    ForEach(Indexer.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
             } header: {
-                SectionHeader(title: "About", body: nil)
+                Text("Sources")
+            } footer: {
+                Text("One public indexer is asked for streams. No account details are sent to it.")
             }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .background(Palette.background)
-        .navigationTitle("Settings")
-    }
-
-    private func binding<T>(_ key: WritableKeyPath<Prefs, T>) -> Binding<T> {
-        Binding(
-            get: { app.settings.state[keyPath: key] },
-            set: { value in app.settings.update { var p = $0; p[keyPath: key] = value; return p } }
-        )
+        .settingsPage("Catalog and sources")
     }
 }
 
-struct SectionHeader: View {
-    let title: String
-    let body_: String?
-
-    init(title: String, body: String?) {
-        self.title = title
-        self.body_ = body
-    }
-
+private struct AboutPage: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.title3.weight(.semibold)).foregroundStyle(Palette.text).textCase(nil)
-            if let body_ { Text(body_).font(.footnote).foregroundStyle(Palette.muted).textCase(nil) }
-        }
-        .padding(.top, 10)
+        Form { Section { AboutCard() } }.settingsPage("About Kinema")
     }
 }
 
-/// Subtitles and audio: languages in order, the audio language, the style, and OpenSubtitles.
+private extension View {
+    /// The look every Settings page shares.
+    func settingsPage(_ title: String) -> some View {
+        formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .background(Palette.background)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+@MainActor private func settingsBinding<T>(_ app: AppModel, _ key: WritableKeyPath<Prefs, T>) -> Binding<T> {
+    Binding(
+        get: { app.settings.state[keyPath: key] },
+        set: { value in app.settings.update { var p = $0; p[keyPath: key] = value; return p } }
+    )
+}
+
+private func debridSecret(_ prefs: Prefs) -> Secret {
+    prefs.debrid == .realDebrid ? .realDebrid : .allDebrid
+}
+
+private var appVersion: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+}
+
+private func languageLabel(_ code: String) -> String {
+    commonLanguages().first { $0.code == code }?.name ?? languageName(code) ?? code.uppercased()
+}
+
+/// Subtitles and audio: on or off, languages in order, the audio language and the style.
 private struct SubtitlesSection: View {
     @Environment(AppModel.self) private var app
     @State private var picking: Picking?
-    @State private var hasKey = false
 
     private enum Picking: String, Identifiable {
         case subtitle, audio
@@ -170,8 +373,8 @@ private struct SubtitlesSection: View {
                     Text("Forced subtitles for foreign dialogue always show.").font(.footnote).foregroundStyle(Palette.muted)
                 }
             }
-        } header: {
-            SectionHeader(title: "Subtitles and audio", body: "While watching, change tracks with the captions button in the player controls.")
+        } footer: {
+            Text("While watching, change tracks with the captions button in the player controls.")
         }
 
         Section {
@@ -229,22 +432,6 @@ private struct SubtitlesSection: View {
             }
             .pickerStyle(.segmented)
         }
-
-        Section {
-            AccountCard(
-                secret: .openSubtitlesKey,
-                check: { [app] in try await app.openSubtitles.checkKey() },
-                help: "Finds subtitles from the player when a video has none in your language. Uses your own free API key, from API consumers in your opensubtitles.com profile.",
-                onChanged: { [app] in
-                    app.openSubtitles.reset()
-                    hasKey = app.secrets.has(.openSubtitlesKey)
-                },
-                noun: "key",
-                title: "OpenSubtitles (optional)"
-            )
-            if hasKey { LoginCard() }
-        }
-        .onAppear { hasKey = app.secrets.has(.openSubtitlesKey) }
         .sheet(item: $picking) { which in
             LanguagePicker(
                 options: commonLanguages().filter { l in
@@ -261,9 +448,7 @@ private struct SubtitlesSection: View {
         }
     }
 
-    private func name(_ code: String) -> String {
-        commonLanguages().first { $0.code == code }?.name ?? languageName(code) ?? code.uppercased()
-    }
+    private func name(_ code: String) -> String { languageLabel(code) }
 
     private func update(_ change: @escaping (inout Prefs) -> Void) {
         app.settings.update { var p = $0; change(&p); return p }

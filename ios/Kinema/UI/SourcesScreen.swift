@@ -106,7 +106,7 @@ struct SourcesScreen: View {
                 "Add your \(prefs.debrid.label) token to play",
                 body: "Kinema plays sources through your own debrid account. Add the token in Settings, then come back.",
                 action: "Open Settings"
-            ) { app.tab = .settings }
+            ) { app.openSettings(.debrid) }
             .frame(maxHeight: .infinity)
         } else {
             ScrollView {

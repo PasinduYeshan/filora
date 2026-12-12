@@ -4,16 +4,11 @@ import KinemaCore
 import KinemaServices
 import SwiftUI
 
-/// Where a saved key stands.
-private enum Check: Equatable {
-    case checking, ok, failed(String)
-}
-
 /// One key: its state (Not connected / Checking / Connected / Check failed), a field to paste it,
-/// and Remove. A saved key is checked when the card appears, so it can say Connected.
+/// and Remove. A saved key not checked yet is checked when the card appears; the result is kept
+/// in `AppModel.accountChecks`, which the Settings list shows too.
 struct AccountCard: View {
     let secret: Secret
-    let check: @MainActor () async throws -> Void
     let help: String
     var onChanged: @MainActor () -> Void = {}
     var noun = "token"
@@ -21,7 +16,6 @@ struct AccountCard: View {
 
     @Environment(AppModel.self) private var app
     @State private var saved = false
-    @State private var result: Check?
     @State private var editing = false
     @State private var draft = ""
     @State private var show = false
@@ -43,12 +37,13 @@ struct AccountCard: View {
                 if !editing {
                     Button(saved ? "Replace \(noun)" : "Add \(noun)") { editing = true; draft = ""; error = nil }
                         .buttonStyle(.bordered)
-                    if case .failed = result {
+                    if case .failed = app.accountChecks[secret] {
                         Button("Check again") { attempt += 1 }.buttonStyle(.bordered)
                     }
                     if saved {
                         Button("Remove", role: .destructive) {
                             app.secrets.set(secret, nil)
+                            app.accountChecks[secret] = nil
                             onChanged()
                             saved = false
                         }
@@ -98,7 +93,7 @@ struct AccountCard: View {
     private var status: (Color, String, String) {
         let cap = noun.prefix(1).uppercased() + noun.dropFirst()
         guard saved else { return (Palette.muted, "Not connected", "No \(noun) on this iPad yet.") }
-        switch result {
+        switch app.accountChecks[secret] {
         case .checking: return (Palette.accent, "Checking…", "\(cap) saved on this iPad.")
         case .ok: return (Palette.ok, "Connected", "\(cap) saved on this iPad · checked just now")
         case .failed(let message): return (Palette.error, "Check failed", message)
@@ -120,19 +115,10 @@ struct AccountCard: View {
         attempt += 1
     }
 
+    /// Checks on appear only when nothing is known yet; after a save or Check again, always.
     private func runCheck() async {
-        guard saved else {
-            result = nil
-            return
-        }
-        result = .checking
-        do {
-            try await check()
-            if !Task.isCancelled { result = .ok }
-        } catch is CancellationError {
-        } catch {
-            if !Task.isCancelled { result = .failed(error.localizedDescription.isEmpty ? "The service didn't accept it." : error.localizedDescription) }
-        }
+        guard saved, attempt > 0 || app.accountChecks[secret] == nil else { return }
+        await app.checkAccount(secret)
     }
 }
 
@@ -140,7 +126,7 @@ struct AccountCard: View {
 struct LoginCard: View {
     @Environment(AppModel.self) private var app
     @State private var saved = false
-    @State private var result: Check?
+    @State private var result: AccountCheck?
     @State private var allowance: String?
     @State private var editing = false
     @State private var user = ""

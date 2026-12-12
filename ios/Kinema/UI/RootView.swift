@@ -1,37 +1,50 @@
 import KinemaCore
 import SwiftUI
 
-/// Tabs along the top (a sidebar when the iPad offers one), each with its own stack of pages,
-/// and the player over everything.
+/// Four tabs along the top and Search as the round button at their end, each with its own
+/// stack of pages; Settings as a sheet from the gear on each tab's first page; the player over everything.
 struct RootView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         @Bindable var app = app
         TabView(selection: $app.tab) {
-            ForEach(Tab.allCases) { tab in
-                NavigationStack(path: Binding(get: { app.paths[tab] ?? [] }, set: { app.paths[tab] = $0 })) {
-                    page(tab)
-                        .navigationDestination(for: Route.self, destination: destination)
-                        .background(Palette.background.ignoresSafeArea())
-                }
-                .tabItem { Label(tab.rawValue, systemImage: tab.icon) }
-                .tag(tab)
+            ForEach(AppTab.allCases.filter { $0 != .search }) { tab in
+                Tab(tab.rawValue, systemImage: tab.icon, value: tab) { stack(tab) }
             }
+            Tab(value: AppTab.search, role: .search) { stack(.search) }
+        }
+        .sheet(isPresented: $app.settingsOpen) {
+            SettingsSheet()
+                .presentationSizing(.page)
+                .presentationBackground(Palette.background)
         }
         .fullScreenCover(item: $app.playing) { request in
             PlayerScreen(request: request)
         }
     }
 
-    @ViewBuilder private func page(_ tab: Tab) -> some View {
+    private func stack(_ tab: AppTab) -> some View {
+        NavigationStack(path: Binding(get: { app.paths[tab] ?? [] }, set: { app.paths[tab] = $0 })) {
+            page(tab)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { app.openSettings() } label: { Image(systemName: "gearshape") }
+                            .accessibilityLabel("Settings")
+                    }
+                }
+                .navigationDestination(for: Route.self, destination: destination)
+                .background(Palette.background.ignoresSafeArea())
+        }
+    }
+
+    @ViewBuilder private func page(_ tab: AppTab) -> some View {
         switch tab {
         case .home: HomeScreen()
         case .movies: BrowseScreen(kind: .movie)
         case .shows: BrowseScreen(kind: .series)
-        case .search: SearchScreen()
         case .watchlist: LibraryScreen()
-        case .settings: SettingsScreen()
+        case .search: SearchScreen()
         }
     }
 
