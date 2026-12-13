@@ -31,6 +31,7 @@ language. No account with us, no ads, no tracking.
 - [What makes it different](#what-makes-it-different)
 - [New in 1.2](#new-in-12)
 - [Also in the app](#also-in-the-app)
+- [On iPad](#on-ipad)
 - [What it doesn't do](#what-it-doesnt-do)
 - [Install](#install)
 - [Getting started](#getting-started)
@@ -61,7 +62,7 @@ language. No account with us, no ads, no tracking.
 - **Smooth on the TV you already have.** 8 to 20 ms a frame in the release
   build, on a 32-bit TV too.
 
-![Sources for an episode in columns for quality, release, size and seeders, with a Filter button. The first row is marked Like the last episode you played, two rows are labelled In your account, and others carry Dolby Vision, HDR10+, audio and codec labels](docs/screenshots/sources.jpg)
+![Sources for FROM S2 E7 in columns for quality, release, size and seeders, with a Filter button. The first row is focused, four rows are labelled In your account, and others carry Dolby Vision, HDR10+, audio and codec labels](docs/screenshots/sources.jpg)
 
 ## New in 1.2
 
@@ -81,7 +82,7 @@ language. No account with us, no ads, no tracking.
   titles like the last one you watched, and rows for the genres you watch
   most.
 
-  ![Home's Browse by category row: Crime opens a page of crime shows; moving down loads more, and Top rated reorders them](docs/media/categories.gif)
+  ![Home's Browse by category row: Crime opens a page of crime movies, and moving down loads more posters](docs/media/categories.gif)
 
 - **Continue watching opens a Resume screen.** The episode you were on, how
   far in, and *Resume* focused, so OK again carries on. *Play from
@@ -110,7 +111,7 @@ language. No account with us, no ads, no tracking.
   playing source is first, and the one you pick starts where you were. A
   source that won't play offers *Pick another source*.
 
-  ![An episode playing. Back opens the title panel; Other sources opens the list, where the playing source is first, marked Playing now, OK carries on, under a line saying the source you pick starts where you were](docs/media/other-sources.gif)
+  ![An episode of Percy Jackson and the Olympians playing. Back opens the title panel; Other sources opens the list, where the playing source is first, marked Playing now, OK carries on, under a line saying the source you pick starts where you were](docs/media/other-sources.gif)
 
 - **Titles not out yet** stay off the rows. Search still finds them, with the
   release day on the poster, and their page says when they come out.
@@ -154,6 +155,16 @@ language. No account with us, no ads, no tracking.
 Every feature, with pictures, is on the
 [features page](https://filora.yeshandev.com/features/); what changed in
 each version is in [Releases](https://github.com/PasinduYeshan/filora/releases).
+
+## On iPad
+
+The iPad app is native Swift and SwiftUI, in `ios/`, with the same rules as
+the TV app: the version you picked, never a guessed file, and subtitles in
+your language. It has the same tabs, title pages and player, made for touch,
+and your keys stay in the iPad's Keychain. There is no iPad release yet;
+[build it with Xcode](#build-from-source) and your own Apple ID.
+
+![Filora on an iPad: The Lord of the Rings: The Fellowship of the Ring with its backdrop, 2001, 179 min, IMDb 8.9, its story, Play in violet, and round buttons for Watchlist, Mark watched and About](docs/screenshots/ipad.jpg)
 
 ## What it doesn't do
 
