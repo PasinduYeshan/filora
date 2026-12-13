@@ -46,52 +46,60 @@ private struct SettingsHome: View {
     var body: some View {
         let prefs = app.settings.state
         let debrid = debridSecret(prefs)
-        Form {
+        SettingsForm {
+            Section {
+                SettingsHeader(debrid: debrid)
+            }
+
             Section {
                 NavigationLink(value: SettingsPage.debrid) {
-                    AccountRow(name: "Debrid", detail: prefs.debrid.label, secret: debrid, needed: true)
+                    AccountRow(name: "Debrid", detail: "\(prefs.debrid.label) · needed to play", symbol: "key", secret: debrid, needed: true)
                 }
                 NavigationLink(value: SettingsPage.tmdb) {
-                    AccountRow(name: "TMDB", detail: "optional", secret: .tmdb)
+                    AccountRow(name: "TMDB", detail: "Optional · richer details", symbol: "film", secret: .tmdb)
                 }
                 NavigationLink(value: SettingsPage.openSubtitles) {
-                    AccountRow(name: "OpenSubtitles", detail: "optional", secret: .openSubtitlesKey)
+                    AccountRow(name: "OpenSubtitles", detail: "Optional · finds missing subtitles", symbol: "captions.bubble", secret: .openSubtitlesKey)
                 }
             } header: {
-                Text("Accounts")
+                SectionTitle("Accounts")
             } footer: {
                 Text("Keys stay in this iPad's Keychain. Tap one to add, replace, check or remove it.")
             }
 
-            Section("Watching") {
+            Section {
                 NavigationLink {
                     ChoicePage(title: "When you press Play", options: PlayMode.allCases, selection: binding(\.playMode), label: \.label, help: \.help)
                 } label: {
-                    LabeledContent("When you press Play", value: prefs.playMode.label)
+                    LabeledContent { Text(prefs.playMode.label) } label: { IconLabel("play.fill") { Text("When you press Play") } }
                 }
                 Toggle(isOn: binding(\.autoplayNext)) {
-                    TwoLines("Play the next episode", "Counts down from 10 when the credits start.")
+                    IconLabel("forward.end") { TwoLines("Play the next episode", "Counts down from 10 when the credits start.") }
                 }
                 NavigationLink {
                     ChoicePage(title: "Skip intros and recaps", options: SkipMode.allCases, selection: binding(\.skipMode), label: \.label, help: \.help, footer: INTRODB_NOTE)
                 } label: {
-                    LabeledContent("Skip intros and recaps", value: prefs.skipMode.label)
+                    LabeledContent { Text(prefs.skipMode.label) } label: { IconLabel("forward") { Text("Skip intros and recaps") } }
                 }
                 Toggle(isOn: binding(\.externalPlayer)) {
-                    TwoLines("External player", "Opens sources in VLC or Infuse instead. That app gets the debrid link, and progress isn't tracked.")
+                    IconLabel("arrow.up.forward.app") { TwoLines("External player", "VLC or Infuse. That app gets the debrid link, and progress isn't tracked.") }
                 }
+            } header: {
+                SectionTitle("Watching")
             }
 
-            Section("More") {
+            Section {
                 NavigationLink(value: SettingsPage.subtitles) {
-                    TwoLines("Subtitles and audio", subtitlesSummary(prefs))
+                    IconLabel("captions.bubble") { TwoLines("Subtitles and audio", subtitlesSummary(prefs)) }
                 }
                 NavigationLink(value: SettingsPage.catalog) {
-                    TwoLines("Catalog and sources", "\((prefs.providers.first ?? .cinemeta).label) first · \(prefs.indexer.label)")
+                    IconLabel("square.grid.2x2") { TwoLines("Catalog and sources", "\((prefs.providers.first ?? .cinemeta).label) first · \(prefs.indexer.label)") }
                 }
                 NavigationLink(value: SettingsPage.about) {
-                    TwoLines("About Filora", "Version \(appVersion) · credits and help")
+                    IconLabel("info.circle") { Text("Credits and help") }
                 }
+            } header: {
+                SectionTitle("More")
             }
         }
         .settingsPage("Settings")
@@ -116,38 +124,127 @@ private struct SettingsHome: View {
     }
 }
 
-/// An account in the list: its name, then where its key stands.
+/// An account in the list: its icon, name and what it's for, then where its key stands.
 private struct AccountRow: View {
     let name: String
     let detail: String
+    let symbol: String
     let secret: Secret
-    /// Kinema can't play without it, so a missing key is shown in the accent colour.
+    /// Filora can't play without it, so a missing key is shown in the accent colour.
     var needed = false
 
     @Environment(AppModel.self) private var app
 
     var body: some View {
         let _ = app.secrets.revision
-        HStack(spacing: 10) {
-            (Text(name) + Text("  ·  \(detail)").foregroundStyle(Palette.muted))
-            Spacer(minLength: 8)
+        LabeledContent {
             state
+        } label: {
+            IconLabel(symbol) { TwoLines(name, detail) }
         }
-        // The status dot is a Label icon; keep the row's divider at the row's start, not at the dot.
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 
     @ViewBuilder private var state: some View {
         if !app.secrets.has(secret) {
-            Text(needed ? "Not connected" : "Not added").foregroundStyle(needed ? Palette.accent : Palette.muted)
+            Text(needed ? "Not connected" : "Not added").foregroundStyle(needed ? Palette.accentHigh : Palette.muted)
         } else {
             switch app.accountChecks[secret] {
-            case .ok: Label { Text("Connected") } icon: { Circle().fill(Palette.ok).frame(width: 8, height: 8) }.foregroundStyle(Palette.ok)
-            case .failed: Label { Text("Check failed") } icon: { Circle().fill(Palette.error).frame(width: 8, height: 8) }.foregroundStyle(Palette.error)
+            case .ok: Text("Connected").foregroundStyle(Palette.ok)
+            case .failed: Text("Check failed").foregroundStyle(Palette.error)
             case .checking: HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Checking").foregroundStyle(Palette.muted) }
             case nil: Text("Saved").foregroundStyle(Palette.muted)
             }
         }
+    }
+}
+
+/// The top of Settings: the app, its version, and whether it can play yet.
+private struct SettingsHeader: View {
+    let debrid: Secret
+
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let _ = app.secrets.revision
+        HStack(spacing: 16) {
+            Image("Mark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 30, height: 30)
+                .frame(width: 56, height: 56)
+                .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Filora").font(.title2.bold())
+                Text("Version \(appVersion)").font(.subheadline).foregroundStyle(Palette.muted)
+            }
+            Spacer(minLength: 12)
+            readiness
+        }
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private var readiness: some View {
+        if !app.secrets.has(debrid) {
+            Pill(text: "Add a debrid account to play", color: Palette.accentHigh, wash: Palette.accentWash)
+        } else {
+            switch app.accountChecks[debrid] {
+            case .ok: Pill(text: "Ready to play", color: Palette.ok, wash: Palette.ok.opacity(0.14), dot: true)
+            case .failed: Pill(text: "Debrid check failed", color: Palette.error, wash: Palette.error.opacity(0.14), dot: true)
+            case .checking, nil: Pill(text: "Checking", color: Palette.muted, wash: Palette.surfaceHigh)
+            }
+        }
+    }
+}
+
+private struct Pill: View {
+    let text: String
+    let color: Color
+    let wash: Color
+    var dot = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if dot { Circle().fill(color).frame(width: 8, height: 8) }
+            Text(text).font(.subheadline.weight(.semibold))
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 14)
+        .frame(height: 34)
+        .background(wash, in: Capsule())
+    }
+}
+
+/// A row's label with a small violet tile for its icon, like the system's own Settings.
+private struct IconLabel<Title: View>: View {
+    let symbol: String
+    @ViewBuilder let title: () -> Title
+
+    init(_ symbol: String, @ViewBuilder title: @escaping () -> Title) {
+        self.symbol = symbol
+        self.title = title
+    }
+
+    var body: some View {
+        Label {
+            title()
+        } icon: {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.accentHigh)
+                .frame(width: 32, height: 32)
+                .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 9))
+        }
+    }
+}
+
+/// A section's quiet capitals heading.
+private struct SectionTitle: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted).textCase(.uppercase)
     }
 }
 
@@ -179,7 +276,7 @@ private struct ChoicePage<Option: Hashable>: View {
     var footer: String? = nil
 
     var body: some View {
-        Form {
+        SettingsForm {
             Section {
                 ForEach(options, id: \.self) { option in
                     Button { selection = option } label: {
@@ -211,7 +308,7 @@ private struct DebridPage: View {
     var body: some View {
         let prefs = app.settings.state
         let secret = debridSecret(prefs)
-        Form {
+        SettingsForm {
             Section {
                 Picker("Service", selection: settingsBinding(app, \.debrid)) {
                     ForEach(DebridService.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -239,7 +336,7 @@ private struct DebridPage: View {
 
 private struct TmdbPage: View {
     var body: some View {
-        Form {
+        SettingsForm {
             Section {
                 AccountCard(
                     secret: .tmdb,
@@ -258,7 +355,7 @@ private struct OpenSubtitlesPage: View {
 
     var body: some View {
         let _ = app.secrets.revision
-        Form {
+        SettingsForm {
             Section {
                 AccountCard(
                     secret: .openSubtitlesKey,
@@ -271,7 +368,7 @@ private struct OpenSubtitlesPage: View {
                 Section {
                     LoginCard()
                 } header: {
-                    Text("Sign in")
+                    SectionTitle("Sign in")
                 }
             }
         }
@@ -281,7 +378,7 @@ private struct OpenSubtitlesPage: View {
 
 private struct SubtitlesPage: View {
     var body: some View {
-        Form { SubtitlesSection() }.settingsPage("Subtitles and audio")
+        SettingsForm { SubtitlesSection() }.settingsPage("Subtitles and audio")
     }
 }
 
@@ -290,7 +387,7 @@ private struct CatalogPage: View {
 
     var body: some View {
         let prefs = app.settings.state
-        Form {
+        SettingsForm {
             Section {
                 Picker("Browse and search with", selection: Binding(
                     get: { prefs.providers.first ?? .cinemeta },
@@ -299,7 +396,7 @@ private struct CatalogPage: View {
                     ForEach(MetadataProvider.allCases, id: \.self) { Text("\($0.label) first").tag($0) }
                 }
             } header: {
-                Text("Catalog")
+                SectionTitle("Catalog")
             } footer: {
                 Text("The first provider runs browse and search; the other only fills in missing details.")
             }
@@ -308,7 +405,7 @@ private struct CatalogPage: View {
                     ForEach(Indexer.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             } header: {
-                Text("Sources")
+                SectionTitle("Sources")
             } footer: {
                 Text("One public indexer is asked for streams. No account details are sent to it.")
             }
@@ -319,7 +416,16 @@ private struct CatalogPage: View {
 
 private struct AboutPage: View {
     var body: some View {
-        Form { Section { AboutCard() } }.settingsPage("About Filora")
+        SettingsForm { Section { AboutCard() } }.settingsPage("About Filora")
+    }
+}
+
+/// A Settings page's form: rows on Filora's own surface colour.
+private struct SettingsForm<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Form { content().listRowBackground(Palette.surface) }
     }
 }
 
@@ -402,13 +508,13 @@ private struct SubtitlesSection: View {
             .deleteDisabled(codes.count <= 1)
             Button { picking = .subtitle } label: { Label("Add language", systemImage: "plus") }
         } header: {
-            Text("Subtitle languages, most wanted first")
+            SectionTitle("Subtitle languages, most wanted first")
         } footer: {
             Text("Drag to reorder; swipe to remove.")
         }
         .environment(\.editMode, .constant(.active))
 
-        Section("Audio language") {
+        Section {
             let shown: [String?] = [nil] + uniq(codes + [prefs.audioLanguage].compactMap { $0 })
             Picker("Audio language", selection: Binding(get: { prefs.audioLanguage }, set: { code in update { $0.audioLanguage = code } })) {
                 ForEach(shown, id: \.self) { code in
@@ -418,9 +524,11 @@ private struct SubtitlesSection: View {
             .pickerStyle(.inline)
             .labelsHidden()
             Button { picking = .audio } label: { Label("Other", systemImage: "globe") }
+        } header: {
+            SectionTitle("Audio language")
         }
 
-        Section("Subtitle style") {
+        Section {
             HStack(spacing: Spacing.buttons) {
                 ForEach(SubtitleStyle.allCases, id: \.self) { style in
                     StyleTile(style: style, selected: prefs.subtitleStyle == style) { update { $0.subtitleStyle = style } }
@@ -431,6 +539,8 @@ private struct SubtitlesSection: View {
                 ForEach(SubtitleSize.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
+        } header: {
+            SectionTitle("Subtitle style")
         }
         .sheet(item: $picking) { which in
             LanguagePicker(
