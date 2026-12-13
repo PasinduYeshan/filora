@@ -1,33 +1,37 @@
-# Kinema for Android TV
+# Filora
 
-[![Release](https://img.shields.io/github/v/release/PasinduYeshan/kinema-tv)](https://github.com/PasinduYeshan/kinema-tv/releases/latest)
-[![Licence](https://img.shields.io/github/license/PasinduYeshan/kinema-tv)](LICENSE)
+*Your stories. Your screens.*
+
+[![Release](https://img.shields.io/github/v/release/PasinduYeshan/filora)](https://github.com/PasinduYeshan/filora/releases/latest)
+[![Licence](https://img.shields.io/github/license/PasinduYeshan/filora)](LICENSE)
 ![Android TV 7.0+](https://img.shields.io/badge/Android%20TV-7.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20for%20TV-7F52FF?logo=kotlin&logoColor=white)
 
 **A free, open-source Android TV and Google TV app for movies and series that
-plays through your own Real-Debrid or AllDebrid account.** It remembers the
+plays through your own Real-Debrid or AllDebrid account**, with a native iPad
+app alongside it. It remembers the
 version you picked, never plays a guessed file, and turns on subtitles in your
 language. No account with us, no ads, no tracking.
 
-**[Download the APK](https://github.com/PasinduYeshan/kinema-tv/releases/latest)**
-· [Website](https://kinematv.yeshandev.com)
-· [Features](https://kinematv.yeshandev.com/features/)
-· [Guide](https://kinematv.yeshandev.com/guide/)
-· [Roadmap](https://kinematv.yeshandev.com/roadmap/)
+**[Download the APK](https://github.com/PasinduYeshan/filora/releases/latest)**
+· [Website](https://filora.yeshandev.com)
+· [Features](https://filora.yeshandev.com/features/)
+· [Guide](https://filora.yeshandev.com/guide/)
+· [Roadmap](https://filora.yeshandev.com/roadmap/)
 
 > Inspired by **[Kinema](https://github.com/ThilinaTLM/kinema)** by
 > [ThilinaTLM](https://github.com/ThilinaTLM), a desktop app for movies and
 > series. This is an independent Android TV app, not an official Kinema
 > client. Please report issues with this app here.
 
-![Kinema on Android TV: a show's page with its backdrop, Continue S2 E7 with 47 min left, round buttons for Trailer, Watchlist, Cast, More like this and About that name themselves on focus, the seasons, and the episodes in a row that moves with the remote](docs/media/title-page.gif)
+![Filora on Android TV: a show's page with its backdrop, Continue S2 E7 with 47 min left, round buttons for Trailer, Watchlist, Cast, More like this and About that name themselves on focus, the seasons, and the episodes in a row that moves with the remote](docs/media/title-page.gif)
 
 ## Contents
 
 - [What makes it different](#what-makes-it-different)
 - [New in 1.2](#new-in-12)
 - [Also in the app](#also-in-the-app)
+- [On iPad](#on-ipad)
 - [What it doesn't do](#what-it-doesnt-do)
 - [Install](#install)
 - [Getting started](#getting-started)
@@ -45,20 +49,20 @@ language. No account with us, no ads, no tracking.
   top, marked *Like the last episode you played*, so the picture and sound
   stay the same all season.
 - **Plays the episode you chose, or tells you why not.** A season pack holds
-  many files. Kinema picks the one that matches your season and episode, and
+  many files. Filora picks the one that matches your season and episode, and
   if it can't be sure it asks you to try another source. It never falls back
   to "the largest file".
 - **Subtitles on, in your language.** Set your languages once. Subtitles in
   them come on by themselves, with readable names like *English · SDH*, and
   your choice carries over to the next episode. No subtitles in your
-  language? Search OpenSubtitles from the player; Kinema sends the file's
+  language? Search OpenSubtitles from the player; Filora sends the file's
   hash, so subtitles made for that exact file can be found.
 - **Keys from your phone.** Scan a QR code on the TV, paste your keys on your
   phone, and the TV checks each one and ticks it off on both screens.
 - **Smooth on the TV you already have.** 8 to 20 ms a frame in the release
   build, on a 32-bit TV too.
 
-![Sources for an episode in columns for quality, release, size and seeders, with a Filter button. The first row is marked Like the last episode you played, two rows are labelled In your account, and others carry Dolby Vision, HDR10+, audio and codec labels](docs/screenshots/sources.jpg)
+![Sources for FROM S2 E7 in columns for quality, release, size and seeders, with a Filter button. The first row is focused, four rows are labelled In your account, and others carry Dolby Vision, HDR10+, audio and codec labels](docs/screenshots/sources.jpg)
 
 ## New in 1.2
 
@@ -66,10 +70,10 @@ language. No account with us, no ads, no tracking.
   they change with every letter. Suggestions under it offer categories
   (*Crime shows*), people and titles; before you type, the categories to
   browse. The TV's own keyboard is one key away for other languages, and the
-  microphone now listens inside Kinema: it pulses while it hears you and the
+  microphone now listens inside Filora: it pulses while it hears you and the
   words fill the box.
 
-  ![Typing crime on Kinema's keyboard: with each letter the results beside it change, and the suggestions under the keys become Crime shows, Crime movies and matching titles](docs/media/search.gif)
+  ![Typing crime on Filora's keyboard: with each letter the results beside it change, and the suggestions under the keys become Crime shows, Crime movies and matching titles](docs/media/search.gif)
 
 - **A page for every category, and for people.** Every genre, plus Anime,
   Korean and Indian with TMDB, lists shows or movies and loads more as you go
@@ -78,13 +82,13 @@ language. No account with us, no ads, no tracking.
   titles like the last one you watched, and rows for the genres you watch
   most.
 
-  ![Home's Browse by category row: Crime opens a page of crime shows; moving down loads more, and Top rated reorders them](docs/media/categories.gif)
+  ![Home's Browse by category row: Crime opens a page of crime movies, and moving down loads more posters](docs/media/categories.gif)
 
 - **Continue watching opens a Resume screen.** The episode you were on, how
   far in, and *Resume* focused, so OK again carries on. *Play from
   beginning*, *Episodes and more* and *Next episode* are under it. After you
   watch, Back takes you to the title's page.
-- **A cleaner title page.** *Play* (or *Continue*, *Resume*) in gold, then
+- **A cleaner title page.** *Play* (or *Continue*, *Resume*) in violet, then
   round buttons that name themselves on focus: *Trailer*, which plays in the
   YouTube app, *Watchlist*, *Mark watched* for a film, and with TMDB *Cast*
   and *More like this*.
@@ -94,7 +98,7 @@ language. No account with us, no ads, no tracking.
 - **When you press Play.** Settings → Playback chooses *Show the list*,
   *Best 4K* or *Best 1080p* (the best source up to that quality, the release
   like the last one you played first), or *From your account* (only a source
-  already in your debrid account). When Kinema picks, it passes over DTS and
+  already in your debrid account). When Filora picks, it passes over DTS and
   TrueHD audio unless External player is on. Back while it prepares shows the
   list.
 - **Sources that are easier to pick from.** An *In your account* label on
@@ -107,7 +111,7 @@ language. No account with us, no ads, no tracking.
   playing source is first, and the one you pick starts where you were. A
   source that won't play offers *Pick another source*.
 
-  ![An episode playing. Back opens the title panel; Other sources opens the list, where the playing source is first, marked Playing now, OK carries on, under a line saying the source you pick starts where you were](docs/media/other-sources.gif)
+  ![An episode of Percy Jackson and the Olympians playing. Back opens the title panel; Other sources opens the list, where the playing source is first, marked Playing now, OK carries on, under a line saying the source you pick starts where you were](docs/media/other-sources.gif)
 
 - **Titles not out yet** stay off the rows. Search still finds them, with the
   release day on the poster, and their page says when they come out.
@@ -135,13 +139,13 @@ language. No account with us, no ads, no tracking.
 - **Catalog from Cinemeta or TMDB**: popular, genre, Trending and Top rated
   rows, seasons, episodes and ratings. TMDB is optional and uses your own
   token; it adds people, cast, *More like this*, and Anime, Korean and Indian.
-- **Sources from Torrentio or Peerflix**, ranked by Kinema's rules, with
+- **Sources from Torrentio or Peerflix**, ranked by Filora's rules, with
   Dolby Vision, HDR10+, audio, codec and language labels. Cinema recordings
   and repeats of the same release are hidden, and *Show all* has the rest;
   size never hides a source.
 - **A player for the remote** (Media3): OK pauses, Left and Right seek 10
   seconds, Back opens the title panel. All the keys are in the
-  [guide](https://kinematv.yeshandev.com/guide/#watching).
+  [guide](https://filora.yeshandev.com/guide/#watching).
 - **Subtitle style**: a soft shadow or a black box, in three sizes, lifted
   above the player controls.
 - **External player**: hand a stream to VLC or Kodi for formats your TV can't
@@ -149,8 +153,18 @@ language. No account with us, no ads, no tracking.
 - **Your tokens stay on the TV**, encrypted with an Android Keystore key.
 
 Every feature, with pictures, is on the
-[features page](https://kinematv.yeshandev.com/features/); what changed in
-each version is in [Releases](https://github.com/PasinduYeshan/kinema-tv/releases).
+[features page](https://filora.yeshandev.com/features/); what changed in
+each version is in [Releases](https://github.com/PasinduYeshan/filora/releases).
+
+## On iPad
+
+The iPad app is native Swift and SwiftUI, in `ios/`, with the same rules as
+the TV app: the version you picked, never a guessed file, and subtitles in
+your language. It has the same tabs, title pages and player, made for touch,
+and your keys stay in the iPad's Keychain. There is no iPad release yet;
+[build it with Xcode](#build-from-source) and your own Apple ID.
+
+![Filora on an iPad: The Lord of the Rings: The Fellowship of the Ring with its backdrop, 2001, 179 min, IMDb 8.9, its story, Play in violet, and round buttons for Watchlist, Mark watched and About](docs/screenshots/ipad.jpg)
 
 ## What it doesn't do
 
@@ -163,29 +177,29 @@ each version is in [Releases](https://github.com/PasinduYeshan/kinema-tv/release
   Use an external player such as VLC or Kodi for those.
 
 If something doesn't work on your TV,
-[open an issue](https://github.com/PasinduYeshan/kinema-tv/issues) with its
-model and Kinema's version from Settings → About.
+[open an issue](https://github.com/PasinduYeshan/filora/issues) with its
+model and Filora's version from Settings → About.
 
 ## Install
 
 Install the APK from
-[GitHub Releases](https://github.com/PasinduYeshan/kinema-tv/releases/latest).
+[GitHub Releases](https://github.com/PasinduYeshan/filora/releases/latest).
 It runs on Android TV and Google TV 7.0 (API 24) or later, on ARM (32 and
 64-bit) and x86_64.
 
 **Without a computer:** install the free *Downloader* app on the TV, allow
 it to install unknown apps, and enter this address in it:
-`github.com/PasinduYeshan/kinema-tv/releases/latest/download/kinema-tv.apk`
+`github.com/PasinduYeshan/filora/releases/latest/download/filora.apk`
 
 **With a computer (adb):**
 
 1. On the TV, turn on *Developer options* and *USB debugging* (or *Network
    debugging*), and note the TV's IP address.
-2. Download `kinema-tv.apk` from the latest release, then run:
+2. Download `filora.apk` from the latest release, then run:
 
    ```sh
    adb connect <tv-ip>:5555
-   adb install -r kinema-tv.apk
+   adb install -r filora.apk
    ```
 
 To update, install the newer APK over the old one. Your library and tokens
@@ -209,15 +223,15 @@ are kept.
    [OpenSubtitles](https://www.opensubtitles.com) API key (under *API
    consumers* in your OpenSubtitles profile), and sign in if you download
    more than a few files a day.
-4. Pick a title and press Play. Choose a source, or let Kinema choose:
+4. Pick a title and press Play. Choose a source, or let Filora choose:
    **Settings → Playback → When you press Play**.
 
 Step-by-step guides, with pictures, are on the
-[website](https://kinematv.yeshandev.com/guide/).
+[website](https://filora.yeshandev.com/guide/).
 
 ## FAQ
 
-**A source says "try another stream".** Kinema couldn't tell which file in
+**A source says "try another stream".** Filora couldn't tell which file in
 that source is your episode, so it stopped instead of playing the wrong one.
 Pick another source.
 
@@ -233,7 +247,7 @@ Settings → Subtitles and audio.
 **Is it the same as Stremio?** No. It uses some of the same public addons
 (Cinemeta, Torrentio) but is a separate app with its own library and player.
 
-More answers are on the [website](https://kinematv.yeshandev.com/#faq-title).
+More answers are on the [website](https://filora.yeshandev.com/#faq-title).
 
 ## Build from source
 
@@ -253,7 +267,7 @@ the release build is signed with your local debug key.
 scripts/tv-install.sh 192.168.1.20   # your TV's address; builds, installs, opens the app
 ```
 
-It keeps the app's data, and stops with a clear message if the TV has Kinema signed with a
+It keeps the app's data, and stops with a clear message if the TV has Filora signed with a
 different key rather than uninstalling it. `KINEMA_TV_ADDRESS` saves typing the
 address each time.
 
@@ -261,6 +275,16 @@ Tests:
 
 ```sh
 (cd android && ./gradlew :app:testDebugUnitTest)  # rules, parsers, debrid flows (mock server), cache
+```
+
+**iPad.** The iPad app is native Swift and SwiftUI, in `ios/` (iPadOS 18 or
+later). There is no iPad release yet; build it with Xcode and your own Apple
+ID:
+
+```sh
+brew install xcodegen
+cd ios && xcodegen generate && open Kinema.xcodeproj
+(cd ios/KinemaKit && swift test)  # the shared rules, against the same cases as Android
 ```
 
 Signed releases are built with `scripts/release.sh`, which reads the release
@@ -297,8 +321,8 @@ A bad catalog row is skipped rather than failing the whole page, so one odd
 title can't blank Home. Indexer rows and debrid file data are still strict.
 
 What's planned next is on the
-[roadmap](https://kinematv.yeshandev.com/roadmap/). Ideas and bug reports are
-welcome in [Issues](https://github.com/PasinduYeshan/kinema-tv/issues).
+[roadmap](https://filora.yeshandev.com/roadmap/). Ideas and bug reports are
+welcome in [Issues](https://github.com/PasinduYeshan/filora/issues).
 
 ## Contributing
 
@@ -322,7 +346,7 @@ Apache License 2.0, the same as Kinema. See [LICENSE](LICENSE) and
 
 ## Disclaimer
 
-Kinema for Android TV does not host, store or distribute any media. It shows
+Filora for Android TV does not host, store or distribute any media. It shows
 public catalog data and plays links from services you connect with your own
 accounts. You are responsible for what you watch and for following the laws
 where you live and the terms of the services you use.

@@ -58,7 +58,7 @@ jobs:
       - name: Check the signing certificate
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
-          apk="dist/kinema-tv-${{ steps.version.outputs.version }}.apk"
+          apk="dist/filora-${{ steps.version.outputs.version }}.apk"
           certs="$("$apksigner" verify --print-certs "$apk")"
           echo "$certs"
           # Every signer line ("Signer #1", "V2 Signer" or by SDK range, depending on the apksigner version) must carry the release certificate.
@@ -67,7 +67,7 @@ jobs:
             echo "::error::APK is not signed with the release certificate only"
             exit 1
           fi
-          (cd dist && sha256sum -c "kinema-tv-${{ steps.version.outputs.version }}.apk.sha256")
+          (cd dist && sha256sum -c "filora-${{ steps.version.outputs.version }}.apk.sha256")
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,7 +77,7 @@ jobs:
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" \
-            "dist/kinema-tv-$VERSION.apk" "dist/kinema-tv-$VERSION.apk.sha256" dist/kinema-tv.apk \
-            --title "Kinema for Android TV $VERSION" \
+            "dist/filora-$VERSION.apk" "dist/filora-$VERSION.apk.sha256" dist/filora.apk dist/kinema-tv.apk \
+            --title "Filora for Android TV $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             --verify-tag

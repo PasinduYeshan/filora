@@ -30,10 +30,12 @@ export KINEMA_TV_KEYSTORE KINEMA_TV_KEYSTORE_PASSWORD KINEMA_TV_KEY_ALIAS KINEMA
 
 version="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' "$root/android/app/build.gradle.kts")"
 apk="$root/android/app/build/outputs/apk/release/app-release.apk"
-out="$root/dist/kinema-tv-$version.apk"
+out="$root/dist/filora-$version.apk"
 mkdir -p "$root/dist"
 cp "$apk" "$out"
-# A fixed name too, so releases/latest/download/kinema-tv.apk always works.
+# A fixed name too, so releases/latest/download/filora.apk always works, and the
+# name from before the rename, so links to .../kinema-tv.apk keep working.
+cp "$apk" "$root/dist/filora.apk"
 cp "$apk" "$root/dist/kinema-tv.apk"
 
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
