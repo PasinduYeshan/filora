@@ -13,8 +13,8 @@ android {
         applicationId = "com.yeshandev.kinematv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.2.0"
+        versionCode = 7
+        versionName = "2.0.0"
     }
 
     // Release signing only from the environment, so no key is ever in the repository.

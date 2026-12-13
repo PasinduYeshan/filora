@@ -42,7 +42,7 @@ main { overflow-x: clip; }
 a { color: var(--accent); text-underline-offset: 3px; }
 a:hover { color: var(--accent-hi); }
 img { display: block; max-width: 100%; height: auto; }
-code { font-family: var(--mono); font-size: 0.88em; }
+code { font-family: var(--mono); font-size: 0.88em; overflow-wrap: anywhere; }
 p { margin: 0 0 14px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 
