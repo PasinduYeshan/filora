@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Filora for Android TV: free, open-source movies and series app for your debrid account</title>
-<meta name="description" content="Free, open-source Android TV and Google TV app for movies and series. It remembers the version you picked for the next episode, never plays a guessed file, turns on subtitles in your language, and plays through your own Real-Debrid or AllDebrid account.">
+<meta name="description" content="Free, open-source Android TV and Google TV app for movies and series. It remembers the version you picked for the next episode, never plays a guessed file, turns on subtitles in your language, and plays through your own Real-Debrid or AllDebrid account. Also on iPad.">
 <link rel="canonical" href="https://filora.yeshandev.com/">
 <meta name="theme-color" content="#101116">
 <meta property="og:type" content="website">
@@ -30,7 +30,7 @@
   "description": "Free, open-source Android TV and Google TV app for movies and series that plays ranked sources through your own Real-Debrid or AllDebrid account, with subtitles and audio tracks in your language.",
   "applicationCategory": "MultimediaApplication",
   "operatingSystem": "Android TV 7.0 or newer",
-  "softwareVersion": "1.2.0",
+  "softwareVersion": "2.0.0",
   "downloadUrl": "https://github.com/PasinduYeshan/filora/releases/latest/download/filora.apk",
   "url": "https://filora.yeshandev.com/",
   "image": "https://filora.yeshandev.com/img/og.jpg",
@@ -138,10 +138,39 @@
     </div>
   </section>
 
+  <section class="band" id="new-in-2-0" aria-labelledby="new20-title">
+    <div class="wrap">
+      <div class="soon-head">
+        <span class="chip now">New in 2.0</span>
+        <h2 id="new20-title">Filter right where you browse.</h2>
+        <p class="lede">Genre, Year, Rating, Language and Sort sit under the Movies and Shows tabs, every poster shows its score, and the player tries another source by itself when one won't start.</p>
+      </div>
+      <article class="reel" style="margin-top:44px">
+        <div class="tv"><div class="screen"><img src="/img/category.webp" width="1600" height="900" loading="lazy" alt="Filters for movies: Genre set to Animation, Year, Rating and Language set to Any, Clear, and Sort set to Top rated, above a grid of posters, each with its year and TMDB score, and the line Animation, 744 movies"></div></div>
+        <div class="words">
+          <h3>Pick a filter, get a grid</h3>
+          <p>Choose a genre, a decade, a rating or a language, or where a title was made, and the rows give way to a grid of what matches, with a line that says how many there are. <i>Clear</i> brings the rows back, and Back from a title lands on the poster you opened.</p>
+          <a class="more" href="/features/#tab-filters">More about filters</a>
+        </div>
+      </article>
+      <ul class="box-grid">
+        <li><a href="/features/#scores">A score on every poster</a><p>The year and the TMDB or IMDb score.</p></li>
+        <li><a href="/features/#next-source">Tries another source</a><p>Up to two more when one won't start.</p></li>
+        <li><a href="/features/#ends-at">Ends at</a><p>The time the video ends, in the player.</p></li>
+        <li><a href="/features/#loading">A loading screen</a><p>What is happening between Play and the picture.</p></li>
+        <li><a href="/features/#back-to-poster">Back to your poster</a><p>On every row and tab.</p></li>
+        <li><a href="/features/#continue">Continue, done right</a><p>After a finished episode, the next one.</p></li>
+        <li><a href="/features/#speed">Smaller and quicker</a><p>2.7 MB, and screens open without a pause.</p></li>
+        <li><a href="/features/#whats-new">A new name and look</a><p>Filora, in Midnight Violet.</p></li>
+      </ul>
+      <p class="small" style="margin-top:28px"><a href="/features/#whats-new">Everything new in 2.0</a> · <a href="/guide/">Guides</a></p>
+    </div>
+  </section>
+
   <section class="band" id="new-in-1-2" aria-labelledby="new12-title">
     <div class="wrap">
       <div class="soon-head">
-        <span class="chip now">New in 1.2</span>
+        <span class="chip now">Search as you type</span>
         <h2 id="new12-title">Find it before you finish typing.</h2>
         <p class="lede">Search with Filora's own keyboard and the results change with every letter. Suggestions offer categories, people and titles, and the microphone listens right inside the app.</p>
       </div>
@@ -167,7 +196,7 @@
           <figcaption><b>Play, and Filora picks</b>The best source up to 4K or 1080p, or what's already in your account.</figcaption>
         </figure>
       </div>
-      <p class="small" style="margin-top:28px"><a href="/features/#whats-new">Everything new in 1.2</a> · <a href="/guide/">Guides</a></p>
+      <p class="small" style="margin-top:28px"><a href="/features/#search">More about search</a> · <a href="/guide/#find">How to find something to watch</a></p>
     </div>
   </section>
 
@@ -218,7 +247,11 @@
       <div class="soon-head">
         <span class="chip now">Also on iPad</span>
         <h2 id="ipad-title">The same Filora, made for touch.</h2>
-        <p class="lede">A native iPad app in Swift and SwiftUI, with the same rules as the TV: the version you picked, never a guessed file, and subtitles in your language. There is no iPad release yet; build it with Xcode and your own Apple ID.</p>
+        <p class="lede">A native iPad app in Swift and SwiftUI, with the same rules as the TV: the version you picked, never a guessed file, and subtitles in your language. Picture in Picture, AirPlay and lock-screen controls come with it. For iPadOS 18 or later.</p>
+        <div class="actions" style="margin-top:22px">
+          <a class="btn primary" href="https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.0.0">Get Filora for iPad 1.0</a>
+          <a class="btn" href="/guide/#ipad">How to install it</a>
+        </div>
       </div>
       <div class="trio">
         <figure>
@@ -230,7 +263,7 @@
           <figcaption><b>A page for every title</b>Play in violet, with round buttons for the watchlist, marking it watched and more.</figcaption>
         </figure>
         <figure>
-          <div class="tv ipad"><div class="screen"><img src="/img/ipad-settings.webp" width="1180" height="820" loading="lazy" alt="Settings on an iPad: Filora, version 1.2.0, and Add a debrid account to play at the top, then Accounts with Debrid, TMDB and OpenSubtitles, and Watching with When you press Play and Play the next episode"></div></div>
+          <div class="tv ipad"><div class="screen"><img src="/img/ipad-settings.webp" width="1180" height="820" loading="lazy" alt="Settings on an iPad: Filora, version 1.0.0, and Add a debrid account to play at the top, then Accounts with Debrid, TMDB and OpenSubtitles, and Watching with When you press Play and Play the next episode"></div></div>
           <figcaption><b>Settings that say what's missing</b>Your keys stay in the iPad's Keychain, and the gear carries a dot until a debrid account is added.</figcaption>
         </figure>
       </div>
@@ -298,7 +331,7 @@
           <p>Choose a title, pick a source and watch. To update, install the newer APK over the old one; your library and keys are kept.</p>
         </li>
       </ol>
-      <p class="small"><a href="https://github.com/PasinduYeshan/filora#install">Full install steps on GitHub</a></p>
+      <p class="small"><a href="https://github.com/PasinduYeshan/filora#install">Full install steps on GitHub</a> · On an iPad? <a href="/guide/#ipad">Install Filora for iPad</a></p>
     </div>
   </section>
 

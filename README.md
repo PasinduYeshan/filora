@@ -29,6 +29,7 @@ language. No account with us, no ads, no tracking.
 ## Contents
 
 - [What makes it different](#what-makes-it-different)
+- [New in 2.0](#new-in-20)
 - [New in 1.2](#new-in-12)
 - [Also in the app](#also-in-the-app)
 - [On iPad](#on-ipad)
@@ -63,6 +64,35 @@ language. No account with us, no ads, no tracking.
   build, on a 32-bit TV too.
 
 ![Sources for FROM S2 E7 in columns for quality, release, size and seeders, with a Filter button. The first row is focused, four rows are labelled In your account, and others carry Dolby Vision, HDR10+, audio and codec labels](docs/screenshots/sources.jpg)
+
+## New in 2.0
+
+- **A new name and look.** Kinema is now Filora, in Midnight Violet. Whatever
+  the remote is on takes one lavender fill, so focus is easy to follow. 2.0
+  installs over 1.2.0 and keeps your settings, progress and Watchlist.
+- **Filters on Movies and Shows.** Genre, Year, Rating, Language and Sort sit
+  under the tabs. Pick one and the rows give way to a grid of matching titles,
+  with a line that says what you chose and how many there are (*Crime, in
+  Korean, from the 2010s, rated 7+ · 26 movies*). *Clear* brings the rows
+  back. Language also has *Made in*, for countries.
+- **A score on every poster.** Posters show the year and the score their list
+  gave (*2019 · TMDB 7.9*, or *IMDb 8.5* from Cinemeta), and the title page
+  shows both.
+- **The player tries another source by itself.** When a source won't start,
+  Filora tries up to two more, same quality first, and says so in the corner.
+  If none play, the list opens with the ones that failed marked.
+- **Ends at.** The player shows the time the video ends, and it moves later
+  while you pause.
+- **A loading screen** between Play and the picture: the title over its
+  backdrop, the episode, and what is happening (finding the best source,
+  getting it ready, starting).
+- **Back returns to the poster you opened**, on every row and tab.
+- **Continue watching after a finished episode.** An old pause before an
+  episode you finished no longer comes back; the show offers the next one.
+- **Smaller and quicker.** The app is 2.7 MB (4.9 MB before), Search opens
+  without a pause, and screens fade in quickly instead of cross-fading.
+- **Kinder dialogs.** Holding OK on a card asks before removing it, with *Keep
+  it* first, and the hold no longer answers for you.
 
 ## New in 1.2
 
@@ -161,8 +191,28 @@ each version is in [Releases](https://github.com/PasinduYeshan/filora/releases).
 The iPad app is native Swift and SwiftUI, in `ios/`, with the same rules as
 the TV app: the version you picked, never a guessed file, and subtitles in
 your language. It has the same tabs, title pages and player, made for touch,
-and your keys stay in the iPad's Keychain. There is no iPad release yet;
-[build it with Xcode](#build-from-source) and your own Apple ID.
+with Picture in Picture, AirPlay and lock-screen controls, and your keys stay
+in the iPad's Keychain. It needs iPadOS 18 or later.
+
+**Install:** download `filora-ipad-1.0.0.ipa` from the
+[iPad release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.0.0)
+and install it with [AltStore](https://altstore.io) or
+[Sideloadly](https://sideloadly.io), which sign it with your own Apple ID.
+With a free Apple ID the app has to be signed again every 7 days (AltStore can
+do this by itself); with a paid developer account, once a year.
+
+**With a Mac and Xcode:** connect the iPad, turn on Developer Mode on it, add
+your Apple ID in Xcode › Settings › Accounts, then run:
+
+```sh
+brew install xcodegen
+scripts/ipad-install.sh --bundle-id com.yourname.filora
+```
+
+It finds your team and the iPad, builds, signs with your Apple ID, installs and
+says when the signature runs out. Run it again before then to renew it; your
+library and keys are kept. The app ID must be one of yours, since
+`com.yeshandev.kinema` belongs to another team.
 
 ![Filora on an iPad: The Lord of the Rings: The Fellowship of the Ring with its backdrop, 2001, 179 min, IMDb 8.9, its story, Play in violet, and round buttons for Watchlist, Mark watched and About](docs/screenshots/ipad.jpg)
 
@@ -184,6 +234,7 @@ model and Filora's version from Settings → About.
 
 Install the APK from
 [GitHub Releases](https://github.com/PasinduYeshan/filora/releases/latest).
+For the iPad, see [On iPad](#on-ipad).
 It runs on Android TV and Google TV 7.0 (API 24) or later, on ARM (32 and
 64-bit) and x86_64.
 
@@ -278,8 +329,8 @@ Tests:
 ```
 
 **iPad.** The iPad app is native Swift and SwiftUI, in `ios/` (iPadOS 18 or
-later). There is no iPad release yet; build it with Xcode and your own Apple
-ID:
+later). `scripts/ipad-install.sh` builds, signs and installs it on a connected
+iPad (see [On iPad](#on-ipad)); to work on it in Xcode:
 
 ```sh
 brew install xcodegen
@@ -288,7 +339,8 @@ cd ios && xcodegen generate && open Kinema.xcodeproj
 ```
 
 Signed releases are built with `scripts/release.sh`, which reads the release
-key from the `KINEMA_TV_KEYSTORE*` environment variables.
+key from the `KINEMA_TV_KEYSTORE*` environment variables. An `ipad-vX.Y.Z` tag
+builds the unsigned iPad `.ipa` and publishes it as its own release.
 
 Conventions for the code, UI, privacy, GIFs and releases are in
 [docs/development.md](docs/development.md).

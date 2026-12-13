@@ -49,8 +49,8 @@
         <li><a class="t3" href="#watch"><b>Watch</b><span>The player and subtitles</span></a></li>
         <li><a class="t4" href="#pick-up"><b>Pick up</b><span>Resume, Watchlist, history</span></a></li>
         <li><a class="t5" href="#set-up"><b>Set up</b><span>Keys from your phone</span></a></li>
-        <li><a class="t6" href="#whats-new"><span class="new">1.2</span><b>What's new</b><span>Each release at a glance</span></a></li>
-        <li><a class="t8" href="#under-the-hood"><b>Under the hood</b><span>Open source, all Kotlin</span></a></li>
+        <li><a class="t6" href="#whats-new"><span class="new">2.0</span><b>What's new</b><span>Each release at a glance</span></a></li>
+        <li><a class="t8" href="#under-the-hood"><b>Under the hood</b><span>Open source, TV and iPad</span></a></li>
       </ul>
     </div>
   </section>
@@ -74,6 +74,15 @@
             <h3>A page for every category <span class="new">1.2</span></h3>
             <p style="margin-top:10px">Thirteen genres, plus Anime, Korean and Indian with TMDB. Each opens a page of shows or movies that keeps loading as you go down; with TMDB, ordered by <i>Popular</i>, <i>Top rated</i> or <i>Newest</i>. Coming back from a title puts you on the poster you left.</p>
           </div>
+        </div>
+        <div class="item" id="tab-filters">
+          <h3>Filters on Movies and Shows <span class="new">2.0</span></h3>
+          <p>Genre, Year, Rating, Language and Sort sit under the tabs. Pick one and the rows give way to a grid of what matches, with a line such as <i>Crime, in Korean, from the 2010s, rated 7+ · 26 movies</i>. Language also lists countries under <i>Made in</i>. <i>Clear</i> brings the rows back; Back from the grid goes to the filters, then the tabs. Year, Rating, Language and the orders other than Popular need TMDB.</p>
+        </div>
+        <div class="item" id="scores">
+          <div class="tv"><div class="screen"><img src="/img/shows.webp" width="1280" height="720" loading="lazy" alt="The Shows tab: Trending shows with Signal focused, each poster with its year and TMDB score, such as 2016 · TMDB 8.1 and 2025 · TMDB 8.5"></div></div>
+          <h3>A score on every poster <span class="new">2.0</span></h3>
+          <p>Posters show the year and the score their list gave, with where it's from: <i>2019 · TMDB 7.9</i>, or <i>IMDb 8.5</i> from Cinemeta. Search marks shows. The title page shows both scores, IMDb first. Continue watching and Watchlist keep their progress lines.</p>
         </div>
         <div class="item" id="people">
           <div class="tv"><div class="screen"><img src="/img/person.webp" width="1600" height="900" loading="lazy" alt="Keanu Reeves's page with Movies selected: The Matrix, Sonic the Hedgehog 3, John Wick: Chapter 4, Ballerina, The Matrix Reloaded and Toy Story 4"></div></div>
@@ -202,6 +211,18 @@
             <p style="margin-top:10px">Wrong language, or not the picture you hoped for? <i>Other sources</i> in the title panel opens the list with the playing source first, and the one you pick starts where you were. If a source won't play on your TV, <i>Pick another source</i> opens the list with that one marked.</p>
           </div>
         </div>
+        <div class="item" id="next-source">
+          <h3>Tries another source by itself <span class="new">2.0</span></h3>
+          <p>When a source can't be prepared or won't start, Filora tries up to two more: the same quality first, then lower, then higher, skipping repeats of the same release. A note in the corner says <i>Trying another source · 1 of 2</i>, with <i>Choose a source</i>. If none start, the list opens with the ones that failed marked.</p>
+        </div>
+        <div class="item" id="ends-at">
+          <h3>Ends at <span class="new">2.0</span></h3>
+          <p>The controls show the time the video ends, across from the title, and the Back panel shows it after the time left (<i>22 min left · Ends at 23:54</i>). It moves later while you pause, in your TV's 12- or 24-hour clock.</p>
+        </div>
+        <div class="item" id="loading">
+          <h3>A loading screen <span class="new">2.0</span></h3>
+          <p>Between Play and the picture: the title over its dimmed backdrop, the episode, a thin moving bar, and what is happening: finding the best source, getting it ready on your debrid service, starting. Back still shows the list.</p>
+        </div>
         <div class="item wide" id="autoplay">
           <div class="tv"><div class="screen"><img src="/img/up-next-card.webp" width="960" height="540" loading="lazy" alt="End credits with a card in the corner: Up next, S1 E3, We Visit the Garden Gnome Emporium, with Watch credits and Next episode"></div></div>
           <div>
@@ -261,6 +282,10 @@
           <h3>Where you are, on every poster</h3>
           <p>A progress bar, the episode (S2 E4) and the time left (19 min left) on Home and in every row; marked watched at 90%. Hold OK on a poster in Continue watching to take it off the row; it keeps its place and comes back when you play it again.</p>
         </div>
+        <div class="item" id="back-to-poster">
+          <h3>Back to your poster <span class="new">2.0</span></h3>
+          <p>Back from a title page or the Resume screen puts you on the poster you opened, on every row of Home, Movies and Shows, the category tiles and the Watchlist, not on the tabs at the top.</p>
+        </div>
         <div class="item" id="watchlist">
           <div class="tv"><div class="screen"><img src="/img/watchlist.webp" width="1600" height="900" loading="lazy" alt="Watchlist tab with All, Movies, Shows and History filters: The Sopranos, S1 E1 · 54 min left, and The Mosquito Bowl, Not started"></div></div>
           <h3>Watchlist</h3>
@@ -307,6 +332,22 @@
       <h2 id="new-title">What's new</h2>
       <p>Each release installs over the last and keeps your settings, places and Watchlist. Full notes are on <a href="https://github.com/PasinduYeshan/filora/releases">GitHub</a>.</p>
       <ol class="releases">
+        <li>
+          <div class="ver">2.0<small>December 2026</small></div>
+          <div>
+            <p>Filora: a new name and look, filters on the Movies and Shows tabs, a score on every poster, and a player that tries another source by itself. The first iPad release, Filora for iPad 1.0, comes out with it.</p>
+            <ul>
+              <li><a href="#tab-filters">Filters on the tabs</a></li>
+              <li><a href="#scores">Scores on posters</a></li>
+              <li><a href="#next-source">Tries another source</a></li>
+              <li><a href="#ends-at">Ends at</a></li>
+              <li><a href="#loading">Loading screen</a></li>
+              <li><a href="#back-to-poster">Back to your poster</a></li>
+              <li><a href="#speed">Smaller and quicker</a></li>
+              <li><a href="#ipad">Filora for iPad</a></li>
+            </ul>
+          </div>
+        </li>
         <li>
           <div class="ver">1.2<small>December 2026</small></div>
           <div>
@@ -372,11 +413,15 @@
         </div>
         <div class="item" id="speed">
           <h3>Smooth on the TV you already have</h3>
-          <p>8 to 20 ms a frame in the release build, on a 32-bit TV too. Details and rows are cached in memory for recent titles, and rows return to the poster you left.</p>
+          <p>8 to 20 ms a frame in the release build, on a 32-bit TV too. Details and rows are cached in memory for recent titles, screens fade in over 150 ms, and the 2.0 app is 2.7 MB.</p>
         </div>
         <div class="item" id="devices">
           <h3>Runs on</h3>
           <p>Android TV and Google TV 7.0 (API 24) or newer, on ARM (32 and 64-bit) and x86_64. Built for the TV and its remote, not for touch.</p>
+        </div>
+        <div class="item" id="ipad">
+          <h3>And on iPad</h3>
+          <p>A native Swift and SwiftUI app for iPadOS 18 or later, with the same rules, checked against the same cases as the TV app. Its player is <a href="https://github.com/superuser404notfound/AetherEngine">AetherEngine</a>, with Picture in Picture and AirPlay, and keys stay in the Keychain. <a href="/guide/#ipad">How to install it</a>. <a class="code" href="https://github.com/PasinduYeshan/filora/tree/main/ios">ios</a></p>
         </div>
       </div>
       <div class="actions" style="margin-top:44px">

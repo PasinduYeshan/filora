@@ -1,0 +1,72 @@
+name: iPad release
+# Builds the iPad app and publishes it as a GitHub release when an iPad version tag
+# (ipad-v1.2.3) is pushed. The tag must match MARKETING_VERSION in ios/project.yml,
+# and the annotated tag's message becomes the release notes.
+#
+# The .ipa is not signed: people install it with AltStore or Sideloadly, which sign
+# it with their own Apple ID. The release is never marked latest, so
+# releases/latest/download/filora.apk keeps pointing at the Android TV app.
+on:
+  push:
+    tags: ["ipad-v*"]
+permissions: { contents: write }
+concurrency:
+  group: ipad-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 60
+    # The same Xcode as the iPad builder.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Check the tag matches the app version
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME#ipad-v}"
+          version="$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)".*/\1/p' ios/project.yml)"
+          if [[ "$tag" != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match MARKETING_VERSION $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Core and services tests
+        working-directory: ios/KinemaKit
+        run: swift test
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: brew install xcodegen && xcodegen generate
+      # The two solver flags are the ones the iPad builder needs for AetherEngine.
+      - name: Build the app for devices, unsigned
+        working-directory: ios
+        run: >-
+          xcodebuild -project Kinema.xcodeproj -scheme Kinema -configuration Release
+          -destination 'generic/platform=iOS' -derivedDataPath build/dd
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build
+          'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000'
+      - name: Package the .ipa
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist/Payload
+          cp -R ios/build/dd/Build/Products/Release-iphoneos/Kinema.app dist/Payload/
+          (cd dist && zip -qry "filora-ipad-$VERSION.ipa" Payload && rm -rf Payload)
+          (cd dist && shasum -a 256 "filora-ipad-$VERSION.ipa" > "filora-ipad-$VERSION.ipa.sha256")
+          cat "dist/filora-ipad-$VERSION.ipa.sha256"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # checkout stores the tag as a plain ref to the commit; fetch the annotated tag itself.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/filora-ipad-$VERSION.ipa" "dist/filora-ipad-$VERSION.ipa.sha256" \
+            --title "Filora for iPad $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest=false \
+            --verify-tag
