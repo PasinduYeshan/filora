@@ -314,7 +314,7 @@ private fun DetailBody(
                         modifier = Modifier.padding(top = 8.dp).onFocusChanged { buttonsFocused = it.hasFocus }
                             .moveTo(Key.DirectionDown, seasonTab.takeIf { showEpisodes }),
                     ) {
-                        // Play in gold until focus reaches it; the rest are round buttons that say
+                        // Play in violet until focus reaches it; the rest are round buttons that say
                         // their name when focused.
                         if (primaryTarget != null && primaryLabel != null) {
                             Button(
@@ -323,8 +323,8 @@ private fun DetailBody(
                                 colors = ButtonDefaults.colors(
                                     containerColor = Palette.accent,
                                     contentColor = Palette.onAccent,
-                                    focusedContainerColor = Palette.text,
-                                    focusedContentColor = Palette.background,
+                                    focusedContainerColor = Palette.focus,
+                                    focusedContentColor = Palette.onFocus,
                                 ),
                             ) {
                                 Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(16.dp))
@@ -424,7 +424,7 @@ private fun SeasonTab(label: String, selected: Boolean, focus: FocusRequester, o
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = if (selected) Palette.text else Palette.muted,
-            focusedContainerColor = Color.White.copy(alpha = 0.12f),
+            focusedContainerColor = Palette.accentHigh.copy(alpha = 0.18f),
             focusedContentColor = Palette.text,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -552,8 +552,8 @@ private fun RoundAction(icon: Int, label: String, modifier: Modifier = Modifier,
             colors = OutlinedIconButtonDefaults.colors(
                 containerColor = Color.White.copy(alpha = 0.08f),
                 contentColor = Palette.text,
-                focusedContainerColor = Palette.text,
-                focusedContentColor = Palette.background,
+                focusedContainerColor = Palette.focus,
+                focusedContentColor = Palette.onFocus,
             ),
         ) {
             Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(18.dp))

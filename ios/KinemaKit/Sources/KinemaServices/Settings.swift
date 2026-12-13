@@ -58,7 +58,7 @@ public enum SkipMode: String, CaseIterable, Codable, Sendable {
         switch self {
         case .button: return "A Skip button appears in intros and recaps."
         case .auto: return "Intros and recaps are skipped without asking."
-        case .off: return "Kinema doesn't ask IntroDB."
+        case .off: return "Filora doesn't ask IntroDB."
         }
     }
 }

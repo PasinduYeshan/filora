@@ -6,22 +6,32 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
 
+/** Filora's Midnight Violet. Surfaces stay dark and neutral; violet marks focus, choices and primary actions. */
 object Palette {
-    val background = Color(0xFF0E0F13)
-    val surface = Color(0xFF1A1C22)
-    val surfaceHigh = Color(0xFF262932)
-    val text = Color(0xFFEDEEF2)
-    val muted = Color(0xFFA9ADB8)
-    val accent = Color(0xFFE8B04A)
-    val onAccent = Color(0xFF1B1405)
+    val background = Color(0xFF101116)
+    val surface = Color(0xFF1C1D27)
+    val surfaceHigh = Color(0xFF252633)
+    val text = Color(0xFFF2F0F8)
+    val muted = Color(0xFF92929F)
+    val accent = Color(0xFF8175E8)
+    val onAccent = Color(0xFF101116)
+    /** Lavender: the focus fill and violet text that must read on a light fill. */
+    val accentHigh = Color(0xFFC5BDFB)
+    /** What the D-pad is on: a lavender fill with dark content. */
+    val focus = accentHigh
+    val onFocus = Color(0xFF101116)
+    /** Violet that reads on the [focus] fill. */
+    val accentOnFocus = Color(0xFF4A3FB0)
+    /** A faint violet wash behind accent text. */
+    val accentWash = Color(0xFF26233F)
     val error = Color(0xFFFF8A80)
     val ok = Color(0xFF7BD88F)
     /** A panel on the background (settings detail). */
-    val panel = Color(0xFF15171C)
+    val panel = Color(0xFF16171F)
     /** A card inside a panel. */
-    val raised = Color(0xFF1F2229)
-    val outline = Color(0xFF3A3E49)
-    val hairline = Color(0xFF2C2F38)
+    val raised = Color(0xFF20212C)
+    val outline = Color(0xFF30313D)
+    val hairline = Color(0xFF282934)
 }
 
 /**
@@ -51,7 +61,10 @@ fun KinemaTheme(content: @Composable () -> Unit) {
             surfaceVariant = Palette.surfaceHigh,
             onSurfaceVariant = Palette.muted,
             error = Palette.error,
-            border = Palette.accent,
+            // The library fills focused surfaces and list items with the inverse colours.
+            inverseSurface = Palette.focus,
+            inverseOnSurface = Palette.onFocus,
+            border = Palette.focus,
             borderVariant = Palette.surfaceHigh,
         ),
         content = content,

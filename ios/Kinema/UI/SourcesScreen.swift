@@ -104,7 +104,7 @@ struct SourcesScreen: View {
         if !app.playback.debridReady() {
             Message(
                 "Add your \(prefs.debrid.label) token to play",
-                body: "Kinema plays sources through your own debrid account. Add the token in Settings, then come back.",
+                body: "Filora plays sources through your own debrid account. Add the token in Settings, then come back.",
                 action: "Open Settings"
             ) { app.openSettings(.debrid) }
             .frame(maxHeight: .infinity)
@@ -148,7 +148,7 @@ struct SourcesScreen: View {
                         Button { filtersOpen = true } label: {
                             Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Palette.accent)
                                 .padding(.horizontal, 9).padding(.vertical, 3)
-                                .background(Color(hex: 0x2A2416), in: Capsule())
+                                .background(Palette.accentWash, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -190,7 +190,7 @@ struct SourcesScreen: View {
                 let inLibrary = app.library.state.titles.contains { $0.title.id == target.title.id }
                 Message(
                     "Only cinema copies so far",
-                    body: "Every source \(prefs.indexer.label) has for this \(kindWord) was recorded in a cinema, so Kinema hides them. "
+                    body: "Every source \(prefs.indexer.label) has for this \(kindWord) was recorded in a cinema, so Filora hides them. "
                         + "A proper copy usually turns up once it is out to stream or on disc.",
                     action: inLibrary ? "In watchlist" : "Watchlist"
                 ) { app.library.toggle(target.title) }

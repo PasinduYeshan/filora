@@ -1,22 +1,27 @@
 import SwiftUI
 
-/// Colours shared with the TV app (android/.../ui/Theme.kt).
+/// Filora's Midnight Violet, shared with the TV app (android/.../ui/Theme.kt).
+/// Surfaces stay dark and neutral; violet marks choices, progress and primary actions.
 enum Palette {
-    static let background = Color(hex: 0x0E0F13)
-    static let surface = Color(hex: 0x1A1C22)
-    static let surfaceHigh = Color(hex: 0x262932)
-    static let text = Color(hex: 0xEDEEF2)
-    static let muted = Color(hex: 0xA9ADB8)
-    static let accent = Color(hex: 0xE8B04A)
-    static let onAccent = Color(hex: 0x1B1405)
+    static let background = Color(hex: 0x101116)
+    static let surface = Color(hex: 0x1C1D27)
+    static let surfaceHigh = Color(hex: 0x252633)
+    static let text = Color(hex: 0xF2F0F8)
+    static let muted = Color(hex: 0x92929F)
+    static let accent = Color(hex: 0x8175E8)
+    static let onAccent = Color(hex: 0x101116)
+    /// Lavender, for violet text and marks that must stand out on dark surfaces.
+    static let accentHigh = Color(hex: 0xC5BDFB)
+    /// A faint violet wash behind accent text.
+    static let accentWash = Color(hex: 0x26233F)
     static let error = Color(hex: 0xFF8A80)
     static let ok = Color(hex: 0x7BD88F)
     /// A panel on the background (settings detail).
-    static let panel = Color(hex: 0x15171C)
+    static let panel = Color(hex: 0x16171F)
     /// A card inside a panel.
-    static let raised = Color(hex: 0x1F2229)
-    static let outline = Color(hex: 0x3A3E49)
-    static let hairline = Color(hex: 0x2C2F38)
+    static let raised = Color(hex: 0x20212C)
+    static let outline = Color(hex: 0x30313D)
+    static let hairline = Color(hex: 0x282934)
 }
 
 /// Shared gaps: the same kind of thing is spaced the same on every screen.

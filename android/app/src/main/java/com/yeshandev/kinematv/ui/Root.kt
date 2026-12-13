@@ -6,62 +6,68 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.focus.onFocusChanged
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.res.painterResource
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.tv.material3.Icon
 import androidx.tv.material3.IconButton
+import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Tab
+import androidx.tv.material3.TabDefaults
 import androidx.tv.material3.TabRow
+import androidx.tv.material3.TabRowDefaults
 import androidx.tv.material3.Text
-import androidx.compose.runtime.CompositionLocalProvider
-import com.yeshandev.kinematv.data.resumePoint
-import com.yeshandev.kinematv.model.TitleDetail
-import androidx.compose.ui.platform.LocalContext
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import com.yeshandev.kinematv.KinemaApp
 import com.yeshandev.kinematv.R
+import com.yeshandev.kinematv.data.ResumeLink
+import com.yeshandev.kinematv.data.knownTitle
+import com.yeshandev.kinematv.data.resumePoint
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.Filters
 import com.yeshandev.kinematv.model.Kind
-import com.yeshandev.kinematv.model.Sort
 import com.yeshandev.kinematv.model.PlayTarget
+import com.yeshandev.kinematv.model.Sort
+import com.yeshandev.kinematv.model.TitleDetail
 import com.yeshandev.kinematv.model.TitleRef
-import com.yeshandev.kinematv.data.ResumeLink
-import com.yeshandev.kinematv.data.knownTitle
-import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 private enum class TopTab(val label: String) { Home("Home"), Movies("Movies"), Shows("Shows"), Library("Watchlist"), Settings("Settings") }
 
@@ -147,21 +153,40 @@ fun KinemaRoot(
                         .focusGroup(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        "Kinema",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Palette.accent,
-                        modifier = Modifier.padding(end = 32.dp),
-                    )
-                    IconButton(onClick = { nav.navigate(Routes.SEARCH) }, modifier = Modifier.padding(end = 12.dp)) {
+                    Row(
+                        Modifier.padding(end = 32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_filora_mark), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.height(22.dp))
+                        Text(
+                            "Filora",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Palette.text,
+                        )
+                    }
+                    IconButton(
+                        onClick = { nav.navigate(Routes.SEARCH) },
+                        modifier = Modifier.padding(end = 12.dp),
+                        colors = IconButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
+                    ) {
                         Icon(painterResource(R.drawable.ic_search), contentDescription = "Search")
                     }
-                    TabRow(selectedTabIndex = tab) {
+                    TabRow(
+                        selectedTabIndex = tab,
+                        // The focused tab takes the same lavender fill as every other focused control.
+                        indicator = { positions, rowFocused ->
+                            positions.getOrNull(tab)?.let {
+                                TabRowDefaults.PillIndicator(currentTabPosition = it, doesTabRowHaveFocus = rowFocused, activeColor = Palette.focus)
+                            }
+                        },
+                    ) {
                         tabs.forEachIndexed { index, t ->
                             Tab(
                                 selected = tab == index,
                                 onFocus = { if (pendingTab == null) tab = index },
                                 modifier = Modifier.focusRequester(tabFocus[index]),
+                                colors = TabDefaults.pillIndicatorTabColors(focusedContentColor = Palette.onFocus),
                             ) {
                                 Text(t.label, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                             }
@@ -346,7 +371,7 @@ fun KinemaRoot(
 @Composable
 private fun ExitDialog(onExit: () -> Unit, onStay: () -> Unit) = ConfirmDialog(
     icon = R.drawable.ic_logout,
-    title = "Leave Kinema?",
+    title = "Leave Filora?",
     body = "Your place in anything you were watching is saved.",
     first = "Keep watching",
     onFirst = onStay,

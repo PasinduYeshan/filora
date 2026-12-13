@@ -6,11 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.yeshandev.kinematv.BuildConfig
+import com.yeshandev.kinematv.R
 
 private const val SITE = "https://kinematv.yeshandev.com"
 
@@ -36,11 +38,12 @@ private const val SITE = "https://kinematv.yeshandev.com"
 internal fun AboutGroup() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(Modifier.size(56.dp).background(Palette.accent, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                Text("K", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Palette.onAccent)
+            Box(Modifier.size(56.dp).background(Palette.surfaceHigh, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.ic_filora_mark), contentDescription = null, modifier = Modifier.height(30.dp))
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Kinema for Android TV", style = MaterialTheme.typography.headlineSmall, color = Palette.text)
+                Text("Filora for Android TV", style = MaterialTheme.typography.headlineSmall, color = Palette.text)
+                Text("Your stories. Your screens.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "Version ${BuildConfig.VERSION_NAME}",
@@ -81,7 +84,7 @@ internal fun AboutGroup() {
             ) {
                 val qr = remember { qrBitmap(SITE) }
                 Box(Modifier.background(Color.White, RoundedCornerShape(8.dp)).padding(8.dp)) {
-                    Image(qr, contentDescription = "QR code for the Kinema website", filterQuality = FilterQuality.None, modifier = Modifier.size(96.dp))
+                    Image(qr, contentDescription = "QR code for the Filora website", filterQuality = FilterQuality.None, modifier = Modifier.size(96.dp))
                 }
                 Text("Help and updates", style = MaterialTheme.typography.titleSmall, color = Palette.text, textAlign = TextAlign.Center)
                 Text("Scan for the guide, releases and issues", style = MaterialTheme.typography.labelSmall, color = Palette.muted, textAlign = TextAlign.Center)

@@ -14,7 +14,7 @@ enum class SubtitleSize(val label: String, val scale: Float) { Small("Small", 0.
 enum class SkipMode(val label: String, val help: String) {
     Button("Show a button", "A Skip button appears in intros and recaps."),
     Auto("Skip automatically", "Intros and recaps are skipped without asking."),
-    Off("Off", "Kinema doesn't ask IntroDB."),
+    Off("Off", "Filora doesn't ask IntroDB."),
 }
 /**
  * What Play on a title's page does: open the sources list, or start a source at

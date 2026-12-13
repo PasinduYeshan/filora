@@ -349,11 +349,11 @@ fun formatSize(bytes: Long?): String? {
 fun chipColors() = androidx.tv.material3.FilterChipDefaults.colors(
     selectedContainerColor = Palette.accent,
     selectedContentColor = Palette.onAccent,
-    // Focus looks the same everywhere: a white fill, selected or not.
-    focusedContainerColor = Palette.text,
-    focusedContentColor = Palette.background,
-    focusedSelectedContainerColor = Palette.text,
-    focusedSelectedContentColor = Palette.background,
+    // Focus looks the same everywhere: a lavender fill, selected or not.
+    focusedContainerColor = Palette.focus,
+    focusedContentColor = Palette.onFocus,
+    focusedSelectedContainerColor = Palette.focus,
+    focusedSelectedContentColor = Palette.onFocus,
 )
 
 /**

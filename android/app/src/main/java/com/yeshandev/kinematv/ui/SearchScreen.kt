@@ -380,8 +380,8 @@ private fun Key(onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick:
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Palette.surface,
             contentColor = Palette.text,
-            focusedContainerColor = Palette.text,
-            focusedContentColor = Palette.background,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = FOCUS_GROWTH),
     ) {
@@ -412,8 +412,8 @@ private fun SuggestionRow(s: Suggestion?, onClick: () -> Unit, modifier: Modifie
         colors = ClickableSurfaceDefaults.colors(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             contentColor = if (s == null) Palette.muted else Palette.text,
-            focusedContainerColor = Palette.text,
-            focusedContentColor = Palette.background,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {

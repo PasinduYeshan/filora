@@ -160,7 +160,7 @@ fun SourcesScreen(
         LaunchedEffect(Unit) { runCatching { settingsFocus.requestFocus() } }
         Message(
             "Add your ${prefs.debrid.label} token to play",
-            "Kinema plays sources through your own debrid account. Add the token in Settings, then come back.",
+            "Filora plays sources through your own debrid account. Add the token in Settings, then come back.",
             action = "Open Settings",
             onAction = onSettings,
             focus = settingsFocus,
@@ -454,7 +454,7 @@ fun SourcesScreen(
                     LaunchedEffect(Unit) { runCatching { settingsFocus.requestFocus() } }
                     Message(
                         "Only cinema copies so far",
-                        "Every source ${prefs.indexer.label} has for this $kindWord was recorded in a cinema, so Kinema hides them. " +
+                        "Every source ${prefs.indexer.label} has for this $kindWord was recorded in a cinema, so Filora hides them. " +
                             "A proper copy usually turns up once it is out to stream or on disc.",
                         action = if (inLibrary) "In watchlist" else "Watchlist",
                         onAction = { app.library.toggle(target.title) },
@@ -544,8 +544,8 @@ private fun ActiveFilter(label: String) {
         label,
         style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
-        color = Palette.accent,
-        modifier = Modifier.background(Color(0xFF2A2416), RoundedCornerShape(11.dp)).padding(horizontal = 9.dp, vertical = 3.dp),
+        color = Palette.accentHigh,
+        modifier = Modifier.background(Palette.accentWash, RoundedCornerShape(11.dp)).padding(horizontal = 9.dp, vertical = 3.dp),
     )
 }
 
@@ -641,8 +641,8 @@ private fun FilterColumn(
                 colors = ListItemDefaults.colors(
                     containerColor = Color.Transparent,
                     contentColor = if (on) Palette.accent else Palette.text,
-                    focusedContainerColor = Palette.text,
-                    focusedContentColor = Palette.background,
+                    focusedContainerColor = Palette.focus,
+                    focusedContentColor = Palette.onFocus,
                 ),
                 scale = ListItemDefaults.scale(focusedScale = 1f),
             )
@@ -665,8 +665,8 @@ private fun ShowAllRow(count: Int, filtered: Boolean, enabled: Boolean, onClick:
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = Palette.text,
-            focusedContainerColor = Palette.text,
-            focusedContentColor = Palette.background,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(BorderStroke(1.dp, Palette.outline)),
@@ -716,9 +716,9 @@ private fun SourceRow(app: KinemaApp, s: StreamCandidate, quality: String, inAcc
         info.tracker,
     )
     var focused by remember { mutableStateOf(false) }
-    // On the light focus fill, badges and the accent need darker shades to stay readable.
-    val tagBg = if (focused) Color(0xFFDCDDE2) else Palette.surfaceHigh
-    val tagFg = if (focused) Color(0xFF2A2C33) else Color(0xFFC9CCD4)
+    // On the lavender focus fill, badges and the accent need darker shades to stay readable.
+    val tagBg = if (focused) Palette.text else Palette.surfaceHigh
+    val tagFg = if (focused) Palette.surfaceHigh else Color(0xFFC9CCD4)
     Surface(
         onClick = onClick,
         enabled = enabled,
@@ -727,8 +727,8 @@ private fun SourceRow(app: KinemaApp, s: StreamCandidate, quality: String, inAcc
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = Palette.text,
-            focusedContainerColor = Palette.text,
-            focusedContentColor = Palette.background,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
             disabledContainerColor = Color.Transparent,
             disabledContentColor = Palette.muted,
         ),
@@ -748,7 +748,7 @@ private fun SourceRow(app: KinemaApp, s: StreamCandidate, quality: String, inAcc
                     Text(
                         like,
                         style = HeaderStyle,
-                        color = if (focused) Color(0xFF8A5A00) else Palette.accent,
+                        color = if (focused) Palette.accentOnFocus else Palette.accent,
                     )
                 }
                 Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)

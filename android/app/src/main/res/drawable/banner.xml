@@ -1,10 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 16:9 launcher banner: the play-frame mark on the app background. -->
+<!-- 16:9 launcher banner: the Filora mark and the "filora" wordmark on the app background. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp" android:height="180dp"
     android:viewportWidth="320" android:viewportHeight="180">
-    <path android:fillColor="#0E0F13" android:pathData="M0,0h320v180h-320z" />
-    <path android:fillColor="#E8B04A"
-        android:pathData="M110,50h100a10,10 0,0 1,10 10v60a10,10 0,0 1,-10 10h-100a10,10 0,0 1,-10 -10v-60a10,10 0,0 1,10 -10z" />
-    <path android:fillColor="#0E0F13" android:pathData="M146,68l34,22l-34,22z" />
+    <path android:fillColor="@color/background" android:pathData="M0,0h320v180h-320z" />
+    <group android:scaleX="1.25" android:scaleY="1.25" android:translateX="1.75" android:translateY="22">
+        <path android:fillColor="@color/accent" android:pathData="M40,32H68A3,3 0,0 1,71,35V39A3,3 0,0 1,68,42H47V73A3,3 0,0 1,44,76H40A3,3 0,0 1,37,73V35A3,3 0,0 1,40,32Z" />
+        <path android:fillColor="@color/accent_highlight" android:pathData="M53,48L67,57L53,66Z" />
+    </group>
+    <group android:translateX="-8" android:translateY="5">
+        <path
+            android:strokeColor="@color/text"
+            android:strokeWidth="7"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M128,112L128,78C128,70 134,66 142,66M120,86L138,86M154,86L154,112M170,66L170,112M183,98.5A13.5,13.5 0,1 0,210,98.5A13.5,13.5 0,1 0,183,98.5M224,112L224,86M224,98C224,90 231,86 240,86M249,98.5A13.5,13.5 0,1 0,276,98.5A13.5,13.5 0,1 0,249,98.5M276,86L276,112" />
+        <path android:fillColor="@color/text" android:pathData="M149.5,71A4.5,4.5 0,1 0,158.5,71A4.5,4.5 0,1 0,149.5,71Z" />
+    </group>
 </vector>

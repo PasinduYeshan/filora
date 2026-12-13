@@ -74,7 +74,7 @@ fun CategoryTile(category: Category, onClick: () -> Unit, modifier: Modifier = M
         scale = CardDefaults.scale(focusedScale = FOCUS_GROWTH),
         colors = CardDefaults.colors(containerColor = tint(category), focusedContainerColor = tint(category)),
         border = CardDefaults.border(
-            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Palette.text), shape = RoundedCornerShape(10.dp)),
+            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Palette.focus), shape = RoundedCornerShape(10.dp)),
         ),
     ) {
         Box(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.BottomStart) {

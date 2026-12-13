@@ -191,6 +191,6 @@ fun micMessage(state: Mic): Pair<String, Color>? = when (state) {
     Mic.Idle -> null
     Mic.Listening -> "Listening. Say a movie or show, or press the microphone to stop." to Palette.muted
     Mic.NotHeard -> "Didn't catch that. Press the microphone and say it again." to Palette.muted
-    Mic.NoPermission -> "Kinema needs the microphone to hear you. Allow it in the TV's Settings, Apps, Kinema, Permissions." to Palette.error
+    Mic.NoPermission -> "Filora needs the microphone to hear you. Allow it in the TV's Settings, Apps, Filora, Permissions." to Palette.error
     Mic.Failed -> "Voice search isn't working right now. Type the name instead." to Palette.error
 }

@@ -94,7 +94,7 @@ fun ConfirmDialog(
 
 private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
-/** A full-width pill: outlined at rest, filled with the accent when focused. */
+/** A full-width pill: outlined at rest, filled with the focus lavender when focused. */
 @Composable
 private fun DialogButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
@@ -105,8 +105,8 @@ private fun DialogButton(label: String, onClick: () -> Unit, modifier: Modifier 
         colors = ButtonDefaults.colors(
             containerColor = Palette.raised,
             contentColor = Palette.text,
-            focusedContainerColor = Palette.accent,
-            focusedContentColor = Palette.onAccent,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
         ),
         border = ButtonDefaults.border(
             border = Border(BorderStroke(1.dp, Palette.outline), shape = CircleShape),
