@@ -199,8 +199,20 @@ in the iPad's Keychain. It needs iPadOS 18 or later.
 and install it with [AltStore](https://altstore.io) or
 [Sideloadly](https://sideloadly.io), which sign it with your own Apple ID.
 With a free Apple ID the app has to be signed again every 7 days (AltStore can
-do this by itself); with a paid developer account, once a year. Or
-[build it with Xcode](#build-from-source).
+do this by itself); with a paid developer account, once a year.
+
+**With a Mac and Xcode:** connect the iPad, turn on Developer Mode on it, add
+your Apple ID in Xcode › Settings › Accounts, then run:
+
+```sh
+brew install xcodegen
+scripts/ipad-install.sh --bundle-id com.yourname.filora
+```
+
+It finds your team and the iPad, builds, signs with your Apple ID, installs and
+says when the signature runs out. Run it again before then to renew it; your
+library and keys are kept. The app ID must be one of yours, since
+`com.yeshandev.kinema` belongs to another team.
 
 ![Filora on an iPad: The Lord of the Rings: The Fellowship of the Ring with its backdrop, 2001, 179 min, IMDb 8.9, its story, Play in violet, and round buttons for Watchlist, Mark watched and About](docs/screenshots/ipad.jpg)
 
@@ -317,7 +329,8 @@ Tests:
 ```
 
 **iPad.** The iPad app is native Swift and SwiftUI, in `ios/` (iPadOS 18 or
-later). To build it yourself, with Xcode and your own Apple ID:
+later). `scripts/ipad-install.sh` builds, signs and installs it on a connected
+iPad (see [On iPad](#on-ipad)); to work on it in Xcode:
 
 ```sh
 brew install xcodegen

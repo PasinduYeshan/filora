@@ -15,7 +15,7 @@ accepts.
 | `android/app/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/app/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
-| `scripts/` | `upstream-check.sh`, `tv-install.sh`, `release.sh`, `make-gif.swift`. |
+| `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |
 
 `core/` started as a port of Kinema's rules and is changed here directly;
 [upstream.md](upstream.md) shows how to pick up a later Kinema change worth
@@ -26,6 +26,7 @@ having. A rule that talks to a service goes in `data/`, other new plain rules in
 
 ```sh
 scripts/tv-install.sh <tv-ip>                     # release build, keeps the app's data
+scripts/ipad-install.sh                           # signed with your Apple ID, on the connected iPad
 scripts/upstream-check.sh                         # Kinema changes to the adapted rules
 (cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug)
 ```
@@ -83,5 +84,8 @@ slower. Check a screen's frame times with
   Keep each under about 3 MB.
 - `scripts/release.sh` builds the signed APK into `dist/`. Release notes list
   what changed for viewers and use the same GIFs.
+- Releases come from annotated tags on `main`: `vX.Y.Z` (matching `versionName`)
+  publishes the APK, `ipad-vX.Y.Z` (matching `MARKETING_VERSION`) an unsigned
+  iPad `.ipa` that is never marked latest. Each tag's message is its notes.
 - The site describes the app, not how it was tested: no device names or test
   notes.
