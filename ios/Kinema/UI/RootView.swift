@@ -27,12 +27,7 @@ struct RootView: View {
     private func stack(_ tab: AppTab) -> some View {
         NavigationStack(path: Binding(get: { app.paths[tab] ?? [] }, set: { app.paths[tab] = $0 })) {
             page(tab)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { app.openSettings() } label: { Image(systemName: "gearshape") }
-                            .accessibilityLabel("Settings")
-                    }
-                }
+                .toolbar { SettingsGear { app.openSettings() } }
                 .navigationDestination(for: Route.self, destination: destination)
                 .background(Palette.background.ignoresSafeArea())
         }
@@ -58,5 +53,28 @@ struct RootView: View {
             }
         }
         .background(Palette.background.ignoresSafeArea())
+    }
+}
+
+/// The gear on each tab's first page. The bar would put it in the screen's corner;
+/// it sits in from the edge instead, in line with the page's content.
+private struct SettingsGear: ToolbarContent {
+    let open: () -> Void
+    private let inset = Spacing.page - 12
+
+    var body: some ToolbarContent {
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarTrailing) {
+                gear.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).padding(.trailing, inset)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { gear.padding(.trailing, inset) }
+        }
+    }
+
+    private var gear: some View {
+        Button(action: open) { Image(systemName: "gearshape") }
+            .accessibilityLabel("Settings")
     }
 }
