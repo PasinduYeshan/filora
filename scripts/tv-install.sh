@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Kinema and install it on an Android TV over adb, keeping the app's data.
+# Build Filora and install it on an Android TV over adb, keeping the app's data.
 #
 #   scripts/tv-install.sh [tv-address[:port]] [--no-launch]
 #
@@ -62,7 +62,7 @@ echo "Installing $(basename "$apk")…"
 if ! out="$("$adb" -s "$serial" install -r "$apk" 2>&1)"; then
   echo "$out" >&2
   if [[ "$out" == *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]]; then
-    echo "tv-install.sh: the Kinema on this TV is signed with a different key." >&2
+    echo "tv-install.sh: the Filora on this TV is signed with a different key." >&2
     echo "Uninstalling it first would delete its settings, API keys and library, so the script leaves that to you." >&2
   fi
   exit 1
@@ -71,7 +71,7 @@ fi
 version="$("$adb" -s "$serial" shell dumpsys package "$package" | sed -n 's/^ *versionName=//p' | head -1 | tr -d '\r')"
 # Compile ahead of time now instead of in the background, so the first run is smooth.
 "$adb" -s "$serial" shell cmd package compile -m speed -f "$package" >/dev/null
-echo "Installed Kinema $version on $serial"
+echo "Installed Filora $version on $serial"
 if $launch; then
   "$adb" -s "$serial" shell monkey -p "$package" -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1
 fi
