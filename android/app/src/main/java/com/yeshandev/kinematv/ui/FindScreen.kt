@@ -25,6 +25,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -52,16 +55,16 @@ import com.yeshandev.kinematv.model.Years
 import java.text.NumberFormat
 
 /** The filter whose choices are open in the side panel. */
-private enum class Facet(val title: String) { Genre("Genre"), Year("Year"), Rating("Rating"), Language("Language"), Sort("Sort") }
+internal enum class Facet(val title: String) { Genre("Genre"), Year("Year"), Rating("Rating"), Language("Language"), Sort("Sort") }
 
 /**
  * Movies or shows narrowed by genre, years, rating and language, in an order.
- * A category tile, or a choice in the filters on the Movies and Shows tabs,
- * opens it with that already set. Year, Rating and Language need TMDB; without
+ * A category tile on Home or in Search opens it with that already set (the
+ * Movies and Shows tabs filter in place, in BrowseScreen). Year, Rating and Language need TMDB; without
  * it only Genre shows.
  */
 @Composable
-fun FindScreen(app: KinemaApp, start: Filters, firstKind: Kind?, open: (TitleRef) -> Unit, startSort: Sort? = null) {
+fun FindScreen(app: KinemaApp, start: Filters, firstKind: Kind?, open: (TitleRef) -> Unit) {
     val prefs by app.settings.state.collectAsState()
     val library by app.library.state.collectAsState()
     var filtersKey by rememberSaveable { mutableStateOf(start.key) }
@@ -69,7 +72,7 @@ fun FindScreen(app: KinemaApp, start: Filters, firstKind: Kind?, open: (TitleRef
     var kind by rememberSaveable { mutableStateOf(firstKind ?: Kind.Movie) }
     val genres = remember(kind, prefs.providers) { app.catalog.genres(kind) }
     val sorts = remember(kind, filters, prefs.providers) { app.catalog.findSorts(kind, filters) }
-    var chosenSort by rememberSaveable { mutableStateOf(startSort ?: Sort.Popular) }
+    var chosenSort by rememberSaveable { mutableStateOf(Sort.Popular) }
     val sort = chosenSort.takeIf { it in sorts } ?: sorts.firstOrNull()
     var openedId by rememberSaveable { mutableStateOf<String?>(null) }
     // Focus goes to the first poster only when the page opens; after a filter changes it stays put.
@@ -159,6 +162,13 @@ internal fun FilterBar(
     onSort: (Sort) -> Unit,
     modifier: Modifier = Modifier,
     firstChip: Modifier = Modifier,
+    /** Whether Clear shows; by default when a filter is set. */
+    clearable: Boolean = !filters.isEmpty,
+    onClear: () -> Unit = { onFilters(Filters()) },
+    /** A chip to move focus to, such as the one just used after the row was drawn anew. */
+    refocus: Facet? = null,
+    /** Called with the chip whose panel a choice was picked from. */
+    onPick: (Facet) -> Unit = {},
 ) {
     val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
@@ -166,43 +176,55 @@ internal fun FilterBar(
     val genres = remember(kind, prefs.providers) { app.catalog.genres(kind) }
     var panel by remember { mutableStateOf<Facet?>(null) }
     // Coming down into the row lands on the chip used last, else Genre, not whichever sits below.
-    val genreChip = remember { FocusRequester() }
+    val chips = remember { Facet.entries.associateWith { FocusRequester() } }
+    val genreChip = chips.getValue(Facet.Genre)
+    // After a pick the panel's window closes and this one takes focus back on its own; move it after that.
+    val window = LocalWindowInfo.current
+    LaunchedEffect(refocus) {
+        val chip = chips[refocus] ?: return@LaunchedEffect
+        snapshotFlow { window.isWindowFocused }.first { it }
+        withFrameNanos { }
+        runCatching { chip.requestFocus() }
+    }
+    fun pickFilters(f: Filters) { panel?.let(onPick); onFilters(f) }
+    fun pickSort(o: Sort) { panel?.let(onPick); onSort(o) }
     Row(
-        modifier.fillMaxWidth().focusRestorer(genreChip).focusGroup(),
+        // A row drawn anew remembers no chip, so entering it would pick Genre over [refocus].
+        modifier.fillMaxWidth().focusRestorer(chips[refocus] ?: genreChip).focusGroup(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.buttons),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FacetChip("Genre", filters.genre?.label ?: "Any", filters.genre != null, firstChip.focusRequester(genreChip)) { panel = Facet.Genre }
         if (full) {
-            FacetChip("Year", if (filters.years == Years.All) "Any" else filters.years.label, filters.years != Years.All) { panel = Facet.Year }
-            FacetChip("Rating", if (filters.rating == MinRating.All) "Any" else filters.rating.label, filters.rating != MinRating.All) { panel = Facet.Rating }
-            FacetChip("Language", filters.origin.label, filters.origin != Origin.All) { panel = Facet.Language }
+            FacetChip("Year", if (filters.years == Years.All) "Any" else filters.years.label, filters.years != Years.All, Modifier.focusRequester(chips.getValue(Facet.Year))) { panel = Facet.Year }
+            FacetChip("Rating", if (filters.rating == MinRating.All) "Any" else filters.rating.label, filters.rating != MinRating.All, Modifier.focusRequester(chips.getValue(Facet.Rating))) { panel = Facet.Rating }
+            FacetChip("Language", filters.origin.label, filters.origin != Origin.All, Modifier.focusRequester(chips.getValue(Facet.Language))) { panel = Facet.Language }
         }
-        if (!filters.isEmpty) {
-            FilterChip(selected = false, onClick = { onFilters(Filters()) }, colors = chipColors(), scale = chipScale()) { Text("Clear") }
+        if (clearable) {
+            FilterChip(selected = false, onClick = onClear, colors = chipColors(), scale = chipScale()) { Text("Clear") }
         }
         Spacer(Modifier.weight(1f))
-        if (sort != null && sorts.size > 1) FacetChip("Sort", sort.label, false) { panel = Facet.Sort }
+        if (sort != null && sorts.size > 1) FacetChip("Sort", sort.label, false, Modifier.focusRequester(chips.getValue(Facet.Sort))) { panel = Facet.Sort }
     }
 
     when (panel) {
         Facet.Genre -> ChoicePanel("Genre", onDismiss = { panel = null }, groups = listOf(
-            null to (listOf(Choice("Any", filters.genre == null) { onFilters(filters.copy(genre = null)) }) +
-                genres.map { g -> Choice(g.label, filters.genre == g) { onFilters(filters.copy(genre = g)) } }),
+            null to (listOf(Choice("Any", filters.genre == null) { pickFilters(filters.copy(genre = null)) }) +
+                genres.map { g -> Choice(g.label, filters.genre == g) { pickFilters(filters.copy(genre = g)) } }),
         ))
         Facet.Year -> ChoicePanel("Year", onDismiss = { panel = null }, groups = listOf(
-            null to Years.entries.map { y -> Choice(y.label, filters.years == y) { onFilters(filters.copy(years = y)) } },
+            null to Years.entries.map { y -> Choice(y.label, filters.years == y) { pickFilters(filters.copy(years = y)) } },
         ))
         Facet.Rating -> ChoicePanel("Rating", onDismiss = { panel = null }, groups = listOf(
-            null to MinRating.entries.map { r -> Choice(r.label, filters.rating == r) { onFilters(filters.copy(rating = r)) } },
+            null to MinRating.entries.map { r -> Choice(r.label, filters.rating == r) { pickFilters(filters.copy(rating = r)) } },
         ))
         Facet.Language -> ChoicePanel("Language", onDismiss = { panel = null }, groups = listOf(
-            null to listOf(Choice("Any", filters.origin == Origin.All) { onFilters(filters.copy(origin = Origin.All)) }),
-            "Language" to Origin.languages.map { o -> Choice(o.label, filters.origin == o) { onFilters(filters.copy(origin = o)) } },
-            "Made in" to Origin.countries.map { o -> Choice(o.label, filters.origin == o) { onFilters(filters.copy(origin = o)) } },
+            null to listOf(Choice("Any", filters.origin == Origin.All) { pickFilters(filters.copy(origin = Origin.All)) }),
+            "Language" to Origin.languages.map { o -> Choice(o.label, filters.origin == o) { pickFilters(filters.copy(origin = o)) } },
+            "Made in" to Origin.countries.map { o -> Choice(o.label, filters.origin == o) { pickFilters(filters.copy(origin = o)) } },
         ))
         Facet.Sort -> ChoicePanel("Sort", onDismiss = { panel = null }, groups = listOf(
-            null to sorts.map { o -> Choice(o.label, o == sort) { onSort(o) } },
+            null to sorts.map { o -> Choice(o.label, o == sort) { pickSort(o) } },
         ))
         null -> {}
     }

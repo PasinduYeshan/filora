@@ -55,7 +55,6 @@ struct RootView: View {
             case .resume(let ref): ResumeScreen(ref: ref)
             case .sources(let target, let autoPlay, let fromStart): SourcesScreen(target: target, autoPlay: autoPlay, fromStart: fromStart)
             case .category(let category, let kind): CategoryScreen(category: category, kind: kind)
-            case .find(let filters, let kind, let sort): FindScreen(filters: filters, kind: kind, sort: sort)
             }
         }
         .background(Palette.background.ignoresSafeArea())

@@ -13,7 +13,7 @@ struct CategoryScreen: View {
 
     var body: some View {
         if let filters = Filters.of(category) {
-            FindScreen(filters: filters, kind: kind, sort: nil)
+            FindScreen(filters: filters, kind: kind)
         } else {
             PersonPage(category: category, firstKind: kind)
         }

@@ -57,6 +57,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.tv.material3.FilterChip
 import com.yeshandev.kinematv.KinemaApp
+import java.text.NumberFormat
+import androidx.compose.runtime.key
 import com.yeshandev.kinematv.data.LibraryData
 import com.yeshandev.kinematv.data.HistoryEntry
 import com.yeshandev.kinematv.data.historyDay
@@ -258,40 +260,101 @@ private fun SimilarShelf(app: KinemaApp, title: TitleRef, open: (TitleRef) -> Un
     if (!list.isNullOrEmpty()) Shelf("Because you watched ${title.name}", list, open, info = { resumeInfo(library, it) })
 }
 
-/** Shows or Movies: popular, trending and top rated titles, then one row per genre. Rows load as they scroll into view. */
+/**
+ * Shows or Movies: the filters, then popular, trending and top rated titles and
+ * one row per genre. Rows load as they scroll into view. Once a filter or an
+ * order is chosen, the rows give way to a grid of the titles that match, on this
+ * tab; Clear brings the rows back.
+ */
 @Composable
-fun BrowseScreen(app: KinemaApp, kind: Kind, open: (TitleRef) -> Unit, find: (Filters, Kind, Sort?) -> Unit, listState: LazyListState) {
+fun BrowseScreen(app: KinemaApp, kind: Kind, open: (TitleRef) -> Unit, listState: LazyListState) {
     val noun = if (kind == Kind.Movie) "movies" else "shows"
     val genres = remember(kind) { Genre.rows(kind) }
-    // Genre rows leave out what the Popular row already shows, so rows don't repeat.
     val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
+    val library by app.library.state.collectAsState()
     val trending = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.Trending) != null }
     val topRated = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.TopRated) != null }
+    // Genre rows leave out what the Popular row already shows, so rows don't repeat.
     var popularIds by remember(kind) { mutableStateOf(app.catalog.cachedRow(kind)?.map { it.id }?.toSet().orEmpty()) }
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        // The filters, as on the Find page: a pick opens it with that set.
-        item(key = "filters") {
-            val sorts = remember(kind, prefs.providers) { app.catalog.findSorts(kind, Filters()) }
-            FilterBar(
-                app, kind, Filters(), sorts, sorts.firstOrNull(),
-                onFilters = { find(it, kind, null) },
-                onSort = { find(Filters(), kind, it) },
-                modifier = Modifier.padding(horizontal = 48.dp),
-            )
+
+    var filtersKey by rememberSaveable { mutableStateOf(Filters().key) }
+    val filters = Filters.parse(filtersKey) ?: Filters()
+    var chosenSort by rememberSaveable { mutableStateOf<Sort?>(null) }
+    val sorts = remember(kind, filters, prefs.providers, tmdbRefused) { app.catalog.findSorts(kind, filters) }
+    val sort = chosenSort?.takeIf { it in sorts } ?: sorts.firstOrNull()
+    val filtering = !filters.isEmpty || chosenSort != null
+    var openedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var total by remember { mutableStateOf<Int?>(null) }
+    // The filter row is drawn anew when the rows and the grid swap; focus goes back to the chip used.
+    var refocus by remember { mutableStateOf<Facet?>(null) }
+    fun change(f: Filters) { filtersKey = f.key; openedId = null; total = null }
+    fun clear() { refocus = Facet.Genre; chosenSort = null; change(Filters()) }
+
+    val bar = @Composable { modifier: Modifier ->
+        FilterBar(
+            app, kind, filters, sorts, sort,
+            onFilters = ::change,
+            onSort = { chosenSort = it; openedId = null; total = null },
+            modifier = modifier.padding(horizontal = 48.dp),
+            clearable = filtering,
+            onClear = ::clear,
+            refocus = refocus,
+            onPick = { refocus = it },
+        )
+    }
+
+    if (!filtering) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(key = "filters") { bar(Modifier) }
+            item(key = "popular", contentType = SHELF) {
+                CatalogShelf(app, "Popular $noun", kind, null, open, onLoaded = { list -> popularIds = list.map { it.id }.toSet() })
+            }
+            if (trending) item(key = "trending", contentType = SHELF) { CatalogShelf(app, "Trending $noun", kind, null, open, listing = Listing.Trending) }
+            if (topRated) item(key = "top", contentType = SHELF) { CatalogShelf(app, "Top rated $noun", kind, null, open, listing = Listing.TopRated) }
+            items(genres, key = { it.name }, contentType = { SHELF }) { genre -> CatalogShelf(app, genre.label, kind, genre, open, exclude = popularIds) }
+            item(key = "credit") { CatalogCredit(app) }
         }
-        item(key = "popular", contentType = SHELF) {
-            CatalogShelf(app, "Popular $noun", kind, null, open, onLoaded = { list -> popularIds = list.map { it.id }.toSet() })
+        return
+    }
+
+    // Back from the grid goes to the filters; Back there goes on to the tabs.
+    var inGrid by remember { mutableStateOf(false) }
+    val filterRow = remember { FocusRequester() }
+    BackHandler(enabled = inGrid) { runCatching { filterRow.requestFocus() } }
+    Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
+        bar(Modifier.focusRequester(filterRow))
+        // TMDB's totals for wide searches are rough (20,001 for every movie), so big ones are only "10,000+".
+        val count = total?.let { "${NumberFormat.getIntegerInstance().format(minOf(it, 10_000))}${if (it > 10_000) "+" else ""} $noun" }
+        val summary = listOfNotNull(filters.summary.takeIf { !filters.isEmpty }, sort?.label?.takeIf { chosenSort != null }, count).joinToString(" · ")
+        Text(summary, style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 4.dp))
+        Box(Modifier.weight(1f).onFocusChanged { inGrid = it.hasFocus }) {
+            if (sort == null) {
+                val why = filters.genre?.takeIf { it !in app.catalog.genres(kind) }?.let { "There is no ${it.label} genre for $noun here." }
+                    ?: "These filters need TMDB. Add a TMDB key in Settings."
+                Message("Nothing to show", why, "Clear filters", ::clear, takeFocus = false)
+            } else {
+                key(kind, filtersKey, sort) {
+                    TitleGrid(
+                        cached = { app.catalog.cachedFind(kind, filters, sort, it) },
+                        load = { app.catalog.find(kind, filters, sort, it) },
+                        failed = "Couldn't load $noun",
+                        empty = "No $noun match these filters.",
+                        openedId = openedId,
+                        onOpen = { openedId = it.id; open(it) },
+                        info = { t -> resumeInfo(library, t) },
+                        takeFocus = false,
+                        onTotal = { total = it },
+                        emptyAction = "Clear filters" to ::clear,
+                    )
+                }
+            }
         }
-        if (trending) item(key = "trending", contentType = SHELF) { CatalogShelf(app, "Trending $noun", kind, null, open, listing = Listing.Trending) }
-        if (topRated) item(key = "top", contentType = SHELF) { CatalogShelf(app, "Top rated $noun", kind, null, open, listing = Listing.TopRated) }
-        items(genres, key = { it.name }, contentType = { SHELF }) { genre -> CatalogShelf(app, genre.label, kind, genre, open, exclude = popularIds) }
-        item(key = "credit") { CatalogCredit(app) }
     }
 }
 

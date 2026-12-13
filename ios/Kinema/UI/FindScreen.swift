@@ -4,14 +4,13 @@ import SwiftUI
 
 /**
  * Movies or shows narrowed by genre, years, rating and language, in an order.
- * A category tile, or a choice in the filters on the Movies and Shows tabs,
- * opens it with that already set. Year, Rating and Language need TMDB; without
+ * A category tile on Home or in Search opens it with that already set (the
+ * Movies and Shows tabs filter in place, in BrowseScreen). Year, Rating and Language need TMDB; without
  * it only Genre shows. Ported from android/.../ui/FindScreen.kt.
  */
 struct FindScreen: View {
     let filters: Filters
     let kind: Kind?
-    let sort: Sort?
 
     @Environment(AppModel.self) private var app
     @State private var current: Filters
@@ -19,13 +18,12 @@ struct FindScreen: View {
     @State private var chosenSort: Sort
     @State private var total: Int?
 
-    init(filters: Filters, kind: Kind?, sort: Sort?) {
+    init(filters: Filters, kind: Kind?) {
         self.filters = filters
         self.kind = kind
-        self.sort = sort
         _current = State(initialValue: filters)
         _chosenKind = State(initialValue: kind ?? .movie)
-        _chosenSort = State(initialValue: sort ?? .popular)
+        _chosenSort = State(initialValue: .popular)
     }
 
     var body: some View {

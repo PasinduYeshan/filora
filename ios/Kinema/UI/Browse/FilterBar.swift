@@ -14,6 +14,10 @@ struct FilterBar: View {
     let sort: Sort?
     let onFilters: (Filters) -> Void
     let onSort: (Sort) -> Void
+    /// Whether Clear shows; by default when a filter is set.
+    var clearable: Bool?
+    /// What Clear does; by default it drops the filters.
+    var onClear: (() -> Void)?
 
     @Environment(AppModel.self) private var app
 
@@ -54,8 +58,8 @@ struct FilterBar: View {
                         }
                     }
                 }
-                if !filters.isEmpty {
-                    Button("Clear") { onFilters(Filters()) }
+                if clearable ?? !filters.isEmpty {
+                    Button("Clear") { if let onClear { onClear() } else { onFilters(Filters()) } }
                         .buttonStyle(ChipStyle(selected: false))
                 }
                 Spacer(minLength: 0)

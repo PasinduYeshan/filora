@@ -40,7 +40,6 @@ enum Route: Hashable {
     /// The sources of a film or episode. `autoPlay`: start the best one at once (next-episode countdown).
     case sources(PlayTarget, autoPlay: Bool = false, fromStart: Bool = false)
     case category(Category, Kind?)
-    case find(Filters, Kind, Sort?)
 }
 
 /// The tabs. Search is drawn apart, as the round button at the end of the tab bar;
