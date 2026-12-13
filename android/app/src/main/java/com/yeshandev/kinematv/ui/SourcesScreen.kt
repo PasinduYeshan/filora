@@ -43,6 +43,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.yeshandev.kinematv.model.TitleDetail
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
@@ -424,11 +437,6 @@ fun SourcesScreen(
                             if (summary.isNotEmpty()) Text(summary, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                         }
                     }
-                    preparing?.let {
-                        val back = if (autoStarted) "Press Back to pick another source." else "Press Back to cancel."
-                        Text("Preparing on ${prefs.debrid.label}… This can take up to a minute. $back", color = Palette.accent)
-                    }
-                    if (preparing != null) retryNote?.let { Text(it, color = Palette.accent) }
                     playError?.let { Text(it, color = Palette.error) }
                     // From the player, after more than one source wouldn't start there.
                     if (switched != null && switched.failedKeys.size > 1 && preparing == null && playError == null) {
@@ -531,6 +539,94 @@ fun SourcesScreen(
                 },
             )
         }
+        // While a source is prepared, and on the way to the player, a quiet screen instead of the list.
+        if (preparing != null || starting) {
+            Preparing(
+                app, target,
+                status = when {
+                    preparing != null -> "Getting it ready on ${prefs.debrid.label}"
+                    handedOff -> "Starting"
+                    else -> "Finding the best source"
+                },
+                note = retryNote.takeIf { preparing != null },
+                hint = when {
+                    preparing == null -> null
+                    autoStarted || starting -> "Back shows the other sources"
+                    else -> "Back cancels"
+                },
+            )
+        }
+    }
+}
+
+/**
+ * The screen between pressing Play and the picture: the title over its dimmed
+ * backdrop, the episode, a thin moving bar and what is happening. It can take up
+ * to a minute when the debrid service has to fetch the release first.
+ */
+@Composable
+private fun Preparing(app: KinemaApp, target: PlayTarget, status: String, note: String?, hint: String?) {
+    val detail by produceState<TitleDetail?>(null, target.title.id) {
+        value = try {
+            app.catalog.detail(target.title)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Palette.background)) {
+        detail?.background?.let { url ->
+            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.3f, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Palette.background.copy(alpha = 0.4f), Palette.background))))
+        }
+        Column(
+            Modifier.align(Alignment.Center).widthIn(max = 760.dp).padding(horizontal = 48.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                target.title.name,
+                style = MaterialTheme.typography.headlineMedium,
+                color = Palette.text,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val episode = target.season?.let { season ->
+                val name = detail?.episodes?.firstOrNull { it.season == season && it.episode == target.episode }?.title
+                listOfNotNull(episodeLabel(season, target.episode), name).joinToString("  ·  ")
+            }
+            if (!episode.isNullOrEmpty()) Text(episode, style = MaterialTheme.typography.titleMedium, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(18.dp))
+            LoadingBar()
+            Spacer(Modifier.height(6.dp))
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.accentHigh) }
+        }
+        hint?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp))
+        }
+    }
+}
+
+/** A thin track with a violet segment sliding across it, for waits of unknown length. */
+@Composable
+private fun LoadingBar() {
+    val width = 220.dp
+    val segment = 0.32f
+    val slide by rememberInfiniteTransition(label = "loading").animateFloat(
+        initialValue = -segment,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing)),
+        label = "slide",
+    )
+    Box(Modifier.width(width).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Palette.surfaceHigh)) {
+        Box(
+            Modifier.fillMaxHeight().width(width * segment)
+                .graphicsLayer { translationX = slide * width.toPx() }
+                .background(Palette.accent, RoundedCornerShape(2.dp)),
+        )
     }
 }
 

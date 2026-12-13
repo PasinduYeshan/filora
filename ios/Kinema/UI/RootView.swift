@@ -1,4 +1,5 @@
 import KinemaCore
+import KinemaServices
 import SwiftUI
 
 /// Four tabs along the top and Search as the round button at their end, each with its own
@@ -27,15 +28,19 @@ struct RootView: View {
     private func stack(_ tab: AppTab) -> some View {
         NavigationStack(path: Binding(get: { app.paths[tab] ?? [] }, set: { app.paths[tab] = $0 })) {
             page(tab)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { app.openSettings() } label: { Image(systemName: "gearshape") }
-                            .accessibilityLabel("Settings")
-                    }
-                }
+                .toolbar { SettingsGear(needsSetup: needsSetup) { app.openSettings() } }
                 .navigationDestination(for: Route.self, destination: destination)
                 .background(Palette.background.ignoresSafeArea())
         }
+    }
+
+    /// No debrid account, or its last check failed: Filora can't play yet, and the gear says so.
+    private var needsSetup: Bool {
+        let _ = app.secrets.revision
+        let secret: Secret = app.settings.state.debrid == .realDebrid ? .realDebrid : .allDebrid
+        if !app.secrets.has(secret) { return true }
+        if case .failed = app.accountChecks[secret] { return true }
+        return false
     }
 
     @ViewBuilder private func page(_ tab: AppTab) -> some View {
@@ -55,9 +60,44 @@ struct RootView: View {
             case .resume(let ref): ResumeScreen(ref: ref)
             case .sources(let target, let autoPlay, let fromStart): SourcesScreen(target: target, autoPlay: autoPlay, fromStart: fromStart)
             case .category(let category, let kind): CategoryScreen(category: category, kind: kind)
-            case .find(let filters, let kind, let sort): FindScreen(filters: filters, kind: kind, sort: sort)
             }
         }
         .background(Palette.background.ignoresSafeArea())
+    }
+}
+
+/// The gear on each tab's first page. The bar would put it in the screen's corner;
+/// it sits in from the edge instead, in line with the page's content. A violet dot on it
+/// says playing still needs a debrid account.
+private struct SettingsGear: ToolbarContent {
+    let needsSetup: Bool
+    let open: () -> Void
+    private let inset = Spacing.page - 12
+
+    var body: some ToolbarContent {
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarTrailing) {
+                gear.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).padding(.trailing, inset)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { gear.padding(.trailing, inset) }
+        }
+    }
+
+    private var gear: some View {
+        Button(action: open) { Image(systemName: "gearshape") }
+            .accessibilityLabel(needsSetup ? "Settings, debrid account not connected" : "Settings")
+            .overlay(alignment: .topTrailing) {
+                if needsSetup {
+                    Circle()
+                        .fill(Palette.accent)
+                        .frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Palette.background, lineWidth: 2))
+                        // On the round button's rim, not in the corner of its square frame.
+                        .offset(x: -8, y: 6)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
