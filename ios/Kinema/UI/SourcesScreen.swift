@@ -87,7 +87,8 @@ struct SourcesScreen: View {
             .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if canFilter && !starting {
+                // Not while a source is prepared: the player can't open over the filter panel.
+                if canFilter && !starting && preparing == nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button { filtersOpen = true } label: {
                             Label("Filter", systemImage: filter != nil || audio != nil ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
