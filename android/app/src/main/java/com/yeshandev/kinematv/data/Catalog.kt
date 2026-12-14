@@ -252,17 +252,20 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         if (ref.kind != Kind.Series || season == null || episode == null || ordered().firstOrNull()?.seasonsSeparately != true) return detail(ref)
         return partialGates.getOrPut(ref.id) { Mutex() }.withLock {
             details[ref.id]?.let { return@withLock it }
-            var part = partial[ref.id] ?: Partial(
-                mergeDetail(ordered().ifEmpty { listOf(cinemeta) }, ref, primaryName, seasons = setOf(season)),
-                setOf(season),
-            )
+            // A season counts as loaded only once it has episodes: one that failed to load is
+            // asked for again, not taken for an empty season.
+            var part = partial[ref.id] ?: mergeDetail(ordered().ifEmpty { listOf(cinemeta) }, ref, primaryName, seasons = setOf(season))
+                .let { d -> Partial(d, d.episodes.mapTo(HashSet()) { it.season }) }
             suspend fun add(s: Int) {
                 if (s in part.seasons) return
                 val more = quietly { firstWithEpisodes(part.detail.ref, setOf(s)) }.orEmpty()
+                if (more.isEmpty()) return
                 part = Partial(part.detail.copy(episodes = (part.detail.episodes + more).distinctBy { it.season to it.episode }), part.seasons + s)
             }
             add(season)
-            if (season > 0 && part.detail.episodeAfter(season, episode) == null) add(season + 1)
+            // The next season only when this one is known to have ended: without its episodes,
+            // the next season's first would pass for the next episode.
+            if (season > 0 && season in part.seasons && part.detail.episodeAfter(season, episode) == null) add(season + 1)
             partial[ref.id] = part
             part.detail
         }
@@ -306,8 +309,11 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
 
     private suspend fun merged(ref: TitleRef, first: (TitleDetail) -> Unit): TitleDetail {
         val merged = mergeDetail(ordered().ifEmpty { listOf(cinemeta) }, ref, primaryName, first = first)
-        details[ref.id] = merged
-        details[merged.ref.id] = merged
+        // A show whose episodes didn't load is not kept, so opening it again asks again.
+        if (merged.ref.kind != Kind.Series || merged.episodes.isNotEmpty()) {
+            details[ref.id] = merged
+            details[merged.ref.id] = merged
+        }
         return merged
     }
 
