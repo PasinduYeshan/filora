@@ -246,4 +246,14 @@ private func n(_ v: Int?) -> String { v.map(String.init) ?? "null" }
         #expect(again.progress(film.id)?.positionMs == 120_000)
         #expect(again.state.history.map(\.title.id) == [film.id])
     }
+
+    @Test func aSaveWithNoLengthKeepsTheLengthSavedBefore() {
+        let library = Library(dir: nil)
+        let film = TitleRef(id: "tt0133093", kind: .movie, name: "Film")
+        library.record(film, season: nil, episode: nil, positionMs: 120_000, durationMs: 6_000_000, watched: false)
+        // The player saves before it knows the length, such as while a source is still starting.
+        library.record(film, season: nil, episode: nil, positionMs: 130_000, durationMs: nil, watched: false)
+        #expect(library.progress(film.id)?.positionMs == 130_000)
+        #expect(library.progress(film.id)?.durationMs == 6_000_000)
+    }
 }

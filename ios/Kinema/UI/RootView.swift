@@ -20,7 +20,7 @@ struct RootView: View {
                 .presentationSizing(.page)
                 .presentationBackground(Palette.background)
         }
-        .fullScreenCover(item: $app.playing) { request in
+        .fullScreenCover(item: $app.playing, onDismiss: { app.playerGone() }) { request in
             PlayerScreen(request: request)
         }
     }
@@ -63,6 +63,9 @@ struct RootView: View {
             }
         }
         .background(Palette.background.ignoresSafeArea())
+        // A page that takes another's place in the stack, as the next episode's sources do,
+        // starts afresh instead of carrying on with what the page before it had loaded.
+        .id(route)
     }
 }
 

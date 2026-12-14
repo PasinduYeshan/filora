@@ -201,6 +201,17 @@ private struct Pair: Hashable {
         #expect(Set(paths.dropFirst()) == ["/tv/7/season/1", "/tv/7/season/2"])
     }
 
+    @Test func aTitleOpenedByItsTmdbIdNeedsNoLookupForItsCast() async throws {
+        let tmdb = Tmdb(token: { "token" }, base: server.url())
+        server.reply(show)
+        let d = try #require(try await tmdb.detail(TitleRef(id: "tmdb:tv:7", kind: .series, name: "Show"), episodes: false))
+        #expect(d.ref.id == "tt1234567")
+        // The page goes on under the IMDb ID the detail call learned: no find/ request for it.
+        server.reply(#"{"cast":[{"name":"P1","character":"R1","order":0}]}"#)
+        #expect(try await tmdb.cast(d.ref).map(\.name) == ["P1"])
+        #expect((0..<2).map { _ in server.takeRequest().path } == ["/tv/7", "/tv/7/credits"])
+    }
+
     @Test func oneSeasonIsOneRequestAndTheWholeShowLaterReusesIt() async throws {
         let tmdb = Tmdb(token: { "token" }, base: server.url())
         let ref = TitleRef(id: "tmdb:tv:7", kind: .series, name: "Show")
