@@ -123,6 +123,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.yeshandev.kinematv.model.TitleDetail
 import com.yeshandev.kinematv.data.SkipMode
+import com.yeshandev.kinematv.model.Reconnect
 import com.yeshandev.kinematv.model.Segment
 import com.yeshandev.kinematv.model.SegmentKind
 import com.yeshandev.kinematv.model.SkipRule
@@ -256,6 +257,9 @@ fun PlayerScreen(
     var tryJob by remember { mutableStateOf<Job?>(null) }
     // A source tried in place of another is playing: said in a corner for a few seconds.
     var fellBack by remember { mutableStateOf(false) }
+    // The connection dropped mid-video: tries so far, and whether one is under way (said in a corner).
+    var reconnects by remember { mutableIntStateOf(0) }
+    var reconnecting by remember { mutableStateOf(false) }
     // The minute the video would end if played on from here, while anything shows the time.
     var endMinute by remember { mutableStateOf<Long?>(null) }
 
@@ -632,6 +636,11 @@ fun PlayerScreen(
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                // It has data again: the connection is back.
+                if (state == Player.STATE_READY) {
+                    reconnecting = false
+                    reconnects = 0
+                }
                 if (state == Player.STATE_ENDED) {
                     save()
                     app.library.record(target.title, target.season, target.episode, player.duration.coerceAtLeast(0), player.duration.takeIf { it > 0 }, watched = true)
@@ -654,6 +663,21 @@ fun PlayerScreen(
                     return
                 }
                 save()
+                // The connection dropped while it played: try again from the same place a few
+                // times before saying so. The position is kept, so it carries on where it was.
+                val connection = e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                val wait = if (firstFrameShown) Reconnect.waitMs(connection, reconnects) else null
+                if (wait != null) {
+                    reconnects++
+                    reconnecting = true
+                    scope.launch {
+                        delay(wait)
+                        if (!leaving) player.prepare()
+                    }
+                    return
+                }
+                reconnecting = false
                 overlay = Overlay.None
                 error = when (e.errorCode) {
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
@@ -1133,6 +1157,12 @@ fun PlayerScreen(
                 action = "Choose a source",
                 focus = noteFocus,
                 onAction = { toSources() },
+            )
+        }
+        if (reconnecting && trying == null && error == null) {
+            SourceNote(
+                title = "Connection lost",
+                body = "Trying again from where it stopped.",
             )
         }
         if (fellBack && trying == null) {
