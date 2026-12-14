@@ -71,6 +71,19 @@ struct SourcesScreen: View {
 
     var body: some View {
         content
+            // While a source is prepared, and on the way to the player, a quiet screen instead of the list.
+            .overlay {
+                if preparing != nil || starting {
+                    PreparingScreen(
+                        target: target,
+                        status: preparing != nil ? "Getting it ready on \(app.settings.state.debrid.label)" : handedOff ? "Starting" : "Finding the best source",
+                        note: preparing != nil ? retryNote : nil,
+                        action: preparing == nil ? nil : (autoStarted || starting) ? "Show other sources" : "Cancel",
+                        onAction: cancelPreparing
+                    )
+                    .transition(.opacity)
+                }
+            }
             .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -154,14 +167,6 @@ struct SourcesScreen: View {
                     }
                     if !summary.isEmpty { Text(summary).font(.footnote).foregroundStyle(Palette.muted) }
                 }
-            }
-            if preparing != nil {
-                HStack(spacing: 10) {
-                    ProgressView().tint(Palette.accent)
-                    Text("Preparing on \(prefs.debrid.label)… This can take up to a minute.").foregroundStyle(Palette.accent)
-                    Button(autoStarted ? "Pick another" : "Cancel", action: cancelPreparing).buttonStyle(.bordered)
-                }
-                if let retryNote { Text(retryNote).foregroundStyle(Palette.accent) }
             }
             if let playError { Text(playError).foregroundStyle(Palette.error) }
             if let switched, switched.failedKeys.count > 1, preparing == nil, playError == nil {
@@ -689,5 +694,73 @@ private struct SourcePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(configuration.isPressed ? Palette.surfaceHigh : .clear, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// The screen between tapping a source and the picture: the title over its dimmed backdrop,
+/// the episode, a thin moving bar and what is happening. It can take up to a minute when the
+/// debrid service has to fetch the release first.
+private struct PreparingScreen: View {
+    @Environment(AppModel.self) private var app
+    let target: PlayTarget
+    let status: String
+    let note: String?
+    let action: String?
+    let onAction: () -> Void
+    @State private var detail: TitleDetail?
+
+    var body: some View {
+        ZStack {
+            Palette.background
+            if let bg = detail?.background, let url = URL(string: bg) {
+                RemoteImage(url: url, points: 1400).opacity(0.3)
+                LinearGradient(colors: [Palette.background.opacity(0.4), Palette.background], startPoint: .top, endPoint: .bottom)
+            }
+            VStack(spacing: 10) {
+                Text(target.title.name)
+                    .font(.largeTitle.weight(.semibold))
+                    .foregroundStyle(Palette.text)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                if let season = target.season {
+                    let name = detail?.episodes.first { $0.season == season && $0.episode == target.episode }?.title
+                    let line = [episodeLabel(season, target.episode), name].compactMap { $0 }.joined(separator: "  ·  ")
+                    if !line.isEmpty { Text(line).font(.title3).foregroundStyle(Palette.muted).lineLimit(1) }
+                }
+                LoadingBar().padding(.top, 18)
+                Text(status).foregroundStyle(Palette.muted).padding(.top, 6)
+                if let note { Text(note).font(.footnote).foregroundStyle(Palette.accentHigh).multilineTextAlignment(.center) }
+                if let action {
+                    Button(action, action: onAction).buttonStyle(.bordered).tint(Palette.text).padding(.top, 20)
+                }
+            }
+            .frame(maxWidth: 640)
+            .padding(.horizontal, 32)
+        }
+        .ignoresSafeArea(edges: .bottom)
+        .task(id: target.title.id) {
+            detail = try? await app.catalog.around(target.title, season: target.season, episode: target.episode)
+        }
+    }
+}
+
+/// A thin track with a violet segment sliding across it, for waits of unknown length.
+private struct LoadingBar: View {
+    private let width: CGFloat = 220, segment: CGFloat = 0.32
+    @State private var slide: CGFloat = -0.32
+
+    var body: some View {
+        Capsule().fill(Palette.surfaceHigh)
+            .frame(width: width, height: 3)
+            .overlay(alignment: .leading) {
+                Capsule().fill(Palette.accent)
+                    .frame(width: width * segment, height: 3)
+                    .offset(x: slide * width)
+            }
+            .clipShape(Capsule())
+            .onAppear {
+                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: false)) { slide = 1 }
+            }
+            .accessibilityHidden(true)
     }
 }
