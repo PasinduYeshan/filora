@@ -367,14 +367,10 @@ final class PlayerModel {
     // MARK: Leaving
 
     /// Back to where the player was opened from. A Resume page under it gives way to the title page.
+    /// Back to the page before Play: the Sources page is gone, as on the TV, and the Resume
+    /// page gives way to the title's page.
     func exit() {
-        leave { path in
-            if case .resume(let ref) = path.last {
-                path.removeLast()
-                if case .title(let shown) = path.last, shown.id == ref.id { return }
-                path.append(.title(ref))
-            }
-        }
+        leave { path in Self.dropPlayPages(&path) }
     }
 
     /// The list in place of the player; the source picked there resumes where this one was.
@@ -431,14 +427,18 @@ final class PlayerModel {
         guard !leaving else { return }
         leaving = true
         close()
-        let app = self.app
-        onClose?()
-        // After the cover has gone, so the stack under it changes out of sight.
+        // The stack changes while the player still covers it, without animation, so the page
+        // that was under the player (Sources, saying Starting) is never seen on the way out.
+        var path = app.paths[app.tab] ?? []
+        change(&path)
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) { app.paths[app.tab] = path }
+        // The player goes once the new page is in place.
+        let dismiss = onClose
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            var path = app.paths[app.tab] ?? []
-            change(&path)
-            app.paths[app.tab] = path
+            try? await Task.sleep(for: .milliseconds(60))
+            dismiss?()
         }
     }
 

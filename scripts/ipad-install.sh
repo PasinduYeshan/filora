@@ -5,7 +5,8 @@
 #   scripts/ipad-install.sh [--team TEAM_ID] [--device NAME_OR_UDID] [--bundle-id ID] [--no-launch]
 #
 # Before the first run: add your Apple ID in Xcode › Settings › Accounts, connect
-# the iPad by cable (or pair it once for Wi-Fi), and turn on Developer Mode on it.
+# the iPad by cable once to pair it, and turn on Developer Mode on it. After that it
+# also installs over Wi-Fi, with the iPad unlocked on the same network as this Mac.
 #   --team       your team ID. Without it, the script reads it from the Apple
 #                Development certificate Xcode made for your Apple ID.
 #   --device     the iPad's name or UDID. Without it, the one connected iPad.
@@ -76,7 +77,7 @@ else:
     print(d["hardwareProperties"]["udid"], d["deviceProperties"]["name"])
 PY
 )
-[[ "$udid" != "-" ]] || fail "$name. Connect the iPad and unlock it, or pass --device."
+[[ "$udid" != "-" ]] || fail "$name. Unlock the iPad and keep it on the same Wi-Fi as this Mac (or connect it by cable), or pass --device."
 echo "iPad: $name ($udid), team $team${bundle_id:+, app ID $bundle_id}"
 
 cd "$root/ios"
