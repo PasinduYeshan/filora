@@ -1681,10 +1681,11 @@ private fun InfoPanel(
             // How far in, on its own line: the actions carry one label each.
             if (fraction > 0f && left != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, bottom = 4.dp)) {
-                    ProgressLine(fraction, Modifier.width(160.dp))
+                    // The words keep one line (a 12-hour clock makes them long); the bar gives up the room.
+                    ProgressLine(fraction, Modifier.weight(1f, fill = false).width(160.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text(left, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-                    if (endsAt != null) Text("  ·  $endsAt", style = MaterialTheme.typography.bodySmall, color = Palette.text)
+                    Text(left, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, softWrap = false)
+                    if (endsAt != null) Text("  ·  $endsAt", style = MaterialTheme.typography.bodySmall, color = Palette.text, maxLines = 1, softWrap = false)
                 }
             }
             PanelAction(R.drawable.ic_play, "Resume playing", onResume, Modifier.focusRequester(firstFocus))
