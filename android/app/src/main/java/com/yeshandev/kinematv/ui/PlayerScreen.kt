@@ -316,7 +316,9 @@ fun PlayerScreen(
     fun save() {
         val p = player.currentPosition
         val d = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
-        if (p <= 0 && d == null) return
+        // Nothing seen yet (still opening, or it never started): the position is only where
+        // it was asked to start, so what was saved before stays as it is.
+        if (d == null && (p <= 0 || p == startAt)) return
         app.library.record(target.title, target.season, target.episode, p, d, watched = qualifiesWatched(p, d))
     }
 
