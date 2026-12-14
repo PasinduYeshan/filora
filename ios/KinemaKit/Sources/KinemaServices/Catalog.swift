@@ -341,18 +341,24 @@ public final class Catalog: Sendable {
             if let known = partial[ref.id] {
                 part = known
             } else {
-                part = Partial(try await mergeDetail(orderedOrCinemeta(), ref, primaryName: primaryName, seasons: [season]), [season])
+                // A season counts as loaded only once it has episodes: one that failed to load is
+                // asked for again, not taken for an empty season.
+                let d = try await mergeDetail(orderedOrCinemeta(), ref, primaryName: primaryName, seasons: [season])
+                part = Partial(d, Set(d.episodes.map(\.season)))
             }
             func add(_ s: Int) async throws {
                 if part.seasons.contains(s) { return }
                 let more = try await quiet { try await firstWithEpisodes(part.detail.ref, [s]) } ?? []
+                if more.isEmpty { return }
                 var seen = Set<[Int]>()
                 var d = part.detail
                 d.episodes = (d.episodes + more).filter { seen.insert([$0.season, $0.episode]).inserted }
                 part = Partial(d, part.seasons.union([s]))
             }
             try await add(season)
-            if season > 0 && part.detail.episodeAfter(season, episode) == nil { try await add(season + 1) }
+            // The next season only when this one is known to have ended: without its episodes,
+            // the next season's first would pass for the next episode.
+            if season > 0 && part.seasons.contains(season) && part.detail.episodeAfter(season, episode) == nil { try await add(season + 1) }
             partial[ref.id] = part
             return part.detail
         }
@@ -419,8 +425,11 @@ public final class Catalog: Sendable {
 
     private func merged(_ ref: TitleRef, _ first: @Sendable (TitleDetail) -> Void) async throws -> TitleDetail {
         let merged = try await mergeDetail(orderedOrCinemeta(), ref, primaryName: primaryName, first: first)
-        details[ref.id] = merged
-        details[merged.ref.id] = merged
+        // A show whose episodes didn't load is not kept, so opening it again asks again.
+        if merged.ref.kind != .series || !merged.episodes.isEmpty {
+            details[ref.id] = merged
+            details[merged.ref.id] = merged
+        }
         return merged
     }
 
