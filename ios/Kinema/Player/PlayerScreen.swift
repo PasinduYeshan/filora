@@ -91,6 +91,8 @@ struct PlayerScreen: View {
         }
         .task(id: model.interaction) { await model.scheduleHide() }
         .task(id: model.playing) { await model.scheduleHide() }
+        // The speed menu and the track sheet hold the controls up; when they close, the wait starts again.
+        .task(id: model.showSpeed || model.showTracks) { await model.scheduleHide() }
     }
 
     /// Taps, double taps on the sides, and pinch to fill.
