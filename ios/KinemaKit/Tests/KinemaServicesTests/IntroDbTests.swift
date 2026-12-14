@@ -58,6 +58,25 @@ import Testing
         #expect(IntroDb.parse(body).isEmpty)
     }
 
+    @Test func anAnswerIsKeptButAServerErrorIsAskedAgain() async throws {
+        let db = IntroDb(base: server.url())
+        server.reply(500)
+        #expect(try await db.segments(show, season: 1, episode: 1).isEmpty)
+        // The service was in trouble, which is not an answer: the next call asks again.
+        server.reply(200, #"{"intro":{"start_ms":1000,"end_ms":9000}}"#)
+        let found = try await db.segments(show, season: 1, episode: 1)
+        #expect(found == [Segment(kind: .intro, startMs: 1000, endMs: 9000)])
+        #expect(server.requestCount == 2)
+        #expect(try await db.segments(show, season: 1, episode: 1) == found)
+        #expect(server.requestCount == 2)
+
+        // "Nobody timed it" is an answer, and is kept.
+        server.reply(404, #"{"error":"not found"}"#)
+        #expect(try await db.segments(show, season: 1, episode: 2).isEmpty)
+        #expect(try await db.segments(show, season: 1, episode: 2).isEmpty)
+        #expect(server.requestCount == 3)
+    }
+
     @Test func serverErrorIsAFailureTheCallerCanIgnore() async throws {
         server.reply(500)
         // A 500 is a "Service" failure, read as "no times" like a 404.

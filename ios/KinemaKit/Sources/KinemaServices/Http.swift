@@ -71,6 +71,9 @@ public struct HttpRequest: Sendable {
  * a bearer token can never follow one, and a cap on response size.
  */
 public enum Http {
+    /** The detail of the failure for a 404: the service answered that it has no such thing. */
+    static let notFound = "not found"
+
     /** How a client treats redirects. */
     public enum Client: Sendable {
         /** Provider APIs: no redirects at all. 8 s to connect, 20 s for the whole call. */
@@ -213,7 +216,7 @@ public enum Http {
         case 200...299: break
         case 401, 403: throw ProviderException.credentialRejected(service: service)
         case 429: throw ProviderException.rateLimited(service: service)
-        case 404: throw ProviderException.service(service: service, detail: "not found")
+        case 404: throw ProviderException.service(service: service, detail: notFound)
         default: throw ProviderException.service(service: service, detail: "error \(reply.code)")
         }
         // URLSession hands the body over off the main thread, and this function is

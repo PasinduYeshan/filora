@@ -5,7 +5,8 @@ import KinemaCore
 /**
  * Intro, recap and end-credit times from IntroDB (introdb.app), a shared list
  * kept by viewers. Reading needs no account or key. Each episode is asked for
- * once per app run; answers, empty ones included, are kept in memory.
+ * once per app run; answers, empty ones included, are kept in memory. A failed
+ * request is not an answer: it is asked again the next time.
  */
 public final class IntroDb: Sendable {
     private let base: String
@@ -33,7 +34,9 @@ public final class IntroDb: Sendable {
         let found: [Segment]
         do {
             found = Self.parse(try await Http.getJson(HttpRequest(url: c.url!), service: Self.SERVICE, maxBytes: 64 * 1024, using: .quick))
-        } catch ProviderException.service {
+        } catch ProviderException.service(_, let detail) {
+            // The service is in trouble: no times for now, and it is asked again next time.
+            guard detail == Http.notFound else { return [] }
             // Not found: nobody has added this title yet.
             found = []
         }
