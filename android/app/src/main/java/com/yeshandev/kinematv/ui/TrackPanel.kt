@@ -39,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -48,6 +47,13 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextAlign
 import com.yeshandev.kinematv.core.Speed
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.FilterChip
 import com.yeshandev.kinematv.core.Subtitle
 import com.yeshandev.kinematv.core.languageName
 
@@ -161,35 +167,41 @@ internal fun PanelRow(icon: Int?, primary: String, detail: String?, modifier: Mo
 internal fun speedLabel(speed: Float): String = Speed.label(speed)
 
 /**
- * Playback speed on the right over the picture: a row Left/Right step by 0.05 (OK closes),
- * and quick choices under it that pick and close. Back closes.
+ * Playback speed on the right over the picture: the speed, where it sits between 0.25× and 2×,
+ * and quick choices under it. On the speed, Left/Right step by 0.05 and OK closes; Down
+ * reaches the choices, which pick and close. Back closes.
  */
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onStep: (Float) -> Unit, onPick: (Float) -> Unit, onDone: () -> Unit) {
     RightShade {
         Column(
-            Modifier.fillMaxHeight().width(368.dp).padding(top = 40.dp, bottom = 32.dp, end = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxHeight().width(404.dp).padding(top = 40.dp, bottom = 32.dp, end = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Playback speed", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 16.dp))
-            Text(note ?: "The sound keeps its pitch.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(start = 16.dp, bottom = 4.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("Playback speed", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.weight(1f))
+                if (note == null) Text("Sound keeps its pitch", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            }
+            if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
             SpeedStepper(speed, Modifier.focusRequester(firstFocus), onStep, onDone)
-            Text("◀ ▶ change it by 0.05  ·  OK closes", style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SpeedScale(speed)
+            Text("◀ ▶ slower or faster by 0.05  ·  ▼ quick choices", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Speed.choices.forEach { s ->
-                    PanelRow(
-                        icon = if (s == speed) R.drawable.ic_check else null,
-                        primary = speedLabel(s),
-                        detail = null,
-                        modifier = Modifier,
-                    ) { onPick(s) }
+                    FilterChip(
+                        selected = Speed.label(s) == Speed.label(speed),
+                        onClick = { onPick(s) },
+                        colors = chipColors(),
+                        scale = chipScale(),
+                    ) { Text(speedLabel(s), maxLines = 1) }
                 }
             }
         }
     }
 }
 
-/** The speed between two arrows. Focused, Left and Right step it by 0.05 and OK closes the panel. */
+/** The speed between − and +. Focused, Left and Right step it by 0.05 and OK closes the panel. */
 @Composable
 private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Unit, onDone: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
@@ -197,7 +209,7 @@ private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Un
     Row(
         modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(56.dp)
             .background(if (focused) Palette.focus else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
             .onKeyEvent { event ->
@@ -210,22 +222,44 @@ private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Un
                 }
             }
             .focusable()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_chevron_right),
-            contentDescription = "Slower",
-            tint = if (speed > Speed.MIN) content else content.copy(alpha = 0.3f),
-            modifier = Modifier.size(24.dp).rotate(180f),
-        )
-        Text(speedLabel(speed), style = MaterialTheme.typography.headlineSmall, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-        Icon(
-            painterResource(R.drawable.ic_chevron_right),
-            contentDescription = "Faster",
-            tint = if (speed < Speed.MAX) content else content.copy(alpha = 0.3f),
-            modifier = Modifier.size(24.dp),
-        )
+        StepMark(R.drawable.ic_remove, "Slower", content, enabled = speed > Speed.MIN)
+        Text(speedLabel(speed), style = MaterialTheme.typography.titleLarge, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        StepMark(R.drawable.ic_add, "Faster", content, enabled = speed < Speed.MAX)
+    }
+}
+
+@Composable
+private fun StepMark(icon: Int, label: String, tint: Color, enabled: Boolean) {
+    Box(Modifier.size(36.dp).background(tint.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = label, tint = if (enabled) tint else tint.copy(alpha = 0.3f), modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Where the speed sits between the slowest and fastest, marked at 0.5×, Normal and 1.5×. */
+@Composable
+private fun SpeedScale(speed: Float) {
+    fun at(s: Float) = (s - Speed.MIN) / (Speed.MAX - Speed.MIN)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            val mid = size.height / 2
+            val track = 6.dp.toPx()
+            val x = size.width * at(speed)
+            drawLine(Color.White.copy(alpha = 0.18f), Offset(0f, mid), Offset(size.width, mid), track, StrokeCap.Round)
+            drawLine(Palette.accent, Offset(0f, mid), Offset(x, mid), track, StrokeCap.Round)
+            listOf(0.5f, 1f, 1.5f).forEach { s ->
+                val mx = size.width * at(s)
+                drawLine(Color.White.copy(alpha = 0.45f), Offset(mx, mid - 5.dp.toPx()), Offset(mx, mid + 5.dp.toPx()), 2.dp.toPx())
+            }
+            drawCircle(Palette.text, 8.dp.toPx(), Offset(x, mid))
+        }
+        Box(Modifier.fillMaxWidth()) {
+            Text("0.25×", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.align(Alignment.CenterStart))
+            Text("Normal", style = MaterialTheme.typography.labelSmall, color = Palette.text, modifier = Modifier.align(BiasAlignment(at(1f) * 2 - 1, 0f)))
+            Text("2×", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.align(Alignment.CenterEnd))
+        }
     }
 }
 

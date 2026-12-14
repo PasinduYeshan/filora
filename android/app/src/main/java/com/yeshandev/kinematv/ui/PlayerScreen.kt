@@ -193,6 +193,8 @@ fun PlayerScreen(
     // Width / height of the picture, so the surface keeps the video's shape from the first frame.
     var aspect by remember { mutableStateOf<Float?>(null) }
     var playing by remember { mutableStateOf(false) }
+    // Paused by the viewer, not waiting for data: the pause mark shows.
+    var paused by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var overlay by remember { mutableStateOf(Overlay.None) }
@@ -581,6 +583,10 @@ fun PlayerScreen(
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                paused = !playWhenReady
             }
 
             // Sound sent to the speaker as it is (Dolby, DTS) can't be sped up, so the
@@ -980,6 +986,8 @@ fun PlayerScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (paused && firstFrameShown && trying == null && (overlay == Overlay.None || overlay == Overlay.Controls)) PauseMark()
 
         val current = overlay
         CompositionLocalProvider(LocalReportTop provides { top -> if (overlayTop != (current to top)) overlayTop = current to top }) {
@@ -1736,6 +1744,22 @@ private fun BoxScope.SourceNote(
         }
         if (action != null) {
             PillButton(action, null, modifier = if (focus != null) Modifier.focusRequester(focus) else Modifier, onClick = onAction)
+        }
+    }
+}
+
+/** Over the picture while paused, so it reads as paused from across the room. */
+@Composable
+private fun PauseMark() {
+    Box(Modifier.fillMaxSize().padding(bottom = 120.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(72.dp)
+                .background(Palette.onFocus.copy(alpha = 0.55f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_pause), contentDescription = "Paused", tint = Palette.text, modifier = Modifier.size(30.dp))
         }
     }
 }

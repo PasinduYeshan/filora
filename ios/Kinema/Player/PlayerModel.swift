@@ -32,8 +32,8 @@ enum PlayerTiming {
     static let saveEvery: Duration = .seconds(10)
     /// Speed runs from 0.25× to 2× in steps of 0.05, as on YouTube; the engine plays video at up to 2×.
     static let speedRange: ClosedRange<Float> = 0.25...2
-    /// The quick choices under the stepper.
-    static let speedChoices: [Float] = [0.5, 1, 1.25, 1.5, 2]
+    /// The quick choices, each under its mark on the speed slider.
+    static let speedChoices: [Float] = [0.5, 1, 1.5, 2]
 }
 
 /// [speed] moved by [steps] of 0.05, kept in range and on the 0.05 grid.
