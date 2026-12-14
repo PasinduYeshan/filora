@@ -143,6 +143,38 @@ internal fun PanelRow(icon: Int?, primary: String, detail: String?, modifier: Mo
     )
 }
 
+/** The speeds offered, slowest first. */
+internal val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+/** "Normal" at 1×, otherwise "1.5×", with no trailing zeros. */
+internal fun speedLabel(speed: Float): String =
+    if (speed == 1f) "Normal" else speed.toBigDecimal().stripTrailingZeros().toPlainString() + "×"
+
+/** Playback speed on the right over the picture. OK picks a speed and closes; Back closes. */
+@Composable
+fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onPick: (Float) -> Unit) {
+    RightShade {
+        Column(
+            Modifier.fillMaxHeight().width(368.dp).padding(top = 40.dp, bottom = 32.dp, end = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Playback speed", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 16.dp))
+            Text(note ?: "The sound keeps its pitch.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(start = 16.dp, bottom = 4.dp))
+            val current = PLAYBACK_SPEEDS.indexOfFirst { it == speed }.coerceAtLeast(PLAYBACK_SPEEDS.indexOf(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                PLAYBACK_SPEEDS.forEachIndexed { i, s ->
+                    PanelRow(
+                        icon = if (s == speed) R.drawable.ic_check else null,
+                        primary = speedLabel(s),
+                        detail = null,
+                        modifier = if (i == current) Modifier.focusRequester(firstFocus) else Modifier,
+                    ) { onPick(s) }
+                }
+            }
+        }
+    }
+}
+
 sealed interface SubtitleSearch {
     data object Searching : SubtitleSearch
     data class Failed(val message: String, val settings: Boolean = false) : SubtitleSearch

@@ -93,6 +93,8 @@ final class AppModel {
     var switched: Switched?
     /// The audio and subtitle tracks of the episode just left for the next one, by title ID.
     var carriedTracks: (titleId: String, tracks: [Track])?
+    /// The playback speed of the episode just left for the next one, by title ID.
+    var carriedSpeed: (titleId: String, speed: Float)?
 
 
     init() {

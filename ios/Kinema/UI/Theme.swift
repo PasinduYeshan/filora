@@ -12,6 +12,8 @@ enum Palette {
     static let onAccent = Color(hex: 0x101116)
     /// Lavender, for violet text and marks that must stand out on dark surfaces.
     static let accentHigh = Color(hex: 0xC5BDFB)
+    /// Violet that reads on a white or lavender fill.
+    static let accentOnLight = Color(hex: 0x4A3FB0)
     /// A faint violet wash behind accent text.
     static let accentWash = Color(hex: 0x26233F)
     static let error = Color(hex: 0xFF8A80)

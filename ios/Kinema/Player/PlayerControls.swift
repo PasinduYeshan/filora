@@ -72,19 +72,46 @@ struct PlayerControls: View {
             }
             .buttonStyle(.plain)
             Spacer()
-            if let ends = model.endsAt {
-                Text(ends).font(.subheadline.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
-                    .padding(.trailing, 8)
-            }
             AirPlayButton().frame(width: 44, height: 44)
             if pip.possible {
                 PlayerIconButton(symbol: pip.active ? "pip.exit" : "pip.enter", label: "Picture in Picture", size: 18) { pip.toggle() }
             }
-            PlayerIconButton(symbol: "captions.bubble", label: "Audio and subtitles", size: 18) {
-                model.showTracks = true
-                model.touch()
+        }
+    }
+
+    /// Speed and how fast it plays now; opens the list of speeds above it.
+    private var speedPill: some View {
+        PlayerActionPill(symbol: "gauge.with.dots.needle.67percent", label: "Speed", value: speedLabel(model.speed), active: model.showSpeed) {
+            model.showSpeed = true
+            model.touch()
+        }
+        .popover(isPresented: $model.showSpeed, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Playback speed").font(.headline).foregroundStyle(Palette.text)
+                    .padding(.horizontal, 12).padding(.bottom, 6)
+                ForEach(PlayerTiming.speeds, id: \.self) { s in
+                    Button {
+                        model.setSpeed(s)
+                        model.showSpeed = false
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark").opacity(s == model.speed ? 1 : 0)
+                            Text(speedLabel(s))
+                            Spacer(minLength: 0)
+                        }
+                        .font(.body)
+                        .foregroundStyle(Palette.text)
+                        .frame(minWidth: 180, minHeight: 44, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlayerRowStyle())
+                    .accessibilityAddTraits(s == model.speed ? .isSelected : [])
+                }
             }
-            PlayerIconButton(symbol: "info.circle", label: "Details", size: 18) { model.openInfo() }
+            .padding(12)
+            .presentationCompactAdaptation(.popover)
+            .presentationBackground(Palette.panel)
         }
     }
 
@@ -108,27 +135,44 @@ struct PlayerControls: View {
     }
 
     private var bottom: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .bottom) {
-                if let skip = model.active, skip.kind != .credits, model.overlay == .controls {
+        VStack(spacing: 12) {
+            if let skip = model.active, skip.kind != .credits, model.overlay == .controls {
+                HStack {
                     PlayerSkipPill(label: skip.kind.skipLabel) { model.skip(skip) }
-                }
-                Spacer()
-                if let next = model.next {
-                    Button { model.goNext(next) } label: {
-                        Label("Next episode", systemImage: "forward.end.fill").font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered).tint(.white)
+                    Spacer()
                 }
             }
             scrubber
             HStack {
                 Text(playerTime(scrubbing ?? model.position))
                 Spacer()
-                Text("-" + playerTime(max(0, model.duration - (scrubbing ?? model.position))))
+                Text(([model.endsAt] + ["-" + playerTime(max(0, model.duration - (scrubbing ?? model.position)))]).compactMap { $0 }.joined(separator: "  ·  "))
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.white.opacity(0.85))
+            HStack(spacing: 10) {
+                PlayerActionPill(symbol: "captions.bubble", label: "Subtitles", value: model.subtitleNow) {
+                    model.showTracks = true
+                    model.touch()
+                }
+                speedPill
+                if model.target.title.kind == .series {
+                    PlayerActionPill(symbol: "list.bullet", label: "Episodes") { model.toTitle() }
+                }
+                Spacer(minLength: 0)
+                if let next = model.next {
+                    Button { model.goNext(next) } label: {
+                        Label("Next episode", systemImage: "forward.end.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .frame(height: 44)
+                            .overlay(Capsule().stroke(.white.opacity(0.4)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
         }
         .background(GeometryReader { geo in
             Color.clear.onAppear { bottomBar = geo.frame(in: .global).minY }
@@ -199,6 +243,37 @@ struct PlayerControls: View {
             guard !Task.isCancelled, scrubbing != nil else { return }
             if let image { thumbnail = image }
         }
+    }
+}
+
+/// A labelled action under the scrubber, with what is set now beside its name. White while its menu is open.
+struct PlayerActionPill: View {
+    let symbol: String
+    let label: String
+    var value: String? = nil
+    var active = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
+                Text(label).font(.subheadline.weight(.semibold))
+                if let value {
+                    Text(value).font(.subheadline.monospacedDigit())
+                        .foregroundStyle(active ? Palette.accentOnLight : .white.opacity(0.7))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(active ? Palette.background : .white)
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .background(active ? Color.white : Color.white.opacity(0.14), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(label)
+        .accessibilityValue(value ?? "")
     }
 }
 
