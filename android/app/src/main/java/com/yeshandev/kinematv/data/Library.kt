@@ -116,13 +116,16 @@ class Library(dir: File) {
                 val snapshot = _state.value
                 // Several changes made together are saved once: a later one's write already holds them.
                 if (snapshot === written) return@withLock
-                val out = file.startWrite()
+                // A write that can't start or finish (storage full, say) leaves the file as it
+                // was; the next change tries again.
+                var out: java.io.FileOutputStream? = null
                 try {
+                    out = file.startWrite()
                     out.write(json.encodeToString(LibraryData.serializer(), snapshot).encodeToByteArray())
                     file.finishWrite(out)
                     written = snapshot
                 } catch (e: Exception) {
-                    file.failWrite(out)
+                    out?.let(file::failWrite)
                 }
             }
         }

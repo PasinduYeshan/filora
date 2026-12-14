@@ -81,6 +81,8 @@ class Settings(context: Context) {
         )
     }
 
+    /** One change at a time: the phone page saves from its own thread. */
+    @Synchronized
     fun update(transform: (Prefs) -> Prefs) {
         val next = transform(_state.value)
         prefs.edit()
