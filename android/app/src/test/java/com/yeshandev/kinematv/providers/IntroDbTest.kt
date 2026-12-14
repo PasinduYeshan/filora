@@ -71,6 +71,24 @@ class IntroDbTest {
     }
 
     @Test
+    fun anAnswerIsKeptButAServerErrorIsAskedAgain() = runBlocking {
+        val db = IntroDb(server.url("/"))
+        reply(500)
+        assertEquals(emptyList<Segment>(), db.segments(show, 1, 1))
+        reply(200, """{"intro":{"start_ms":2500,"end_ms":58000}}""")
+        val times = listOf(Segment(SegmentKind.Intro, 2500, 58000))
+        assertEquals(times, db.segments(show, 1, 1))
+        // Kept from here on: no third request.
+        assertEquals(times, db.segments(show, 1, 1))
+        assertEquals(2, server.requestCount)
+        // "Nobody timed it" is an answer too.
+        reply(404)
+        assertEquals(emptyList<Segment>(), db.segments(show, 1, 2))
+        assertEquals(emptyList<Segment>(), db.segments(show, 1, 2))
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
     fun titleWithoutAnImdbIdIsNotAsked() = runBlocking {
         val found = IntroDb(server.url("/")).segments(TitleRef("tmdb:tv:1396", Kind.Series, "Show"), 1, 1)
         assertEquals(emptyList<Segment>(), found)

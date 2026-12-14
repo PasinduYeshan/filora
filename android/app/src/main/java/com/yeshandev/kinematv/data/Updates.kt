@@ -76,7 +76,7 @@ object Releases {
             version = tag.removePrefix("v"),
             notes = notes(o.string("body").orEmpty(), o.string("name")),
             apkUrl = url,
-            size = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L,
+            size = (asset["size"] as? kotlinx.serialization.json.JsonPrimitive)?.longOrNull ?: 0L,
             sha256 = sha,
         )
     }
@@ -332,7 +332,9 @@ class Updater(private val context: Context) {
 
 private fun PackageManager.archiveInfo(path: String): PackageInfo? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES)
+        // Android 9 reads a file's certificates only when the older flag is set too.
+        @Suppress("DEPRECATION")
+        getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES)
     } else {
         @Suppress("DEPRECATION")
         getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)

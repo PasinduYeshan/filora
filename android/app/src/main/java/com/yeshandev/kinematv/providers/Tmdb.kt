@@ -285,6 +285,8 @@ class Tmdb(
         val external = body["external_ids"]["imdb_id"].text()
         if (top != null && external != null && top != external) throw ProviderException.Malformed(name)
         val imdb = (top ?: external)?.takeIf { TitleRef.IMDB.matches(it) }
+        // The page goes by the IMDb ID from here on: its episodes, cast and similar titles need no lookup.
+        if (imdb != null) ids["${ref.kind}|$imdb"] = tmdbId
         // A title found by IMDb ID must map back to the same ID.
         if (ref.imdbId != null && imdb != null && imdb != ref.imdbId) throw ProviderException.Malformed(name)
         val title = (if (ref.kind == Kind.Movie) body["title"] else body["name"]).text() ?: ref.name

@@ -10,7 +10,9 @@ import com.yeshandev.kinematv.data.json
 import com.yeshandev.kinematv.data.long
 import com.yeshandev.kinematv.data.str
 import com.yeshandev.kinematv.data.text
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
@@ -95,7 +97,8 @@ class OpenSubtitles(
             .encodedQuery(canonicalQuery(query))
             .build()
         val body = send(Request.Builder().url(url), Endpoint.Search, s)
-        return parseResults(parse(body))
+        // A full page of results is a lot to read on the main thread, where the player asks from.
+        return withContext(Dispatchers.Default) { parseResults(parse(body)) }
     }
 
     /** Spends one download from the allowance and fetches the file. */

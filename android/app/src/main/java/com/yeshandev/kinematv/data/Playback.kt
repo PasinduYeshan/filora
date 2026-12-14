@@ -19,6 +19,8 @@ import com.yeshandev.kinematv.core.chooseFile
 import com.yeshandev.kinematv.core.rankLike
 import com.yeshandev.kinematv.core.releaseInfo
 import com.yeshandev.kinematv.core.ReleaseInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** A playable link for one chosen file. Kept in memory only. */
 class Resolved(val url: String, val file: DebridFile, val fileName: String, val stream: StreamCandidate)
@@ -52,7 +54,9 @@ class Playback(private val settings: Settings, private val secrets: SecretStore)
      * list can say which sources start at once. Empty when the service can't
      * say; this never adds anything to the account.
      */
-    suspend fun ready(): Set<String> {
+    suspend fun ready(): Set<String> = withContext(Dispatchers.Default) { readyNow() }
+
+    private suspend fun readyNow(): Set<String> {
         val debrid = client(settings.state.value.debrid)
         val scope = cache.scope()
         cache.ready(debrid.name, scope)?.let { return it }
@@ -97,7 +101,14 @@ class Playback(private val settings: Settings, private val secrets: SecretStore)
         return ranking.order.firstOrNull()?.takeIf { it.strong }?.index?.toInt()
     }
 
-    suspend fun resolve(target: PlayTarget, stream: StreamCandidate): Resolved {
+    /**
+     * Off the caller's thread: an account's list or a season pack's files can run to
+     * thousands of rows to read and choose from, and screens ask from the main thread.
+     */
+    suspend fun resolve(target: PlayTarget, stream: StreamCandidate): Resolved =
+        withContext(Dispatchers.Default) { resolveNow(target, stream) }
+
+    private suspend fun resolveNow(target: PlayTarget, stream: StreamCandidate): Resolved {
         val service = settings.state.value.debrid
         val debrid = client(service)
         // Read the cache scope before the token, so old work can't fill a newer scope.

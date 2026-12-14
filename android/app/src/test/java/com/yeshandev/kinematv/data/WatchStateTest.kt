@@ -32,7 +32,40 @@ class WatchStateTest {
         assertNull(data.resumePoint("tt3"))
     }
 
+    @Test fun aSaveWithNoLengthKeepsTheLengthSavedBefore() {
+        val title = ref("tt2")
+        val d = data.afterPlaying(title, null, null, 3_000_000, null, watched = false, now = 200)
+        val saved = d.entry("tt2")!!
+        assertEquals(9_000_000L, saved.durationMs)
+        assertEquals(1f / 3, d.resumePoint("tt2")!!.fraction!!, 0.001f)
+        // A known length replaces it.
+        assertEquals(8_000_000L, d.afterPlaying(title, null, null, 3_100_000, 8_000_000, watched = false, now = 300).entry("tt2")!!.durationMs)
+    }
+
+    @Test fun aFinishedOnePlayedAgainResumesOnceItHasRunAMinute() {
+        val title = ref("tt1")
+        // Opened and left at once: still finished, nothing moved.
+        val glance = data.afterPlaying(title, 1, 4, 20_000, 1_800_000, watched = false, now = 200)
+        assertEquals(data, glance)
+        // Played for a while and stopped: it resumes there, and is where the show carries on.
+        val again = data.afterPlaying(title, 1, 4, 600_000, 1_800_000, watched = false, now = 200)
+        val saved = again.entry("tt1", 1, 4)!!
+        assertFalse(saved.watched)
+        assertEquals(600_000L, saved.positionMs)
+        assertEquals("S1 E4", again.resumePoint("tt1")!!.episodeLabel)
+        // Played to the end again: finished again.
+        val done = again.afterPlaying(title, 1, 4, 1_750_000, 1_800_000, watched = true, now = 300)
+        assertTrue(done.entry("tt1", 1, 4)!!.watched)
+        assertNull(done.resumePoint("tt1"))
+    }
+
+    @Test fun playingBringsATitleBackToContinueWatching() {
+        val d = data.copy(hiddenFromContinue = setOf("tt2")).afterPlaying(ref("tt2"), null, null, 3_100_000, 9_000_000, watched = false, now = 200)
+        assertTrue(d.hiddenFromContinue.isEmpty())
+    }
+
     @Test fun lastPlayedCountsFinishedEpisodes() {
+
         val d = data.copy(progress = data.progress + ("tt1:1:5" to p(1_000, 2_000, watched = true, at = 50)))
         assertEquals(5, d.lastPlayed("tt1")!!.episode)
         assertTrue(d.lastPlayed("tt1")!!.watched)

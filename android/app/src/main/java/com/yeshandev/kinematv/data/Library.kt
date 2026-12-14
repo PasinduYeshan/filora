@@ -94,6 +94,8 @@ class Library(dir: File) {
     private val file = AtomicFile(File(dir, "library.json"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeLock = Mutex()
+    /** The state the file holds; read and set under [writeLock]. */
+    private var written: LibraryData? = null
     private val _state = MutableStateFlow(load().let { if (it.historyStarted) it else it.copy(history = it.seededHistory(), historyStarted = true) })
     val state: StateFlow<LibraryData> = _state.asStateFlow()
 
@@ -112,12 +114,18 @@ class Library(dir: File) {
         scope.launch {
             writeLock.withLock {
                 val snapshot = _state.value
-                val out = file.startWrite()
+                // Several changes made together are saved once: a later one's write already holds them.
+                if (snapshot === written) return@withLock
+                // A write that can't start or finish (storage full, say) leaves the file as it
+                // was; the next change tries again.
+                var out: java.io.FileOutputStream? = null
                 try {
+                    out = file.startWrite()
                     out.write(json.encodeToString(LibraryData.serializer(), snapshot).encodeToByteArray())
                     file.finishWrite(out)
+                    written = snapshot
                 } catch (e: Exception) {
-                    file.failWrite(out)
+                    out?.let(file::failWrite)
                 }
             }
         }
@@ -138,17 +146,7 @@ class Library(dir: File) {
     }
 
     fun record(title: TitleRef, season: Int?, episode: Int?, positionMs: Long, durationMs: Long?, watched: Boolean) =
-        change { data ->
-            val key = progressKey(title.id, season, episode)
-            val wasWatched = data.progress[key]?.watched == true
-            val now = System.currentTimeMillis()
-            val entry = Progress(positionMs, durationMs, watched || wasWatched, now)
-            data.copy(
-                progress = data.progress + (key to entry),
-                hiddenFromContinue = data.hiddenFromContinue - title.id,
-                history = data.historyAfterPlaying(title, season, episode, positionMs, watched, now),
-            )
-        }
+        change { it.afterPlaying(title, season, episode, positionMs, durationMs, watched, System.currentTimeMillis()) }
 
     /** Takes a title off Continue watching. Its progress and watched episodes stay. */
     fun hideFromContinue(id: String) = change { it.copy(hiddenFromContinue = it.hiddenFromContinue + id) }

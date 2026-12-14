@@ -20,7 +20,9 @@ sealed class ProviderException(message: String) : Exception(message) {
     class Network : ProviderException("Couldn't reach the service. Check the connection and try again.")
     class CredentialRejected(service: String) : ProviderException("$service rejected the API token. Update it in Settings.")
     class RateLimited(service: String) : ProviderException("$service is busy. Try again in a minute.")
-    class Service(service: String, detail: String) : ProviderException("$service: $detail")
+    open class Service(service: String, detail: String) : ProviderException("$service: $detail")
+    /** The service answered that it has no such thing (404). */
+    class NotFound(service: String) : Service(service, "not found")
     class Malformed(service: String) : ProviderException("$service sent a response Filora can't read.")
     class TooLarge(service: String) : ProviderException("$service sent too much data.")
     /** The prepared job can't serve this file (any more); prepare again. */
@@ -37,6 +39,15 @@ val json = Json {
  * Shared HTTP rules (from kinema's adapters): bounded timeouts, no redirects so
  * a bearer token can never follow one, and a cap on response size.
  */
+/**
+ * Where catalog answers are kept on disk; set once as the app starts. Its own object, so
+ * setting it doesn't build the HTTP clients on the main thread.
+ */
+object HttpCache {
+    @Volatile var dir: java.io.File? = null
+    const val MAX_BYTES = 20L * 1024 * 1024
+}
+
 object Http {
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -48,17 +59,25 @@ object Http {
 
     /** Cinemeta redirects catalogs to a sibling host; only its own HTTPS hosts are allowed. */
     private val cinemetaHosts = setOf("v3-cinemeta.strem.io", "cinemeta-catalogs.strem.io")
-    val catalog: OkHttpClient = client.newBuilder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .callTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(false)
-        .addNetworkInterceptor { chain ->
-            val url = chain.request().url
-            if (!url.isHttps || url.host !in cinemetaHosts) throw IOException("redirect outside Cinemeta")
-            chain.proceed(chain.request())
-        }
-        .build()
+    /**
+     * Cinemeta's lists and titles are public, need no key and say how long they stay good
+     * (a few hours), so they are kept on disk: starting the app again within that time draws
+     * Home without downloading it all again. Nothing sent with a key goes through this client.
+     */
+    val catalog: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val url = chain.request().url
+                if (!url.isHttps || url.host !in cinemetaHosts) throw IOException("redirect outside Cinemeta")
+                chain.proceed(chain.request())
+            }
+            .apply { HttpCache.dir?.let { cache(okhttp3.Cache(it, HttpCache.MAX_BYTES)) } }
+            .build()
+    }
 
     /** Images and media may redirect to CDNs; they never carry provider tokens. */
     val media: OkHttpClient = client.newBuilder()
@@ -132,7 +151,7 @@ object Http {
             in 200..299 -> {}
             401, 403 -> throw ProviderException.CredentialRejected(service)
             429 -> throw ProviderException.RateLimited(service)
-            404 -> throw ProviderException.Service(service, "not found")
+            404 -> throw ProviderException.NotFound(service)
             else -> throw ProviderException.Service(service, "error ${reply.code}")
         }
         // Off the caller's thread: a catalog page or a source list can be half a megabyte,
