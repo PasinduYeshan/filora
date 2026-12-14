@@ -16,14 +16,17 @@ import java.util.concurrent.TimeUnit
 /**
  * Intro, recap and end-credit times from IntroDB (introdb.app), a shared list
  * kept by viewers. Reading needs no account or key. Each episode is asked for
- * once per app run; answers, empty ones included, are kept in memory.
+ * once per app run; answers, empty ones included, are kept in memory. A failed
+ * request is not an answer: it is asked again the next time.
  */
 class IntroDb(private val base: HttpUrl = "https://api.introdb.app/".toHttpUrl()) {
     /** Small answers: a slow service must never hold up the player. */
-    private val client = Http.client.newBuilder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .callTimeout(4, TimeUnit.SECONDS)
-        .build()
+    private val client by lazy {
+        Http.client.newBuilder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .callTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val cache = object : LinkedHashMap<String, List<Segment>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Segment>>) = size > 64
@@ -45,9 +48,12 @@ class IntroDb(private val base: HttpUrl = "https://api.introdb.app/".toHttpUrl()
         }.build()
         val found = try {
             parse(Http.getJson(Request.Builder().url(url).build(), SERVICE, maxBytes = 64 * 1024, using = client))
-        } catch (e: ProviderException.Service) {
-            // Not found: nobody has added this title yet.
+        } catch (e: ProviderException.NotFound) {
+            // Nobody has added this title yet.
             emptyList()
+        } catch (e: ProviderException.Service) {
+            // The service is in trouble: no times for now, and it is asked again next time.
+            return emptyList()
         }
         synchronized(cache) { cache[key] = found }
         return found

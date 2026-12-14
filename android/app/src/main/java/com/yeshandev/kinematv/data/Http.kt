@@ -20,7 +20,9 @@ sealed class ProviderException(message: String) : Exception(message) {
     class Network : ProviderException("Couldn't reach the service. Check the connection and try again.")
     class CredentialRejected(service: String) : ProviderException("$service rejected the API token. Update it in Settings.")
     class RateLimited(service: String) : ProviderException("$service is busy. Try again in a minute.")
-    class Service(service: String, detail: String) : ProviderException("$service: $detail")
+    open class Service(service: String, detail: String) : ProviderException("$service: $detail")
+    /** The service answered that it has no such thing (404). */
+    class NotFound(service: String) : Service(service, "not found")
     class Malformed(service: String) : ProviderException("$service sent a response Filora can't read.")
     class TooLarge(service: String) : ProviderException("$service sent too much data.")
     /** The prepared job can't serve this file (any more); prepare again. */
@@ -132,7 +134,7 @@ object Http {
             in 200..299 -> {}
             401, 403 -> throw ProviderException.CredentialRejected(service)
             429 -> throw ProviderException.RateLimited(service)
-            404 -> throw ProviderException.Service(service, "not found")
+            404 -> throw ProviderException.NotFound(service)
             else -> throw ProviderException.Service(service, "error ${reply.code}")
         }
         // Off the caller's thread: a catalog page or a source list can be half a megabyte,
