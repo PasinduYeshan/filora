@@ -39,9 +39,34 @@ import java.util.concurrent.ConcurrentHashMap
 class Catalog(private val settings: Settings, secrets: SecretStore) {
     private val cinemeta = Cinemeta()
     private val tmdb = Tmdb({ secrets.get(Secret.Tmdb) })
-    // Each title's page, kept for the last titles opened or rested on: a poster that keeps
-    // focus loads its whole title, episodes included, so an unbounded map grows all session.
-    private val details = BoundedCache<String, TitleDetail>(TITLES_KEPT)
+    /**
+     * What is kept of titles, and the providers it was read from. Each cache holds the last
+     * titles opened or rested on: a poster that keeps focus loads its whole title, episodes
+     * included, so an unbounded map grows all session.
+     */
+    private class Kept(val from: List<String>) {
+        val details = BoundedCache<String, TitleDetail>(TITLES_KEPT)
+        val partial = BoundedCache<String, Partial>(TITLES_KEPT)
+        val casts = BoundedCache<String, List<CastMember>>(TITLES_KEPT)
+        val similars = BoundedCache<String, List<TitleRef>>(TITLES_KEPT)
+    }
+
+    @Volatile private var kept = Kept(emptyList())
+
+    /**
+     * A new provider order, or a key added, taken away or turned down, starts afresh: a
+     * title read before then would lack what the providers now in use add to it.
+     */
+    private fun kept(): Kept {
+        val from = ordered().map { it.name }
+        kept.let { if (it.from == from) return it }
+        return synchronized(this) { kept.takeIf { it.from == from } ?: Kept(from).also { kept = it } }
+    }
+
+    private val details get() = kept().details
+    private val partial get() = kept().partial
+    private val casts get() = kept().casts
+    private val similars get() = kept().similars
 
     private fun source(p: MetadataProvider): MetadataSource = when (p) {
         MetadataProvider.Cinemeta -> cinemeta
@@ -278,7 +303,6 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     }
 
     private class Partial(val detail: TitleDetail, val seasons: Set<Int>)
-    private val partial = BoundedCache<String, Partial>(TITLES_KEPT)
     private val partialGates = BoundedCache<String, Mutex>(TITLES_KEPT)
 
     private suspend fun firstWithEpisodes(ref: TitleRef, seasons: Set<Int>): List<EpisodeInfo> {
@@ -308,6 +332,8 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     }
 
     private suspend fun merged(ref: TitleRef, first: (TitleDetail) -> Unit): TitleDetail {
+        // Kept with the providers it was asked of, even if they change while it loads.
+        val details = details
         val merged = mergeDetail(ordered().ifEmpty { listOf(cinemeta) }, ref, primaryName, first = first)
         // A show whose episodes didn't load is not kept, so opening it again asks again.
         if (merged.ref.kind != Kind.Series || merged.episodes.isNotEmpty()) {
@@ -325,8 +351,6 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     /** Changes when TMDB turns a token down; screens that ask what TMDB offers read it to update. */
     val tmdbRefused: StateFlow<String?> get() = tmdb.refused
 
-    private val casts = BoundedCache<String, List<CastMember>>(TITLES_KEPT)
-    private val similars = BoundedCache<String, List<TitleRef>>(TITLES_KEPT)
 
     /** The main cast, loaded the first time it is asked for and kept for recent titles. */
     suspend fun cast(ref: TitleRef): List<CastMember> = casts[ref.id] ?: tmdb.cast(ref).also { casts[ref.id] = it }
