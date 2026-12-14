@@ -16,6 +16,7 @@ import com.yeshandev.kinematv.data.RecentSearches
 import com.yeshandev.kinematv.data.SecretStore
 import com.yeshandev.kinematv.data.Secret
 import com.yeshandev.kinematv.data.Settings
+import com.yeshandev.kinematv.data.Updater
 import com.yeshandev.kinematv.providers.IntroDb
 import com.yeshandev.kinematv.providers.OpenSubtitles
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,7 @@ class KinemaApp : Application(), SingletonImageLoader.Factory {
     lateinit var recentSearches: RecentSearches
     lateinit var playback: Playback
     lateinit var openSubtitles: OpenSubtitles
+    lateinit var updater: Updater
     val introDb = IntroDb()
 
     /** Open once onCreate has set everything up; [ContinueProvider] waits on it. */
@@ -56,6 +58,7 @@ class KinemaApp : Application(), SingletonImageLoader.Factory {
         library = Library(filesDir)
         catalog = Catalog(settings, secrets)
         recentSearches = RecentSearches(this)
+        updater = Updater(this)
         playback = Playback(settings, secrets)
         openSubtitles = OpenSubtitles(
             apiKey = { secrets.get(Secret.OpenSubtitlesKey) },

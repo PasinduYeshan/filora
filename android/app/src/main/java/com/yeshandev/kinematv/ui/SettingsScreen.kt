@@ -75,6 +75,7 @@ import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.yeshandev.kinematv.KinemaApp
+import com.yeshandev.kinematv.data.AppRelease
 import com.yeshandev.kinematv.R
 import com.yeshandev.kinematv.data.DebridService
 import com.yeshandev.kinematv.data.Indexer
@@ -106,6 +107,19 @@ fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
     val pickerRows = remember { Picker.entries.associateWith { FocusRequester() } }
     val open = { p: Picker -> lastPicker = p; picker = p }
     BackHandler(enabled = picker != null) { picker = null }
+    // A release open from About, in a panel over the right like a setting's choices.
+    var update by remember { mutableStateOf<AppRelease?>(null) }
+    var updateOpened by remember { mutableStateOf(false) }
+    val updateButton = remember { FocusRequester() }
+    BackHandler(enabled = update != null) { update = null }
+    // Closing it puts focus back on About's update button.
+    LaunchedEffect(update) {
+        if (update != null) updateOpened = true
+        else if (updateOpened) {
+            kotlinx.coroutines.delay(50)
+            runCatching { updateButton.requestFocus() }
+        }
+    }
     LaunchedEffect(picker) {
         if (picker == null) lastPicker?.let { p ->
             kotlinx.coroutines.delay(50)
@@ -180,7 +194,7 @@ fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
                     Group.Catalog -> item { CatalogGroup(app) }
                     Group.Playback -> item { PlaybackGroup(app, pickerRows, open) }
                     Group.Subtitles -> item { SubtitlesGroup(app) }
-                    Group.About -> item { AboutGroup() }
+                    Group.About -> item { AboutGroup(app, updateButton, onOpenUpdate = { update = it }) }
                 }
             }
         }
@@ -196,6 +210,7 @@ fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
             }
             null -> Unit
         }
+        update?.let { release -> UpdatePanel(app, release, onClose = { update = null }) }
     }
 }
 

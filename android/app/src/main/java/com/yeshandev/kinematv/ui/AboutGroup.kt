@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.res.painterResource
@@ -29,13 +30,18 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.yeshandev.kinematv.BuildConfig
+import com.yeshandev.kinematv.KinemaApp
+import com.yeshandev.kinematv.data.AppRelease
 import com.yeshandev.kinematv.R
 
 private const val SITE = "https://kinematv.yeshandev.com"
 
-/** Settings › About: the app and its version, who made it, credits, and a code for help on a phone. */
+/**
+ * Settings › About: the app and its version, checking for a newer one, who made it,
+ * credits, and a code for help on a phone. [onOpenUpdate] shows a newer release.
+ */
 @Composable
-internal fun AboutGroup() {
+internal fun AboutGroup(app: KinemaApp, updateButton: FocusRequester, onOpenUpdate: (AppRelease) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.size(56.dp).background(Palette.surfaceHigh, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
@@ -55,6 +61,7 @@ internal fun AboutGroup() {
                 }
             }
         }
+        UpdateRow(app, updateButton, onOpenUpdate)
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
