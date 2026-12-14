@@ -47,6 +47,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -95,8 +97,6 @@ import androidx.media3.ui.SubtitleView
 import androidx.tv.material3.Border
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
-import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.DenseListItem
 import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
@@ -117,6 +117,9 @@ import com.yeshandev.kinematv.model.PlayTarget
 import com.yeshandev.kinematv.model.StreamCandidate
 import com.yeshandev.kinematv.data.SavedRelease
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.yeshandev.kinematv.model.TitleDetail
 import com.yeshandev.kinematv.data.SkipMode
 import com.yeshandev.kinematv.model.Segment
@@ -127,6 +130,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import com.yeshandev.kinematv.core.Role
 import com.yeshandev.kinematv.core.Subtitle
@@ -141,7 +145,7 @@ import com.yeshandev.kinematv.core.qualifiesWatched
 
 /** What is drawn over the video. */
 /** Skip: a skip button over the video. Skipped: the note after a part was skipped automatically. */
-private enum class Overlay { None, Controls, Info, Tracks, Search, UpNext, Skip, Skipped }
+private enum class Overlay { None, Controls, Info, Tracks, Speed, Search, UpNext, Skip, Skipped }
 
 private const val SEEK_STEP_MS = 10_000L
 private const val CONTROLS_TIMEOUT_MS = 5_000L
@@ -155,6 +159,10 @@ private const val SKIPPED_NOTE_MS = 6_000L
 private const val UP_NEXT_SECONDS = 10
 /** How long "Playing another source" stays after a source tried in place of another starts. */
 private const val FELL_BACK_NOTE_MS = 5_000L
+/** The longest wait for the audio to stop before it restarts for a new speed. */
+private const val AUDIO_RESTART_MS = 2_000L
+/** Speed steps apply this long after the last press, so a run of presses applies once. */
+private const val SPEED_STEP_WAIT_MS = 500L
 /** Downloaded subtitle files, under the app cache; cleared when the player closes. */
 private const val SUBTITLE_DIR = "subtitles"
 
@@ -185,6 +193,8 @@ fun PlayerScreen(
     // Width / height of the picture, so the surface keeps the video's shape from the first frame.
     var aspect by remember { mutableStateOf<Float?>(null) }
     var playing by remember { mutableStateOf(false) }
+    // Paused by the viewer, not waiting for data: the pause mark shows.
+    var paused by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var overlay by remember { mutableStateOf(Overlay.None) }
@@ -208,6 +218,15 @@ fun PlayerScreen(
     // episode, or kept across adding a subtitle file (which reloads the tracks).
     var restore by remember { mutableStateOf(Handoff.carriedTracks?.takeIf { it.first == target.title.id }?.second) }
     var pendingAdded by remember { mutableStateOf<String?>(null) }
+    // How fast it plays: carried to the next episode of the same show, Normal for anything else.
+    var speed by remember { mutableFloatStateOf(Handoff.carriedSpeed?.takeIf { it.first == target.title.id }?.second ?: 1f) }
+    // A speed the TV turned down (sound sent to the speaker as it is): said in the speed panel.
+    var speedRefused by remember { mutableStateOf(false) }
+    // A speed waiting to be applied (steps come quickly), and whether one is being applied:
+    // the player's own speed reports are ignored meanwhile.
+    var speedJob by remember { mutableStateOf<Job?>(null) }
+    var speedApplying by remember { mutableStateOf(false) }
+    val speedLock = remember { Mutex() }
     var firstFrameShown by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     // Skip times from IntroDB, the one playing now, and what was done with them.
@@ -219,7 +238,10 @@ fun PlayerScreen(
     var creditsDismissed by remember { mutableStateOf(false) }
     // Bumped when the position jumps (a seek), so the active segment is worked out again.
     var positionJumps by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { Handoff.carriedTracks = null }
+    LaunchedEffect(Unit) {
+        Handoff.carriedTracks = null
+        Handoff.carriedSpeed = null
+    }
     // The source playing now: the one picked, or one tried after it wouldn't start.
     var stream by remember { mutableStateOf(request.stream) }
     var url by remember { mutableStateOf(request.url) }
@@ -241,6 +263,7 @@ fun PlayerScreen(
     val infoFocus = remember { FocusRequester() }
     val actionFocus = remember { FocusRequester() }
     val tracksFocus = remember { FocusRequester() }
+    val speedFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
     val upNextFocus = remember { FocusRequester() }
     val skipFocus = remember { FocusRequester() }
@@ -255,12 +278,14 @@ fun PlayerScreen(
         .setMediaMetadata(MediaMetadata.Builder().setTitle("${target.title.name} ${target.label}").build())
         .build()
 
+    // Kept, so the speed can switch its audio output between passthrough and decoding.
+    val renderers = remember { KinemaRenderersFactory(context) }
     val player = remember {
         // Network through OkHttp; added subtitle files are read from app storage.
         val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Http.media))
         // Prefer the TV's hardware decoders, then other decoders on the TV. Video starts on
         // the player's own surface (see KinemaRenderersFactory).
-        val renderers = KinemaRenderersFactory(context).setEnableDecoderFallback(true)
+        renderers.setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
@@ -278,6 +303,10 @@ fun PlayerScreen(
                     }
                     .build()
                 setMediaItem(mediaItem(request.url), startAt)
+                if (speed != 1f) {
+                    renderers.audioSink.decode = true
+                    setPlaybackSpeed(speed)
+                }
                 playWhenReady = true
                 prepare()
             }
@@ -294,7 +323,8 @@ fun PlayerScreen(
         position = player.currentPosition.coerceAtLeast(0)
         duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0
         // Moves on while paused too, since this runs whenever the time is on screen.
-        endMinute = if (duration > 0) (System.currentTimeMillis() + duration - position) / 60_000 else null
+        // At another speed the rest takes longer or shorter in clock time.
+        endMinute = if (duration > 0) (System.currentTimeMillis() + ((duration - position) / speed).toLong()) / 60_000 else null
     }
 
     /** Leaves for the list, marking [stream] as failed when it is one that wouldn't start. */
@@ -379,6 +409,45 @@ fun PlayerScreen(
             .build()
     }
 
+    /**
+     * Shows [s] at once and plays at it after [wait] ms, so a run of steps applies once.
+     * Normal sends Dolby and DTS sound to the speaker as it is; any other speed decodes it,
+     * which the audio renderer decides as it starts, so crossing Normal restarts it.
+     */
+    fun setSpeed(s: Float, wait: Long = 0, close: Boolean = false) {
+        speedRefused = false
+        speed = s
+        refreshTime()
+        if (close) overlay = Overlay.None
+        speedJob?.cancel()
+        speedJob = scope.launch {
+            delay(wait)
+            speedLock.withLock {
+                withContext(NonCancellable) {
+                    speedApplying = true
+                    val want = speed
+                    val sink = renderers.audioSink
+                    if (sink.decode != (want != 1f)) {
+                        sink.decode = want != 1f
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+                        withTimeoutOrNull(AUDIO_RESTART_MS) { while (player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) delay(20) }
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()
+                    }
+                    player.setPlaybackSpeed(want)
+                    // Let the player report the speed it really plays at before listening again.
+                    delay(300)
+                    speedApplying = false
+                    if (player.playbackParameters.speed != want) {
+                        speedRefused = player.playbackParameters.speed == 1f
+                        speed = player.playbackParameters.speed
+                        refreshTime()
+                        if (speedRefused) overlay = Overlay.Speed
+                    }
+                }
+            }
+        }
+    }
+
     /** [auto]: from the countdown card, which starts a release like this one without asking. */
     fun goNext(n: PlayTarget, auto: Boolean = false) {
         // Once only: the countdown keeps running while this screen animates away.
@@ -387,6 +456,7 @@ fun PlayerScreen(
         player.pause()
         save()
         Handoff.carriedTracks = target.title.id to tracks.map { it.track }
+        Handoff.carriedSpeed = target.title.id to speed
         onNext(n, auto)
     }
 
@@ -513,6 +583,22 @@ fun PlayerScreen(
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                paused = !playWhenReady
+            }
+
+            // Sound sent to the speaker as it is (Dolby, DTS) can't be sped up, so the
+            // player falls back to Normal: show the speed it really plays at.
+            override fun onPlaybackParametersChanged(params: PlaybackParameters) {
+                if (!speedApplying && speedJob?.isActive != true && params.speed != speed) {
+                    speedRefused = params.speed == 1f && speed != 1f
+                    speed = params.speed
+                    refreshTime()
+                    // Back to the list, which now says why.
+                    if (speedRefused) overlay = Overlay.Speed
+                }
             }
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -722,6 +808,7 @@ fun PlayerScreen(
                 overlay == Overlay.Controls -> seekFocus.requestFocus()
                 overlay == Overlay.Info -> infoFocus.requestFocus()
                 overlay == Overlay.Tracks -> tracksFocus.requestWhenComposed()
+                overlay == Overlay.Speed -> speedFocus.requestWhenComposed()
                 overlay == Overlay.UpNext -> upNextFocus.requestWhenComposed()
                 overlay == Overlay.Skip || overlay == Overlay.Skipped -> skipFocus.requestWhenComposed()
                 overlay == Overlay.Search -> Unit
@@ -785,7 +872,7 @@ fun PlayerScreen(
             finished -> onExit()
             // One Back opens the title panel, controls showing or not; its Resume returns.
             overlay == Overlay.Controls -> openInfo()
-            overlay == Overlay.Tracks -> overlay = Overlay.None
+            overlay == Overlay.Tracks || overlay == Overlay.Speed -> overlay = Overlay.None
             overlay == Overlay.Search -> overlay = Overlay.Tracks
             overlay == Overlay.UpNext -> {
                 upNextDismissed = true
@@ -824,7 +911,7 @@ fun PlayerScreen(
                         interaction++
                         false
                     }
-                    Overlay.Info, Overlay.Tracks, Overlay.Search, Overlay.UpNext -> false
+                    Overlay.Info, Overlay.Tracks, Overlay.Speed, Overlay.Search, Overlay.UpNext -> false
                     // One button (OK presses it): Left/Right still seek and Up/Down show the
                     // controls. The credits' two buttons take Left/Right to move between them.
                     Overlay.Skip, Overlay.Skipped -> {
@@ -900,13 +987,14 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
+        if (paused && firstFrameShown && trying == null && (overlay == Overlay.None || overlay == Overlay.Controls)) PauseMark()
+
         val current = overlay
         CompositionLocalProvider(LocalReportTop provides { top -> if (overlayTop != (current to top)) overlayTop = current to top }) {
         when (overlay) {
             Overlay.Controls -> Controls(
                 title = target.title.name,
                 subtitle = episodeLine(target, detail),
-                playing = playing,
                 position = position,
                 duration = duration,
                 endsAt = endsAt,
@@ -915,7 +1003,16 @@ fun PlayerScreen(
                 onSeek = ::seekBy,
                 onToggle = ::togglePause,
                 onHide = { overlay = Overlay.None },
+                subtitleNow = run {
+                    val subs = tracks.filter { it.track.role == Role.SUBTITLE }
+                    val episodeName = detail?.episodes?.firstOrNull { it.season == target.season && it.episode == target.episode }?.title
+                    val labels = trackLabels(Role.SUBTITLE, subs.map { it.track }, target.title.name, episodeName)
+                    subs.indexOfFirst { it.track.selected }.takeIf { it >= 0 }?.let { labels[it].primary } ?: "Off"
+                },
                 onTracks = { overlay = Overlay.Tracks },
+                speed = speed,
+                onSpeed = { overlay = Overlay.Speed },
+                onEpisodes = if (target.title.kind == Kind.Series) onTitle else null,
                 onNext = ::goNext,
                 skip = active?.takeIf { it.kind != SegmentKind.Credits },
                 onSkip = ::skip,
@@ -947,6 +1044,14 @@ fun PlayerScreen(
                     },
                 )
             }
+            Overlay.Speed -> SpeedPanel(
+                speed = speed,
+                note = if (speedRefused) "This sound goes to your speaker as it is, so this video plays at normal speed. Pick another audio track to change the speed." else null,
+                firstFocus = speedFocus,
+                onStep = { setSpeed(it, wait = SPEED_STEP_WAIT_MS) },
+                onPick = { setSpeed(it, close = true) },
+                onDone = { overlay = Overlay.None },
+            )
             Overlay.Search -> SubtitleSearchPanel(
                 what = episodeLine(target, detail)?.let { "${target.title.name}  ·  ${it.substringBefore("  ·  ")}" } ?: target.title.name,
                 languages = prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it },
@@ -1377,12 +1482,14 @@ private suspend fun fetchSegments(app: KinemaApp, t: PlayTarget): List<Segment> 
         emptyList()
     }
 
-/** Bottom controls: title, a seek bar (Left/Right seek, OK pauses), play/pause and next episode. */
+/**
+ * Bottom controls: title, a seek bar (Left/Right seek, OK pauses), and a row of
+ * labelled actions that say what is set now, with Next episode at the end.
+ */
 @Composable
 private fun Controls(
     title: String,
     subtitle: String?,
-    playing: Boolean,
     position: Long,
     duration: Long,
     endsAt: String?,
@@ -1391,7 +1498,12 @@ private fun Controls(
     onSeek: (Long) -> Unit,
     onToggle: () -> Unit,
     onHide: () -> Unit,
+    subtitleNow: String,
     onTracks: () -> Unit,
+    speed: Float,
+    onSpeed: () -> Unit,
+    /** Series only: leaves for the show's page and its episodes. */
+    onEpisodes: (() -> Unit)?,
     onNext: (PlayTarget) -> Unit,
     skip: Segment?,
     onSkip: (Segment) -> Unit,
@@ -1418,10 +1530,9 @@ private fun Controls(
             }
             SeekBar(position, duration, seekFocus, onSeek, onToggle, onHide)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-                ControlButton(if (playing) R.drawable.ic_pause else R.drawable.ic_play, if (playing) "Pause" else "Play", onToggle)
-                ControlButton(R.drawable.ic_rewind, "Back 10 seconds") { onSeek(-SEEK_STEP_MS) }
-                ControlButton(R.drawable.ic_forward, "Forward 10 seconds") { onSeek(SEEK_STEP_MS) }
-                ControlButton(R.drawable.ic_captions, "Subtitles and audio", onTracks)
+                ActionPill(R.drawable.ic_captions, "Subtitles and audio", subtitleNow, onTracks)
+                ActionPill(R.drawable.ic_speed, "Speed", speedLabel(speed), onSpeed)
+                if (onEpisodes != null) ActionPill(R.drawable.ic_episodes, "Episodes", null, onEpisodes)
                 if (skip != null) {
                     OutlinedButton(onClick = { onSkip(skip) }) {
                         Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1429,6 +1540,7 @@ private fun Controls(
                         Text(skip.kind.skipLabel)
                     }
                 }
+                Spacer(Modifier.weight(1f))
                 if (next != null) {
                     OutlinedButton(onClick = { onNext(next) }) {
                         Icon(painterResource(R.drawable.ic_skip_next), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1441,18 +1553,27 @@ private fun Controls(
     }
 }
 
+/** A labelled action under the seek bar, with what is set now beside its name. */
 @Composable
-private fun ControlButton(icon: Int, label: String, onClick: () -> Unit) {
-    IconButton(
+private fun ActionPill(icon: Int, label: String, value: String?, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Button(
         onClick = onClick,
-        colors = IconButtonDefaults.colors(
+        modifier = Modifier.onFocusChanged { focused = it.isFocused },
+        colors = ButtonDefaults.colors(
             containerColor = Color.White.copy(alpha = 0.12f),
             contentColor = Palette.text,
             focusedContainerColor = Palette.focus,
             focusedContentColor = Palette.onFocus,
         ),
     ) {
-        Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(20.dp))
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label)
+        if (value != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(value, color = if (focused) Palette.accentOnFocus else Palette.muted)
+        }
     }
 }
 
@@ -1623,6 +1744,22 @@ private fun BoxScope.SourceNote(
         }
         if (action != null) {
             PillButton(action, null, modifier = if (focus != null) Modifier.focusRequester(focus) else Modifier, onClick = onAction)
+        }
+    }
+}
+
+/** Over the picture while paused, so it reads as paused from across the room. */
+@Composable
+private fun PauseMark() {
+    Box(Modifier.fillMaxSize().padding(bottom = 120.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(72.dp)
+                .background(Palette.onFocus.copy(alpha = 0.55f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_pause), contentDescription = "Paused", tint = Palette.text, modifier = Modifier.size(30.dp))
         }
     }
 }

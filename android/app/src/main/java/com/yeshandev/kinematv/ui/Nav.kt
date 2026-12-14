@@ -47,6 +47,9 @@ object Handoff {
 
     /** The audio and subtitle tracks of the episode just left for the next one, by title ID. */
     @Volatile var carriedTracks: Pair<String, List<com.yeshandev.kinematv.core.Track>>? = null
+
+    /** The playback speed of the episode just left for the next one, by title ID. */
+    @Volatile var carriedSpeed: Pair<String, Float>? = null
 }
 
 /**

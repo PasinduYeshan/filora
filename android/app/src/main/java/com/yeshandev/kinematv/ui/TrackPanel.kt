@@ -34,6 +34,26 @@ import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.yeshandev.kinematv.R
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextAlign
+import com.yeshandev.kinematv.core.Speed
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.FilterChip
 import com.yeshandev.kinematv.core.Subtitle
 import com.yeshandev.kinematv.core.languageName
 
@@ -141,6 +161,106 @@ internal fun PanelRow(icon: Int?, primary: String, detail: String?, modifier: Mo
         ),
         scale = ListItemDefaults.scale(focusedScale = 1f),
     )
+}
+
+/** "Normal" at 1×, otherwise "1.05×". */
+internal fun speedLabel(speed: Float): String = Speed.label(speed)
+
+/**
+ * Playback speed on the right over the picture: the speed, where it sits between 0.25× and 2×,
+ * and quick choices under it. On the speed, Left/Right step by 0.05 and OK closes; Down
+ * reaches the choices, which pick and close. Back closes.
+ */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onStep: (Float) -> Unit, onPick: (Float) -> Unit, onDone: () -> Unit) {
+    RightShade {
+        Column(
+            Modifier.fillMaxHeight().width(404.dp).padding(top = 40.dp, bottom = 32.dp, end = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("Playback speed", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.weight(1f))
+                if (note == null) Text("Sound keeps its pitch", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            }
+            if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+            SpeedStepper(speed, Modifier.focusRequester(firstFocus), onStep, onDone)
+            SpeedScale(speed)
+            Text("◀ ▶ slower or faster by 0.05  ·  ▼ quick choices", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Speed.choices.forEach { s ->
+                    FilterChip(
+                        selected = Speed.label(s) == Speed.label(speed),
+                        onClick = { onPick(s) },
+                        colors = chipColors(),
+                        scale = chipScale(),
+                    ) { Text(speedLabel(s), maxLines = 1) }
+                }
+            }
+        }
+    }
+}
+
+/** The speed between − and +. Focused, Left and Right step it by 0.05 and OK closes the panel. */
+@Composable
+private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Unit, onDone: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val content = if (focused) Palette.onFocus else Palette.text
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .background(if (focused) Palette.focus else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft -> { onStep(Speed.step(speed, -1)); true }
+                    Key.DirectionRight -> { onStep(Speed.step(speed, 1)); true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onDone(); true }
+                    else -> false
+                }
+            }
+            .focusable()
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StepMark(R.drawable.ic_remove, "Slower", content, enabled = speed > Speed.MIN)
+        Text(speedLabel(speed), style = MaterialTheme.typography.titleLarge, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        StepMark(R.drawable.ic_add, "Faster", content, enabled = speed < Speed.MAX)
+    }
+}
+
+@Composable
+private fun StepMark(icon: Int, label: String, tint: Color, enabled: Boolean) {
+    Box(Modifier.size(36.dp).background(tint.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = label, tint = if (enabled) tint else tint.copy(alpha = 0.3f), modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Where the speed sits between the slowest and fastest, marked at 0.5×, Normal and 1.5×. */
+@Composable
+private fun SpeedScale(speed: Float) {
+    fun at(s: Float) = (s - Speed.MIN) / (Speed.MAX - Speed.MIN)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            val mid = size.height / 2
+            val track = 6.dp.toPx()
+            val x = size.width * at(speed)
+            drawLine(Color.White.copy(alpha = 0.18f), Offset(0f, mid), Offset(size.width, mid), track, StrokeCap.Round)
+            drawLine(Palette.accent, Offset(0f, mid), Offset(x, mid), track, StrokeCap.Round)
+            listOf(0.5f, 1f, 1.5f).forEach { s ->
+                val mx = size.width * at(s)
+                drawLine(Color.White.copy(alpha = 0.45f), Offset(mx, mid - 5.dp.toPx()), Offset(mx, mid + 5.dp.toPx()), 2.dp.toPx())
+            }
+            drawCircle(Palette.text, 8.dp.toPx(), Offset(x, mid))
+        }
+        Box(Modifier.fillMaxWidth()) {
+            Text("0.25×", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.align(Alignment.CenterStart))
+            Text("Normal", style = MaterialTheme.typography.labelSmall, color = Palette.text, modifier = Modifier.align(BiasAlignment(at(1f) * 2 - 1, 0f)))
+            Text("2×", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.align(Alignment.CenterEnd))
+        }
+    }
 }
 
 sealed interface SubtitleSearch {

@@ -30,6 +30,27 @@ enum PlayerTiming {
     /// How long "Playing another source" stays after a source tried in place of another starts.
     static let fellBackNote: Duration = .seconds(5)
     static let saveEvery: Duration = .seconds(10)
+    /// Speed runs from 0.25× to 2× in steps of 0.05, as on YouTube; the engine plays video at up to 2×.
+    static let speedRange: ClosedRange<Float> = 0.25...2
+    /// The quick choices, each under its mark on the speed slider.
+    static let speedChoices: [Float] = [0.5, 1, 1.5, 2]
+}
+
+/// [speed] moved by [steps] of 0.05, kept in range and on the 0.05 grid.
+func speedStep(_ speed: Float, _ steps: Int) -> Float {
+    let at = Int((speed * 20).rounded()) + steps
+    let low = Int((PlayerTiming.speedRange.lowerBound * 20).rounded()), high = Int((PlayerTiming.speedRange.upperBound * 20).rounded())
+    return Float(min(max(at, low), high)) / 20
+}
+
+/// "Normal" at 1×, otherwise "1.05×", with no trailing zeros.
+func speedLabel(_ speed: Float) -> String {
+    let hundredths = Int((speed * 100).rounded())
+    if hundredths == 100 { return "Normal" }
+    var text = String(format: "%d.%02d", hundredths / 100, hundredths % 100)
+    while text.hasSuffix("0") { text.removeLast() }
+    if text.hasSuffix(".") { text.removeLast() }
+    return text + "×"
 }
 
 /**
@@ -64,6 +85,9 @@ final class PlayerModel {
         didSet { if overlay != oldValue { overlayChanged(from: oldValue) } }
     }
     var showTracks = false
+    var showSpeed = false
+    /// How fast it plays: carried to the next episode of the same show, Normal for anything else.
+    private(set) var speed: Float = 1
     var showSearch = false
 
     // Engine state, copied for the views.
@@ -122,6 +146,8 @@ final class PlayerModel {
         tried = request.triedBefore
         if let carried = app.carriedTracks, carried.titleId == request.target.title.id { restore = carried.tracks }
         app.carriedTracks = nil
+        if let carried = app.carriedSpeed, carried.titleId == request.target.title.id { speed = carried.speed }
+        app.carriedSpeed = nil
         let saved = app.library.progress(target.title.id, season: target.season, episode: target.episode)
         if !request.fromStart, let saved, !saved.watched, saved.positionMs > 5_000 { startAt = Double(saved.positionMs) / 1000 }
     }
@@ -180,6 +206,8 @@ final class PlayerModel {
         options.nativeSubtitlePreferredLanguages = prefs.subtitleLanguages
         do {
             try await engine.load(url: link, startPosition: start > 0 ? start : nil, options: options)
+            // A new source starts at 1× in the engine; the speed belongs to this session.
+            if speed != 1 { engine.setRate(speed) }
         } catch is CancellationError {
             return
         } catch {
@@ -377,6 +405,7 @@ final class PlayerModel {
         engine.pause()
         save()
         app.carriedTracks = (target.title.id, tracks)
+        app.carriedSpeed = (target.title.id, speed)
         leave { path in
             Self.dropPlayPages(&path)
             path.append(.sources(n, autoPlay: auto))
@@ -436,6 +465,13 @@ final class PlayerModel {
         touch()
     }
 
+    /// Paused, the speed waits for the next play; the sound keeps its pitch.
+    func setSpeed(_ s: Float) {
+        speed = s
+        engine.setRate(s)
+        touch()
+    }
+
     func seekBy(_ seconds: Double) { seek(to: engine.currentTime + seconds) }
 
     func restart() {
@@ -458,7 +494,8 @@ final class PlayerModel {
     /// The minute the video would end if played on from here.
     var endsAt: String? {
         guard duration > 0 else { return nil }
-        let end = Date().addingTimeInterval(max(0, duration - position))
+        // At another speed the rest takes longer or shorter in clock time.
+        let end = Date().addingTimeInterval(max(0, duration - position) / Double(speed))
         return "Ends at " + end.formatted(date: .omitted, time: .shortened)
     }
 
@@ -484,7 +521,7 @@ final class PlayerModel {
     func scheduleHide() async {
         guard overlay == .controls, playing else { return }
         try? await Task.sleep(for: PlayerTiming.controlsTimeout)
-        guard !Task.isCancelled, overlay == .controls, playing, !showTracks else { return }
+        guard !Task.isCancelled, overlay == .controls, playing, !showTracks, !showSpeed else { return }
         withAnimation(.easeOut(duration: 0.2)) { overlay = .none }
     }
 
@@ -633,6 +670,11 @@ final class PlayerModel {
 
     func selectSubtitle(_ id: Int?) {
         if let id { engine.selectSubtitleTrack(index: id) } else { engine.clearSubtitle() }
+    }
+
+    /// The subtitles showing now, by name, or Off.
+    var subtitleNow: String {
+        labels(.subtitle).first { $0.track.selected }?.label.primary ?? "Off"
     }
 
     func labels(_ role: Role) -> [(track: Track, label: TrackLabel)] {
