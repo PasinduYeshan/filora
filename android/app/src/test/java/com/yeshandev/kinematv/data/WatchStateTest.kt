@@ -42,10 +42,25 @@ class WatchStateTest {
         assertEquals(8_000_000L, d.afterPlaying(title, null, null, 3_100_000, 8_000_000, watched = false, now = 300).entry("tt2")!!.durationMs)
     }
 
-    @Test fun onceWatchedStaysWatchedAndPlayingBringsATitleBackToContinueWatching() {
+    @Test fun aFinishedOnePlayedAgainResumesOnceItHasRunAMinute() {
         val title = ref("tt1")
-        val d = data.copy(hiddenFromContinue = setOf("tt1")).afterPlaying(title, 1, 4, 60_000, 1_800_000, watched = false, now = 200)
-        assertTrue(d.entry("tt1", 1, 4)!!.watched)
+        // Opened and left at once: still finished, nothing moved.
+        val glance = data.afterPlaying(title, 1, 4, 20_000, 1_800_000, watched = false, now = 200)
+        assertEquals(data, glance)
+        // Played for a while and stopped: it resumes there, and is where the show carries on.
+        val again = data.afterPlaying(title, 1, 4, 600_000, 1_800_000, watched = false, now = 200)
+        val saved = again.entry("tt1", 1, 4)!!
+        assertFalse(saved.watched)
+        assertEquals(600_000L, saved.positionMs)
+        assertEquals("S1 E4", again.resumePoint("tt1")!!.episodeLabel)
+        // Played to the end again: finished again.
+        val done = again.afterPlaying(title, 1, 4, 1_750_000, 1_800_000, watched = true, now = 300)
+        assertTrue(done.entry("tt1", 1, 4)!!.watched)
+        assertNull(done.resumePoint("tt1"))
+    }
+
+    @Test fun playingBringsATitleBackToContinueWatching() {
+        val d = data.copy(hiddenFromContinue = setOf("tt2")).afterPlaying(ref("tt2"), null, null, 3_100_000, 9_000_000, watched = false, now = 200)
         assertTrue(d.hiddenFromContinue.isEmpty())
     }
 

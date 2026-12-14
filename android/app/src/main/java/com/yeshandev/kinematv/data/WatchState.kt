@@ -70,14 +70,18 @@ fun LibraryData.continueWatching(): List<TitleRef> {
 }
 
 /**
- * The library after a save from the player. Once watched stays watched, and a save made
- * before the length is known keeps the length saved earlier, so the progress bar and the
- * time left stay.
+ * The library after a save from the player. A save made before the length is known keeps
+ * the length saved earlier, so the progress bar and the time left stay.
+ *
+ * A finished one played again resumes like any other once it has run a minute: it is
+ * unfinished until it reaches the end again. Opened and left within the minute, it stays
+ * finished and nothing changes.
  */
 fun LibraryData.afterPlaying(title: TitleRef, season: Int?, episode: Int?, positionMs: Long, durationMs: Long?, watched: Boolean, now: Long): LibraryData {
     val key = progressKey(title.id, season, episode)
     val before = progress[key]
-    val entry = Progress(positionMs, durationMs ?: before?.durationMs, watched || before?.watched == true, now)
+    if (before?.watched == true && !watched && positionMs < HISTORY_AFTER_MS) return this
+    val entry = Progress(positionMs, durationMs ?: before?.durationMs, watched, now)
     return copy(
         progress = progress + (key to entry),
         hiddenFromContinue = hiddenFromContinue - title.id,
