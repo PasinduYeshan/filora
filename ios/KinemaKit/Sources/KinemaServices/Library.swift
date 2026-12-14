@@ -310,9 +310,11 @@ public final class Library: Observable, @unchecked Sendable {
     public func record(_ title: TitleRef, season: Int?, episode: Int?, positionMs: Int, durationMs: Int?, watched: Bool) {
         change { data in
             let key = progressKey(title.id, season: season, episode: episode)
-            let wasWatched = data.progress[key]?.watched == true
+            let before = data.progress[key]
+            let wasWatched = before?.watched == true
             let now = wallMs()
-            let entry = WatchProgress(positionMs: positionMs, durationMs: durationMs, watched: watched || wasWatched, updatedAt: now)
+            // A save made before the player knows the length keeps the length saved before.
+            let entry = WatchProgress(positionMs: positionMs, durationMs: durationMs ?? before?.durationMs, watched: watched || wasWatched, updatedAt: now)
             let history = data.historyAfterPlaying(title, season: season, episode: episode, positionMs: positionMs, watched: watched, now: now)
             data.progress[key] = entry
             data.hiddenFromContinue.remove(title.id)
