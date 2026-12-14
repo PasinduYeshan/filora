@@ -30,13 +30,27 @@ enum PlayerTiming {
     /// How long "Playing another source" stays after a source tried in place of another starts.
     static let fellBackNote: Duration = .seconds(5)
     static let saveEvery: Duration = .seconds(10)
-    /// The speeds offered, slowest first. The engine plays video at up to 2×.
-    static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
+    /// Speed runs from 0.25× to 2× in steps of 0.05, as on YouTube; the engine plays video at up to 2×.
+    static let speedRange: ClosedRange<Float> = 0.25...2
+    /// The quick choices under the stepper.
+    static let speedChoices: [Float] = [0.5, 1, 1.25, 1.5, 2]
 }
 
-/// "Normal" at 1×, otherwise "1.5×", with no trailing zeros.
+/// [speed] moved by [steps] of 0.05, kept in range and on the 0.05 grid.
+func speedStep(_ speed: Float, _ steps: Int) -> Float {
+    let at = Int((speed * 20).rounded()) + steps
+    let low = Int((PlayerTiming.speedRange.lowerBound * 20).rounded()), high = Int((PlayerTiming.speedRange.upperBound * 20).rounded())
+    return Float(min(max(at, low), high)) / 20
+}
+
+/// "Normal" at 1×, otherwise "1.05×", with no trailing zeros.
 func speedLabel(_ speed: Float) -> String {
-    speed == 1 ? "Normal" : "\(Decimal(Double(speed)))×"
+    let hundredths = Int((speed * 100).rounded())
+    if hundredths == 100 { return "Normal" }
+    var text = String(format: "%d.%02d", hundredths / 100, hundredths % 100)
+    while text.hasSuffix("0") { text.removeLast() }
+    if text.hasSuffix(".") { text.removeLast() }
+    return text + "×"
 }
 
 /**

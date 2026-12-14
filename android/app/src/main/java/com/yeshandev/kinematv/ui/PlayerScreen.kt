@@ -117,6 +117,9 @@ import com.yeshandev.kinematv.model.PlayTarget
 import com.yeshandev.kinematv.model.StreamCandidate
 import com.yeshandev.kinematv.data.SavedRelease
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.yeshandev.kinematv.model.TitleDetail
 import com.yeshandev.kinematv.data.SkipMode
 import com.yeshandev.kinematv.model.Segment
@@ -127,6 +130,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import com.yeshandev.kinematv.core.Role
 import com.yeshandev.kinematv.core.Subtitle
@@ -155,6 +159,10 @@ private const val SKIPPED_NOTE_MS = 6_000L
 private const val UP_NEXT_SECONDS = 10
 /** How long "Playing another source" stays after a source tried in place of another starts. */
 private const val FELL_BACK_NOTE_MS = 5_000L
+/** The longest wait for the audio to stop before it restarts for a new speed. */
+private const val AUDIO_RESTART_MS = 2_000L
+/** Speed steps apply this long after the last press, so a run of presses applies once. */
+private const val SPEED_STEP_WAIT_MS = 500L
 /** Downloaded subtitle files, under the app cache; cleared when the player closes. */
 private const val SUBTITLE_DIR = "subtitles"
 
@@ -212,6 +220,11 @@ fun PlayerScreen(
     var speed by remember { mutableFloatStateOf(Handoff.carriedSpeed?.takeIf { it.first == target.title.id }?.second ?: 1f) }
     // A speed the TV turned down (sound sent to the speaker as it is): said in the speed panel.
     var speedRefused by remember { mutableStateOf(false) }
+    // A speed waiting to be applied (steps come quickly), and whether one is being applied:
+    // the player's own speed reports are ignored meanwhile.
+    var speedJob by remember { mutableStateOf<Job?>(null) }
+    var speedApplying by remember { mutableStateOf(false) }
+    val speedLock = remember { Mutex() }
     var firstFrameShown by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     // Skip times from IntroDB, the one playing now, and what was done with them.
@@ -263,12 +276,14 @@ fun PlayerScreen(
         .setMediaMetadata(MediaMetadata.Builder().setTitle("${target.title.name} ${target.label}").build())
         .build()
 
+    // Kept, so the speed can switch its audio output between passthrough and decoding.
+    val renderers = remember { KinemaRenderersFactory(context) }
     val player = remember {
         // Network through OkHttp; added subtitle files are read from app storage.
         val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Http.media))
         // Prefer the TV's hardware decoders, then other decoders on the TV. Video starts on
         // the player's own surface (see KinemaRenderersFactory).
-        val renderers = KinemaRenderersFactory(context).setEnableDecoderFallback(true)
+        renderers.setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
@@ -286,7 +301,10 @@ fun PlayerScreen(
                     }
                     .build()
                 setMediaItem(mediaItem(request.url), startAt)
-                if (speed != 1f) setPlaybackSpeed(speed)
+                if (speed != 1f) {
+                    renderers.audioSink.decode = true
+                    setPlaybackSpeed(speed)
+                }
                 playWhenReady = true
                 prepare()
             }
@@ -389,12 +407,43 @@ fun PlayerScreen(
             .build()
     }
 
-    fun selectSpeed(s: Float) {
+    /**
+     * Shows [s] at once and plays at it after [wait] ms, so a run of steps applies once.
+     * Normal sends Dolby and DTS sound to the speaker as it is; any other speed decodes it,
+     * which the audio renderer decides as it starts, so crossing Normal restarts it.
+     */
+    fun setSpeed(s: Float, wait: Long = 0, close: Boolean = false) {
         speedRefused = false
         speed = s
-        player.setPlaybackSpeed(s)
         refreshTime()
-        overlay = Overlay.None
+        if (close) overlay = Overlay.None
+        speedJob?.cancel()
+        speedJob = scope.launch {
+            delay(wait)
+            speedLock.withLock {
+                withContext(NonCancellable) {
+                    speedApplying = true
+                    val want = speed
+                    val sink = renderers.audioSink
+                    if (sink.decode != (want != 1f)) {
+                        sink.decode = want != 1f
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+                        withTimeoutOrNull(AUDIO_RESTART_MS) { while (player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) delay(20) }
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()
+                    }
+                    player.setPlaybackSpeed(want)
+                    // Let the player report the speed it really plays at before listening again.
+                    delay(300)
+                    speedApplying = false
+                    if (player.playbackParameters.speed != want) {
+                        speedRefused = player.playbackParameters.speed == 1f
+                        speed = player.playbackParameters.speed
+                        refreshTime()
+                        if (speedRefused) overlay = Overlay.Speed
+                    }
+                }
+            }
+        }
     }
 
     /** [auto]: from the countdown card, which starts a release like this one without asking. */
@@ -537,7 +586,7 @@ fun PlayerScreen(
             // Sound sent to the speaker as it is (Dolby, DTS) can't be sped up, so the
             // player falls back to Normal: show the speed it really plays at.
             override fun onPlaybackParametersChanged(params: PlaybackParameters) {
-                if (params.speed != speed) {
+                if (!speedApplying && speedJob?.isActive != true && params.speed != speed) {
                     speedRefused = params.speed == 1f && speed != 1f
                     speed = params.speed
                     refreshTime()
@@ -991,7 +1040,9 @@ fun PlayerScreen(
                 speed = speed,
                 note = if (speedRefused) "This sound goes to your speaker as it is, so this video plays at normal speed. Pick another audio track to change the speed." else null,
                 firstFocus = speedFocus,
-                onPick = ::selectSpeed,
+                onStep = { setSpeed(it, wait = SPEED_STEP_WAIT_MS) },
+                onPick = { setSpeed(it, close = true) },
+                onDone = { overlay = Overlay.None },
             )
             Overlay.Search -> SubtitleSearchPanel(
                 what = episodeLine(target, detail)?.let { "${target.title.name}  ·  ${it.substringBefore("  ·  ")}" } ?: target.title.name,

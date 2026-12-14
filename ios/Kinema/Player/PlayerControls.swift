@@ -86,32 +86,9 @@ struct PlayerControls: View {
             model.touch()
         }
         .popover(isPresented: $model.showSpeed, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Playback speed").font(.headline).foregroundStyle(Palette.text)
-                    .padding(.horizontal, 12).padding(.bottom, 6)
-                ForEach(PlayerTiming.speeds, id: \.self) { s in
-                    Button {
-                        model.setSpeed(s)
-                        model.showSpeed = false
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "checkmark").opacity(s == model.speed ? 1 : 0)
-                            Text(speedLabel(s))
-                            Spacer(minLength: 0)
-                        }
-                        .font(.body)
-                        .foregroundStyle(Palette.text)
-                        .frame(minWidth: 180, minHeight: 44, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PlayerRowStyle())
-                    .accessibilityAddTraits(s == model.speed ? .isSelected : [])
-                }
-            }
-            .padding(12)
-            .presentationCompactAdaptation(.popover)
-            .presentationBackground(Palette.panel)
+            PlayerSpeedPanel(model: model)
+                .presentationCompactAdaptation(.popover)
+                .presentationBackground(Palette.panel)
         }
     }
 
@@ -274,6 +251,71 @@ struct PlayerActionPill: View {
         .buttonStyle(PressStyle())
         .accessibilityLabel(label)
         .accessibilityValue(value ?? "")
+    }
+}
+
+/// Speed in steps of 0.05: − and + either side of it, a slider, and quick choices that pick and close.
+struct PlayerSpeedPanel: View {
+    let model: PlayerModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Playback speed").font(.headline).foregroundStyle(Palette.text)
+            HStack(spacing: 12) {
+                stepButton("minus", "Slower", -1, enabled: model.speed > PlayerTiming.speedRange.lowerBound)
+                Text(speedLabel(model.speed))
+                    .font(.title2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Palette.text)
+                    .frame(maxWidth: .infinity)
+                    .contentTransition(.numericText())
+                stepButton("plus", "Faster", 1, enabled: model.speed < PlayerTiming.speedRange.upperBound)
+            }
+            Slider(
+                value: Binding(get: { Double(model.speed) }, set: { model.setSpeed(speedStep(Float($0), 0)) }),
+                in: Double(PlayerTiming.speedRange.lowerBound)...Double(PlayerTiming.speedRange.upperBound),
+                step: 0.05
+            )
+            .tint(Palette.accent)
+            .accessibilityLabel("Playback speed")
+            .accessibilityValue(speedLabel(model.speed))
+            HStack(spacing: 8) {
+                ForEach(PlayerTiming.speedChoices, id: \.self) { s in
+                    let on = Int((s * 100).rounded()) == Int((model.speed * 100).rounded())
+                    Button {
+                        model.setSpeed(s)
+                        model.showSpeed = false
+                    } label: {
+                        Text(speedLabel(s))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(on ? Palette.background : Palette.text)
+                            .padding(.horizontal, 12)
+                            .frame(minWidth: 44, minHeight: 36)
+                            .background(on ? Palette.accentHigh : Palette.raised, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressStyle())
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            Text("The sound keeps its pitch.").font(.footnote).foregroundStyle(Palette.muted)
+        }
+        .padding(16)
+        .frame(width: 360)
+    }
+
+    private func stepButton(_ symbol: String, _ label: String, _ steps: Int, enabled: Bool) -> some View {
+        Button {
+            model.setSpeed(speedStep(model.speed, steps))
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Palette.text.opacity(enabled ? 1 : 0.3))
+                .frame(width: 44, height: 44)
+                .background(Palette.raised, in: Circle())
+        }
+        .buttonStyle(PressStyle())
+        .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 }
 

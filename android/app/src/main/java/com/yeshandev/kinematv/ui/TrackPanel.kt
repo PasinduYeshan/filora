@@ -34,6 +34,20 @@ import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.yeshandev.kinematv.R
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextAlign
+import com.yeshandev.kinematv.core.Speed
 import com.yeshandev.kinematv.core.Subtitle
 import com.yeshandev.kinematv.core.languageName
 
@@ -143,16 +157,15 @@ internal fun PanelRow(icon: Int?, primary: String, detail: String?, modifier: Mo
     )
 }
 
-/** The speeds offered, slowest first. */
-internal val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+/** "Normal" at 1×, otherwise "1.05×". */
+internal fun speedLabel(speed: Float): String = Speed.label(speed)
 
-/** "Normal" at 1×, otherwise "1.5×", with no trailing zeros. */
-internal fun speedLabel(speed: Float): String =
-    if (speed == 1f) "Normal" else speed.toBigDecimal().stripTrailingZeros().toPlainString() + "×"
-
-/** Playback speed on the right over the picture. OK picks a speed and closes; Back closes. */
+/**
+ * Playback speed on the right over the picture: a row Left/Right step by 0.05 (OK closes),
+ * and quick choices under it that pick and close. Back closes.
+ */
 @Composable
-fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onPick: (Float) -> Unit) {
+fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onStep: (Float) -> Unit, onPick: (Float) -> Unit, onDone: () -> Unit) {
     RightShade {
         Column(
             Modifier.fillMaxHeight().width(368.dp).padding(top = 40.dp, bottom = 32.dp, end = 48.dp),
@@ -160,18 +173,59 @@ fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onPick: 
         ) {
             Text("Playback speed", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 16.dp))
             Text(note ?: "The sound keeps its pitch.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(start = 16.dp, bottom = 4.dp))
-            val current = PLAYBACK_SPEEDS.indexOfFirst { it == speed }.coerceAtLeast(PLAYBACK_SPEEDS.indexOf(1f))
+            SpeedStepper(speed, Modifier.focusRequester(firstFocus), onStep, onDone)
+            Text("◀ ▶ change it by 0.05  ·  OK closes", style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                PLAYBACK_SPEEDS.forEachIndexed { i, s ->
+                Speed.choices.forEach { s ->
                     PanelRow(
                         icon = if (s == speed) R.drawable.ic_check else null,
                         primary = speedLabel(s),
                         detail = null,
-                        modifier = if (i == current) Modifier.focusRequester(firstFocus) else Modifier,
+                        modifier = Modifier,
                     ) { onPick(s) }
                 }
             }
         }
+    }
+}
+
+/** The speed between two arrows. Focused, Left and Right step it by 0.05 and OK closes the panel. */
+@Composable
+private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Unit, onDone: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val content = if (focused) Palette.onFocus else Palette.text
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .background(if (focused) Palette.focus else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft -> { onStep(Speed.step(speed, -1)); true }
+                    Key.DirectionRight -> { onStep(Speed.step(speed, 1)); true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onDone(); true }
+                    else -> false
+                }
+            }
+            .focusable()
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_chevron_right),
+            contentDescription = "Slower",
+            tint = if (speed > Speed.MIN) content else content.copy(alpha = 0.3f),
+            modifier = Modifier.size(24.dp).rotate(180f),
+        )
+        Text(speedLabel(speed), style = MaterialTheme.typography.headlineSmall, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        Icon(
+            painterResource(R.drawable.ic_chevron_right),
+            contentDescription = "Faster",
+            tint = if (speed < Speed.MAX) content else content.copy(alpha = 0.3f),
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 
