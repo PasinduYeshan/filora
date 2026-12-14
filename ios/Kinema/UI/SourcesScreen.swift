@@ -98,6 +98,8 @@ struct SourcesScreen: View {
                 }
             }
             .onAppear(perform: takeSwitched)
+            // The player can come back to this same page (Other sources, or its sources ran out).
+            .onChange(of: app.switched?.target == target) { _, mine in if mine { handedBack() } }
             .task { ready = (try? await app.playback.ready()) ?? [] }
             .task(id: attempt) { await load() }
             .onChange(of: decideKey) { autoStart() }
@@ -381,6 +383,20 @@ struct SourcesScreen: View {
             failedKeys = s.failedKeys
             app.switched = nil
         }
+    }
+
+    /// The player left for this page while it was still under it: the list again, with what
+    /// the player left, as a page opened from the player shows it.
+    private func handedBack() {
+        // A page the player has just put another in place of leaves this to that page.
+        guard app.paths[app.tab]?.last == .sources(target, autoPlay: autoPlay, fromStart: fromStart) else { return }
+        guard let s = app.switched, s.target == target else { return }
+        app.switched = nil
+        switched = s
+        failedKeys = s.failedKeys
+        handedOff = false
+        autoPick = nil
+        attempt += 1
     }
 
     private func load() async {
