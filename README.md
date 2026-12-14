@@ -46,8 +46,7 @@ language. No account with us, no ads, no tracking.
 ## What makes it different
 
 - **Remembers the version you picked.** Watched episode one in 4K? Episode
-  two's sources open with the matching version from the same uploader at the
-  top, marked *Like the last episode you played*, so the picture and sound
+  two's sources open with the matching version at the top, marked *Like the last episode you played*, so the picture and sound
   stay the same all season.
 - **Plays the episode you chose, or tells you why not.** A season pack holds
   many files. Filora picks the one that matches your season and episode, and
@@ -62,8 +61,6 @@ language. No account with us, no ads, no tracking.
   phone, and the TV checks each one and ticks it off on both screens.
 - **Smooth on the TV you already have.** 8 to 20 ms a frame in the release
   build, on a 32-bit TV too.
-
-![Sources for FROM S2 E7 in columns for quality, release, size and seeders, with a Filter button. The first row is focused, four rows are labelled In your account, and others carry Dolby Vision, HDR10+, audio and codec labels](docs/screenshots/sources.jpg)
 
 ## New in 2.0
 
@@ -135,13 +132,9 @@ language. No account with us, no ads, no tracking.
   releases ready to stream, and *Filter*, a panel with quality and audio
   language side by side, each choice showing how many sources it leaves.
 
-  ![The sources list for an episode. Filter opens a panel beside it; 4K and then English are picked, the counts change with each choice, and Back shows the list with 4K and English audio above it](docs/media/source-filters.gif)
-
 - **Other sources from the player.** The Back panel has *Other sources*: the
   playing source is first, and the one you pick starts where you were. A
   source that won't play offers *Pick another source*.
-
-  ![An episode of Percy Jackson and the Olympians playing. Back opens the title panel; Other sources opens the list, where the playing source is first, marked Playing now, OK carries on, under a line saying the source you pick starts where you were](docs/media/other-sources.gif)
 
 - **Titles not out yet** stay off the rows. Search still finds them, with the
   release day on the poster, and their page says when they come out.
@@ -169,7 +162,7 @@ language. No account with us, no ads, no tracking.
 - **Catalog from Cinemeta or TMDB**: popular, genre, Trending and Top rated
   rows, seasons, episodes and ratings. TMDB is optional and uses your own
   token; it adds people, cast, *More like this*, and Anime, Korean and Indian.
-- **Sources from Torrentio or Peerflix**, ranked by Filora's rules, with
+- **Sources from a stream addon**, ranked by Filora's rules, with
   Dolby Vision, HDR10+, audio, codec and language labels. Cinema recordings
   and repeats of the same release are hidden, and *Show all* has the rest;
   size never hides a source.
@@ -218,8 +211,8 @@ library and keys are kept. The app ID must be one of yours, since
 
 ## What it doesn't do
 
-- **No debrid account, no playback.** It does not stream torrents on the TV;
-  every stream goes through Real-Debrid or AllDebrid.
+- **No debrid account, no playback.** Every stream plays through your
+  Real-Debrid or AllDebrid account.
 - **No Play Store.** You sideload the APK (see [Install](#install)).
 - **No sync.** Your library and tokens stay on one TV and are not backed up.
 - **No touch UI.** It may install on a phone, but it is built for the remote.
@@ -295,8 +288,8 @@ Settings → Subtitles and audio.
 **The source I picked isn't right.** Press Back while playing and choose
 *Other sources*. The source you pick starts where you were.
 
-**Is it the same as Stremio?** No. It uses some of the same public addons
-(Cinemeta, Torrentio) but is a separate app with its own library and player.
+**Is it the same as Stremio?** No. It uses some of the same public addons,
+such as Cinemeta, but is a separate app with its own library and player.
 
 More answers are on the [website](https://filora.yeshandev.com/#faq-title).
 
@@ -358,12 +351,12 @@ The app is plain Kotlin, in four layers:
 
 Some rules it holds to:
 
-- **Never guess a file.** The file in a torrent is picked only when exactly
+- **Never guess a file.** The file in a source is picked only when exactly
   one file matches; anything else is an error, never "the largest file".
 - **The debrid link stays private.** It is held in memory only, passed to the
   in-app player, never logged, never in a navigation route or on disk. With
   *External player* on, the chosen app receives it (Settings says so).
-- **Short-lived caches.** Prepared torrents (5 min) and links (4 min) are kept
+- **Short-lived caches.** Prepared sources (5 min) and links (4 min) are kept
   in memory only and cleared whenever a debrid token changes.
 - **Your own tokens only.** Nothing is backed up or sent anywhere except the
   service it belongs to. Keys entered from a phone go straight to the TV over

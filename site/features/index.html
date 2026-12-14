@@ -135,18 +135,15 @@
         </div>
         <div class="item" id="never-guess">
           <h3>Plays the episode you chose, or tells you why not</h3>
-          <p>Filora picks the one file in a source that matches your season and episode. Anything other than one clear match stops with a message to try another source; it never plays "the largest file". <a class="code" href="https://github.com/PasinduYeshan/filora/blob/main/core/src/lib.rs">The rule in the code</a>.</p>
+          <p>Filora picks the one file in a source that matches your season and episode. Anything other than one clear match stops with a message to try another source; it never plays "the largest file". <a class="code" href="https://github.com/PasinduYeshan/filora/blob/main/android/app/src/main/java/com/yeshandev/kinematv/core/Sources.kt">The rule in the code</a>.</p>
         </div>
-        <div class="item wide" id="release-memory">
-          <div class="tv"><div class="screen"><img src="/img/sources.webp" width="1600" height="900" loading="lazy" alt="Sources for FROM S2 E7 in columns for quality, release, size and seeders, with a Filter button. The first row is focused, four rows are labelled In your account, and others carry Dolby Vision, HDR10+, audio and codec labels"></div></div>
-          <div>
-            <h3>Remembers the version you picked</h3>
-            <p style="margin-top:10px">Filora remembers which version of a show you last played. On the next episode, the version from the same uploader at the same quality goes to the top, marked <i>Like the last episode you played</i>, so the picture and sound stay the same through a season. When nothing matches closely enough, nothing is marked.</p>
-          </div>
+        <div class="item" id="release-memory">
+          <h3>Remembers the version you picked</h3>
+          <p>Filora remembers which version of a show you last played. On the next episode, the same version at the same quality goes to the top, marked <i>Like the last episode you played</i>, so the picture and sound stay the same through a season. When nothing matches closely enough, nothing is marked.</p>
         </div>
         <div class="item" id="sources">
           <h3>Ranked sources</h3>
-          <p>Sources from Torrentio or Peerflix, ranked by Filora's rules, in columns for quality, release name, size and seeders. Cinema recordings and repeats of the same release are hidden. The list opens on the best four of each quality, with releases in the film's own language first, and <i>Show all</i> has the rest, large files included.</p>
+          <p>Sources from a stream addon, ranked by Filora's rules, in columns for quality, release name and size. Cinema recordings and repeats of the same release are hidden. The list opens on the best four of each quality, with releases in the film's own language first, and <i>Show all</i> has the rest, large files included.</p>
         </div>
         <div class="item" id="labels">
           <h3>Labels you can read at a glance</h3>
@@ -156,16 +153,9 @@
           <h3>In your account</h3>
           <p>Sources already in your debrid account are marked <i>In your account</i>, so you know they start at once. Filora only reads the account list; nothing is added to it.</p>
         </div>
-        <div class="item" id="filters-text">
+        <div class="item" id="filters">
           <h3>Quality and audio filters</h3>
-          <p><i>Filter</i> opens a panel beside the list: quality (4K, 1080p, 720p or Other) in one column, audio language for dubbed releases in the other. Each choice shows how many sources it leaves, and the list changes as you pick. <a href="#filters">See it</a>.</p>
-        </div>
-        <div class="item wide" id="filters">
-          <div class="tv"><div class="screen"><img src="/img/filters.webp" width="1600" height="900" loading="lazy" alt="The Filter sources panel beside the list: Quality with 4K checked and Audio with English checked, each choice with a count, 13 sources, and Clear filters"></div></div>
-          <div>
-            <h3>Filter, then pick</h3>
-            <p style="margin-top:10px">The filters that are on show above the list, and <i>Show all</i> keeps to them. Back closes the panel and puts you on Filter again; <i>Clear filters</i> resets both columns.</p>
-          </div>
+          <p><i>Filter</i> opens a panel beside the list: quality (4K, 1080p, 720p or Other) in one column, audio language for dubbed releases in the other. Each choice shows how many sources it leaves, and the list changes as you pick. The filters that are on show above the list, and <i>Show all</i> keeps to them. Back closes the panel and puts you on Filter again; <i>Clear filters</i> resets both columns.</p>
         </div>
         <div class="item wide" id="play-best">
           <div class="tv"><div class="screen"><img src="/img/play-choice.webp" width="1600" height="900" loading="lazy" alt="Settings, Playback, When you press Play: Show the list, Best 4K, Best 1080p (ticked, the best source up to 1080p) and From your account"></div></div>
@@ -204,12 +194,9 @@
             </div>
           </div>
         </div>
-        <div class="item wide" id="other-sources">
-          <div class="tv"><div class="screen"><img src="/img/other-sources.webp" width="1600" height="900" loading="lazy" alt="Sources opened from the player: the source playing is first, marked Playing now, OK carries on, under a line that says the source you pick starts at 1:38, where you were"></div></div>
-          <div>
-            <h3>Other sources, without losing your place <span class="new">1.2</span></h3>
-            <p style="margin-top:10px">Wrong language, or not the picture you hoped for? <i>Other sources</i> in the title panel opens the list with the playing source first, and the one you pick starts where you were. If a source won't play on your TV, <i>Pick another source</i> opens the list with that one marked.</p>
-          </div>
+        <div class="item" id="other-sources">
+          <h3>Other sources, without losing your place <span class="new">1.2</span></h3>
+          <p>Wrong language, or not the picture you hoped for? <i>Other sources</i> in the title panel opens the list with the playing source first, and the one you pick starts where you were. If a source won't play on your TV, <i>Pick another source</i> opens the list with that one marked.</p>
         </div>
         <div class="item" id="next-source">
           <h3>Tries another source by itself <span class="new">2.0</span></h3>

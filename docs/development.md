@@ -10,7 +10,7 @@ accepts.
 | Path | What |
 | --- | --- |
 | `android/app/.../ui` | Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. |
-| `android/app/.../providers` | One class per service (Cinemeta, TMDB, Torrentio, debrid, IntroDB). |
+| `android/app/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
 | `android/app/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
 | `android/app/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/app/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
