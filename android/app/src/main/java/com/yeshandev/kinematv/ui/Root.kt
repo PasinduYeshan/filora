@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -90,10 +91,13 @@ fun KinemaRoot(
     val tabFocus = remember { tabs.map { FocusRequester() } }
     // Each tab keeps its own scroll position and state while you move between tabs.
     val tabState = rememberSaveableStateHolder()
-    val openTitle: (TitleRef) -> Unit = { nav.navigate(Routes.detail(Handoff.title(it))) }
-    val openResume: (TitleRef) -> Unit = { nav.navigate(Routes.resume(Handoff.title(it))) }
-    val openSources: (PlayTarget) -> Unit = { nav.navigate(Routes.sources(Handoff.target(it))) }
-    val openCategory: (Category, Kind?) -> Unit = { c, kind -> nav.navigate(Routes.category(Handoff.category(c), kind)) }
+    // A press opens one page: a second one that lands while that page is still coming in
+    // would put the same page on the stack twice, so it is dropped.
+    val settled = { nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED }
+    val openTitle: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.detail(Handoff.title(it))) }
+    val openResume: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.resume(Handoff.title(it))) }
+    val openSources: (PlayTarget) -> Unit = { if (settled()) nav.navigate(Routes.sources(Handoff.target(it))) }
+    val openCategory: (Category, Kind?) -> Unit = { c, kind -> if (settled()) nav.navigate(Routes.category(Handoff.category(c), kind)) }
 
     // A poster that keeps focus starts loading its title and backdrop, so opening it is quick.
     val context = LocalContext.current
@@ -164,7 +168,7 @@ fun KinemaRoot(
                         )
                     }
                     IconButton(
-                        onClick = { nav.navigate(Routes.SEARCH) },
+                        onClick = { if (settled()) nav.navigate(Routes.SEARCH) },
                         modifier = Modifier.padding(end = 12.dp),
                         colors = IconButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
                     ) {
@@ -275,8 +279,12 @@ fun KinemaRoot(
                     } else {
                         picked
                     }
-                    nav.navigate(Routes.player(Handoff.play(request))) {
-                        popUpTo(Routes.SOURCES) { inclusive = true }
+                    // Only from the sources page itself: once the player has taken its place,
+                    // another start would put a second player over the first.
+                    if (nav.currentBackStackEntry?.destination?.route == Routes.SOURCES) {
+                        nav.navigate(Routes.player(Handoff.play(request))) {
+                            popUpTo(Routes.SOURCES) { inclusive = true }
+                        }
                     }
                 },
                 onSettings = {

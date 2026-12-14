@@ -244,6 +244,9 @@ fun SourcesScreen(
      * of its fallbacks is tried, and so on; the player gets the ones still left.
      */
     fun play(first: StreamCandidate) {
+        // One at a time: a second OK while a source prepares, or while this page gives way
+        // to the player, would start a second player over the first.
+        if (handedOff || job?.isActive == true) return
         playError = null
         retryNote = null
         val chain = fallbacksFor(first)
