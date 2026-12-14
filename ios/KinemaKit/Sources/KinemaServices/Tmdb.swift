@@ -327,6 +327,8 @@ public final class Tmdb: MetadataSource, Observable {
         let imdb = (top ?? external).flatMap { isImdbId($0) ? $0 : nil }
         // A title found by IMDb ID must map back to the same ID.
         if let own = ref.imdbId, let imdb, imdb != own { throw ProviderException.malformed(service: name) }
+        // The page goes on under its IMDb ID: its episodes, cast and similar titles need no lookup.
+        if let imdb { ids.withLock { $0["\(ref.kind)|\(imdb)"] = tmdbId } }
         let title = (ref.kind == .movie ? body["title"] : body["name"]).text() ?? ref.name
         let date = (ref.kind == .movie ? body["release_date"] : body["first_air_date"]).text()
         let minutes = body["runtime"].long() ?? body["episode_run_time"].arr()?.lazy.compactMap { $0.long() }.first { $0 > 0 }
