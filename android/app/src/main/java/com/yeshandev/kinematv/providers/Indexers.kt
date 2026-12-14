@@ -125,8 +125,13 @@ class Indexers(private val bases: Map<Indexer, String> = DEFAULT_BASES) {
                 }.filter { !it.isISOControl() }.take(512)
             }.take(512)
 
+        // Read for every row of a list of up to a thousand.
+        private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+        private val SPACES = Regex("\\s+")
+        private val DECIMAL = Regex("\\d+(\\.\\d{1,3})?")
+
         fun quality(text: String): String? {
-            val tokens = text.split(Regex("[^\\p{L}\\p{N}]+"))
+            val tokens = text.split(NOT_WORD)
             if ("4k" in tokens) return "2160p"
             return listOf("2160p", "1080p", "720p", "480p").firstOrNull { it in text }
         }
@@ -139,13 +144,13 @@ class Indexers(private val bases: Map<Indexer, String> = DEFAULT_BASES) {
         }
 
         fun markerSeeders(label: String): Int? =
-            markerWord(label, "👤")?.split(Regex("\\s+"))?.firstOrNull()
+            markerWord(label, "👤")?.split(SPACES)?.firstOrNull()
                 ?.takeIf { it.length in 1..10 && it.all(Char::isDigit) }?.toLongOrNull()
                 ?.takeIf { it <= UInt.MAX_VALUE.toLong() }?.toInt()
 
         fun markerSize(label: String): Long? {
-            val words = markerWord(label, "💾")?.split(Regex("\\s+")) ?: return null
-            val number = words.getOrNull(0)?.takeIf { it.length <= 20 && Regex("\\d+(\\.\\d{1,3})?").matches(it) } ?: return null
+            val words = markerWord(label, "💾")?.split(SPACES) ?: return null
+            val number = words.getOrNull(0)?.takeIf { it.length <= 20 && DECIMAL.matches(it) } ?: return null
             val unit = when (words.getOrNull(1)) {
                 "B" -> 1.0; "KB" -> 1e3; "MB" -> 1e6; "GB" -> 1e9; "TB" -> 1e12
                 "KiB" -> 1024.0; "MiB" -> 1024.0 * 1024; "GiB" -> 1024.0 * 1024 * 1024; "TiB" -> 1024.0 * 1024 * 1024 * 1024
