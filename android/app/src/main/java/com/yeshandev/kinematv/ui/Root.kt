@@ -242,14 +242,18 @@ fun KinemaRoot(
                 app,
                 ref,
                 onPlay = { target, fromStart ->
-                    val key = Handoff.target(target)
-                    if (fromStart) Handoff.fromStart = key
-                    nav.navigate(Routes.sources(key))
+                    if (nav.shows(entry)) {
+                        val key = Handoff.target(target)
+                        if (fromStart) Handoff.fromStart = key
+                        nav.navigate(Routes.sources(key))
+                    }
                 },
                 // In place of the Resume screen, so Back never comes round to it again.
                 onTitle = {
-                    nav.navigate(Routes.detail(Handoff.title(ref))) {
-                        popUpTo(Routes.RESUME) { inclusive = true }
+                    if (nav.shows(entry)) {
+                        nav.navigate(Routes.detail(Handoff.title(ref))) {
+                            popUpTo(Routes.RESUME) { inclusive = true }
+                        }
                     }
                 },
             )
@@ -281,7 +285,7 @@ fun KinemaRoot(
                     }
                     // Only from the sources page itself: once the player has taken its place,
                     // another start would put a second player over the first.
-                    if (nav.currentBackStackEntry?.destination?.route == Routes.SOURCES) {
+                    if (nav.shows(entry)) {
                         nav.navigate(Routes.player(Handoff.play(request))) {
                             popUpTo(Routes.SOURCES) { inclusive = true }
                         }
@@ -300,25 +304,31 @@ fun KinemaRoot(
             val request = remember(key) { key?.let(Handoff::play) }
             // Leaving the player for the title's page: the one under it when Play was pressed
             // there, else in place of the Resume screen (or on top of whatever was under it).
+            // The player is left once: a second press that lands while it goes would act on
+            // the page that takes its place.
             val toTitle: (TitleRef) -> Unit = { title ->
-                key?.let(Handoff::dropPlay)
-                nav.popBackStack()
-                val below = nav.currentBackStackEntry?.destination?.route
-                if (below != Routes.DETAIL) {
-                    if (below == Routes.RESUME) nav.popBackStack()
-                    nav.navigate(Routes.detail(Handoff.title(title)))
+                if (nav.shows(entry)) {
+                    key?.let(Handoff::dropPlay)
+                    nav.popBackStack()
+                    val below = nav.currentBackStackEntry?.destination?.route
+                    if (below != Routes.DETAIL) {
+                        if (below == Routes.RESUME) nav.popBackStack()
+                        nav.navigate(Routes.detail(Handoff.title(title)))
+                    }
                 }
             }
             // The player is left for another screen: the Resume screen under it gives way
             // to the title page first, so Back from there never comes round to it again.
             val leaveFor: (title: TitleRef, route: String) -> Unit = { title, route ->
-                key?.let(Handoff::dropPlay)
-                nav.popBackStack()
-                if (nav.currentBackStackEntry?.destination?.route == Routes.RESUME) {
+                if (nav.shows(entry)) {
+                    key?.let(Handoff::dropPlay)
                     nav.popBackStack()
-                    nav.navigate(Routes.detail(Handoff.title(title)))
+                    if (nav.currentBackStackEntry?.destination?.route == Routes.RESUME) {
+                        nav.popBackStack()
+                        nav.navigate(Routes.detail(Handoff.title(title)))
+                    }
+                    nav.navigate(route)
                 }
-                nav.navigate(route)
             }
             if (request == null) Message("This video link has expired.", action = "Back", onAction = { nav.popBackStack() }, takeFocus = true)
             else PlayerScreen(
@@ -329,21 +339,25 @@ fun KinemaRoot(
                 onExit = {
                     if (nav.previousBackStackEntry?.destination?.route == Routes.RESUME) {
                         toTitle(request.target.title)
-                    } else {
+                    } else if (nav.shows(entry)) {
                         key?.let(Handoff::dropPlay)
                         nav.popBackStack()
                     }
                 },
                 // The list in place of the player; the source picked there resumes where this one was.
                 onSources = { stream, failed, failedKeys ->
-                    val target = Handoff.target(request.target)
-                    Handoff.switched = Switched(target, streamKey(stream), failed, failedKeys)
-                    leaveFor(request.target.title, Routes.sources(target))
+                    if (nav.shows(entry)) {
+                        val target = Handoff.target(request.target)
+                        Handoff.switched = Switched(target, streamKey(stream), failed, failedKeys)
+                        leaveFor(request.target.title, Routes.sources(target))
+                    }
                 },
                 onNext = { next, auto ->
-                    val target = Handoff.target(next)
-                    if (auto) Handoff.autoPlay = target
-                    leaveFor(next.title, Routes.sources(target))
+                    if (nav.shows(entry)) {
+                        val target = Handoff.target(next)
+                        if (auto) Handoff.autoPlay = target
+                        leaveFor(next.title, Routes.sources(target))
+                    }
                 },
                 onTitle = { toTitle(request.target.title) },
             )
@@ -379,3 +393,7 @@ private fun ExitDialog(onExit: () -> Unit, onStay: () -> Unit) = ConfirmDialog(
     onSecond = onExit,
     onDismiss = onStay,
 )
+
+/** Whether [entry]'s page is the one showing: a page on its way out, or under another, acts on nothing. */
+private fun androidx.navigation.NavController.shows(entry: androidx.navigation.NavBackStackEntry): Boolean =
+    currentBackStackEntry?.id == entry.id
