@@ -166,7 +166,29 @@ final class AppModel {
 
     func openTitle(_ ref: TitleRef) { open(.title(ref)) }
 
-    func play(_ request: PlayRequest) { playing = request }
+    /// The player's cover is up: from a request until the cover has left the screen.
+    @ObservationIgnored private var playerUp = false
+    /// Asked for while the last player was still leaving; shown once it has gone.
+    @ObservationIgnored private var playNext: PlayRequest?
+
+    func play(_ request: PlayRequest) {
+        // The next episode can be ready before the last player has left the screen. A cover
+        // given a new video on its way out keeps the closed player, so the new one waits.
+        guard !playerUp else {
+            playNext = request
+            return
+        }
+        playerUp = true
+        playing = request
+    }
+
+    /// The player's cover has left the screen.
+    func playerGone() {
+        playerUp = false
+        guard let next = playNext else { return }
+        playNext = nil
+        play(next)
+    }
 
     /// Starts loading a title, so opening it is quick.
     func prefetch(_ ref: TitleRef) {
