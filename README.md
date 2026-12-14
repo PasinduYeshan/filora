@@ -246,8 +246,13 @@ it to install unknown apps, and enter this address in it:
    adb install -r filora.apk
    ```
 
-To update, install the newer APK over the old one. Your library and tokens
-are kept.
+To update, open **Settings → About → Check for updates**. Filora asks GitHub
+for the latest release only when you press it, then downloads the APK, checks
+it against the release's SHA-256 and hands it to Android, which asks you to
+confirm. The first time, Android also asks you to allow Filora to install apps.
+Installing the newer APK over the old one, as above, works too. Either way your
+library and tokens are kept. A copy built from source is signed with another
+key, so About says so instead of offering release updates.
 
 ## Getting started
 
