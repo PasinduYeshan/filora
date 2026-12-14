@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -1524,28 +1525,31 @@ private fun Controls(
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(title, style = MaterialTheme.typography.headlineSmall, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Palette.muted, maxLines = 1)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (endsAt != null) Text(endsAt, style = MaterialTheme.typography.titleSmall, color = Palette.text)
             }
             SeekBar(position, duration, seekFocus, onSeek, onToggle, onHide)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-                ActionPill(R.drawable.ic_captions, "Subtitles and audio", subtitleNow, onTracks)
-                ActionPill(R.drawable.ic_speed, "Speed", speedLabel(speed), onSpeed)
-                if (onEpisodes != null) ActionPill(R.drawable.ic_episodes, "Episodes", null, onEpisodes)
-                if (skip != null) {
-                    OutlinedButton(onClick = { onSkip(skip) }) {
-                        Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(skip.kind.skipLabel)
+                // The other buttons are measured first; the subtitle button gets what is left,
+                // and cuts a long track name to fit, so Next episode always shows whole.
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
+                    ActionPill(R.drawable.ic_captions, "Subtitles and audio", subtitleNow, onTracks, Modifier.weight(1f, fill = false))
+                    ActionPill(R.drawable.ic_speed, "Speed", speedLabel(speed), onSpeed)
+                    if (onEpisodes != null) ActionPill(R.drawable.ic_episodes, "Episodes", null, onEpisodes)
+                    if (skip != null) {
+                        OutlinedButton(onClick = { onSkip(skip) }) {
+                            Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(skip.kind.skipLabel, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 if (next != null) {
                     OutlinedButton(onClick = { onNext(next) }) {
                         Icon(painterResource(R.drawable.ic_skip_next), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Next episode")
+                        Text("Next episode", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1555,11 +1559,11 @@ private fun Controls(
 
 /** A labelled action under the seek bar, with what is set now beside its name. */
 @Composable
-private fun ActionPill(icon: Int, label: String, value: String?, onClick: () -> Unit) {
+private fun ActionPill(icon: Int, label: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     Button(
         onClick = onClick,
-        modifier = Modifier.onFocusChanged { focused = it.isFocused },
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
         colors = ButtonDefaults.colors(
             containerColor = Color.White.copy(alpha = 0.12f),
             contentColor = Palette.text,
@@ -1569,10 +1573,17 @@ private fun ActionPill(icon: Int, label: String, value: String?, onClick: () -> 
     ) {
         Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
-        Text(label)
+        Text(label, maxLines = 1, softWrap = false)
         if (value != null) {
             Spacer(Modifier.width(8.dp))
-            Text(value, color = if (focused) Palette.accentOnFocus else Palette.muted)
+            // A track name can be a whole release name: it is cut to the room the button has.
+            Text(
+                value,
+                color = if (focused) Palette.accentOnFocus else Palette.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).widthIn(max = 280.dp),
+            )
         }
     }
 }
