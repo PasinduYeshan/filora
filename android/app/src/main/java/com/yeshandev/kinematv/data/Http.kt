@@ -39,6 +39,15 @@ val json = Json {
  * Shared HTTP rules (from kinema's adapters): bounded timeouts, no redirects so
  * a bearer token can never follow one, and a cap on response size.
  */
+/**
+ * Where catalog answers are kept on disk; set once as the app starts. Its own object, so
+ * setting it doesn't build the HTTP clients on the main thread.
+ */
+object HttpCache {
+    @Volatile var dir: java.io.File? = null
+    const val MAX_BYTES = 20L * 1024 * 1024
+}
+
 object Http {
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -50,17 +59,25 @@ object Http {
 
     /** Cinemeta redirects catalogs to a sibling host; only its own HTTPS hosts are allowed. */
     private val cinemetaHosts = setOf("v3-cinemeta.strem.io", "cinemeta-catalogs.strem.io")
-    val catalog: OkHttpClient = client.newBuilder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .callTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(false)
-        .addNetworkInterceptor { chain ->
-            val url = chain.request().url
-            if (!url.isHttps || url.host !in cinemetaHosts) throw IOException("redirect outside Cinemeta")
-            chain.proceed(chain.request())
-        }
-        .build()
+    /**
+     * Cinemeta's lists and titles are public, need no key and say how long they stay good
+     * (a few hours), so they are kept on disk: starting the app again within that time draws
+     * Home without downloading it all again. Nothing sent with a key goes through this client.
+     */
+    val catalog: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val url = chain.request().url
+                if (!url.isHttps || url.host !in cinemetaHosts) throw IOException("redirect outside Cinemeta")
+                chain.proceed(chain.request())
+            }
+            .apply { HttpCache.dir?.let { cache(okhttp3.Cache(it, HttpCache.MAX_BYTES)) } }
+            .build()
+    }
 
     /** Images and media may redirect to CDNs; they never carry provider tokens. */
     val media: OkHttpClient = client.newBuilder()

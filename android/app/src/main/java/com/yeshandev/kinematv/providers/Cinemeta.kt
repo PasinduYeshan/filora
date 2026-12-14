@@ -61,7 +61,10 @@ class Cinemeta(private val base: HttpUrl = "https://v3-cinemeta.strem.io/".toHtt
 
     override suspend fun search(kind: Kind, query: String): List<TitleRef> {
         // Every non-alphanumeric byte is escaped, so `&` and `=` can't act as extras.
-        val body = Http.getJson(get("catalog", type(kind), "top", "search=${strictEncode(query)}.json"), name, CAP, Http.catalog)
+        // What was searched for is not kept on disk with the lists.
+        val request = get("catalog", type(kind), "top", "search=${strictEncode(query)}.json")
+            .newBuilder().cacheControl(okhttp3.CacheControl.Builder().noStore().build()).build()
+        val body = Http.getJson(request, name, CAP, Http.catalog)
         return parseMetas(body, kind)
     }
 
