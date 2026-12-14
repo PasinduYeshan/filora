@@ -54,11 +54,8 @@ struct PlayerScreen: View {
                     // Black until the first picture is ready, so a new layer never shows a stale or empty frame.
                     .opacity(model.firstFrame ? 1 : 0)
 
-                SubtitleOverlay(
-                    cues: model.cues,
-                    time: model.sourceTime,
-                    style: model.prefs.subtitleStyle,
-                    size: model.prefs.subtitleSize,
+                PlayerSubtitles(
+                    model: model,
                     lift: model.overlay == .controls && bottomBar > 0 ? max(0, geo.frame(in: .global).maxY - bottomBar + 12) : 0
                 )
                 .ignoresSafeArea()
@@ -196,5 +193,22 @@ struct PlayerScreen: View {
         } else if model.fellBack {
             PlayerSourceNote(title: "Playing another source", detail: model.sourceLabel(model.stream))
         }
+    }
+}
+
+/// The subtitles over the picture. It reads the clock itself, so each tick of the clock
+/// redraws this view alone and not the whole player.
+private struct PlayerSubtitles: View {
+    let model: PlayerModel
+    let lift: CGFloat
+
+    var body: some View {
+        SubtitleOverlay(
+            cues: model.cues,
+            time: model.sourceTime,
+            style: model.prefs.subtitleStyle,
+            size: model.prefs.subtitleSize,
+            lift: lift
+        )
     }
 }
