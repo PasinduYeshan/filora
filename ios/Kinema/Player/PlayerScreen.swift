@@ -5,7 +5,7 @@ import SwiftUI
 
 /**
  * Player: watch, with resume and next episode. A tap shows or hides the
- * controls; a double tap on either side seeks 10 s; a pinch fills the screen.
+ * controls; a double tap on either side seeks 10 s; a pinch out fills the screen, and a pinch in fits the whole picture again.
  */
 struct PlayerScreen: View {
     let request: PlayRequest
@@ -109,6 +109,10 @@ struct PlayerScreen: View {
                     }
                 }
                 .exclusively(before: TapGesture().onEnded {
+                    if model.showTiming {
+                        model.showTiming = false
+                        return
+                    }
                     switch model.overlay {
                     case .none, .skip, .skipped: model.showControls()
                     case .controls: model.overlay = .none
@@ -118,7 +122,7 @@ struct PlayerScreen: View {
             )
             .simultaneousGesture(
                 MagnifyGesture().onEnded { value in
-                    if value.magnification > 1.08 { model.fill = true } else if value.magnification < 0.92 { model.fill = false }
+                    if value.magnification > 1.08, model.fit == .fit { model.fit = .fill } else if value.magnification < 0.92 { model.fit = .fit }
                 }
             )
     }
@@ -176,6 +180,13 @@ struct PlayerScreen: View {
                 EmptyView()
             }
 
+            if model.showTiming {
+                PlayerTimingCard(model: model)
+                    .padding(.top, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
+            }
+
             sourceNote(model)
                 .padding(.top, 24).padding(.trailing, 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -205,7 +216,8 @@ private struct PlayerSubtitles: View {
     var body: some View {
         SubtitleOverlay(
             cues: model.cues,
-            time: model.sourceTime,
+            // A later offset shows each line as if the clock were that much behind.
+            time: model.sourceTime - Double(model.subtitleOffsetMs) / 1000,
             style: model.prefs.subtitleStyle,
             size: model.prefs.subtitleSize,
             lift: lift

@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.FilterChip
+import com.yeshandev.kinematv.core.PictureFit
 import com.yeshandev.kinematv.core.Subtitle
 import com.yeshandev.kinematv.core.languageName
 
@@ -81,8 +82,10 @@ private fun RightShade(content: @Composable () -> Unit) {
 }
 
 /**
- * Audio and subtitles in two centred columns over the dimmed picture. OK picks
- * a track and the panel stays open, so both can be set; Back closes it.
+ * Audio and subtitles in two centred columns over the dimmed picture, with the
+ * picture's fit under the audio and subtitle timing under the subtitles. OK picks
+ * a track or fit and the panel stays open, so all can be set; Back closes it.
+ * With [focusTiming], focus starts on the Timing row (back from the timing bar).
  */
 @Composable
 fun TracksPanel(
@@ -90,11 +93,16 @@ fun TracksPanel(
     subtitles: List<TrackRow>,
     audio: List<TrackRow>,
     styleLabel: String,
+    timingLabel: String,
+    fit: PictureFit,
+    focusTiming: Boolean,
     firstFocus: FocusRequester,
     onSubtitle: (Long?) -> Unit,
     onAudio: (Long) -> Unit,
     onSearch: () -> Unit,
     onStyle: () -> Unit,
+    onTiming: () -> Unit,
+    onFit: (PictureFit) -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(Color(0xDB08090C))) {
         Column(
@@ -111,12 +119,25 @@ fun TracksPanel(
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                         itemsIndexed(audio, key = { _, row -> row.key ?: OFF_KEY }) { _, row -> Choice(row, Modifier) { row.key?.let(onAudio) } }
+                        item(key = "picture") {
+                            Text(
+                                "Picture",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Palette.text,
+                                modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 6.dp),
+                            )
+                        }
+                        PictureFit.entries.forEach { f ->
+                            item(key = f.name) { Choice(TrackRow(null, f.label, f.detail, f == fit), Modifier) { onFit(f) } }
+                        }
                     }
                 }
                 Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Subtitles", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 16.dp))
-                    val focusAt = subtitles.indexOfFirst { it.selected }.coerceAtLeast(0)
-                    // Start scrolled to the chosen row, so it is composed and can take focus.
+                    // The Timing row comes after the tracks, the divider, Find more online and Style.
+                    val timingAt = subtitles.size + 3
+                    val focusAt = if (focusTiming) timingAt else subtitles.indexOfFirst { it.selected }.coerceAtLeast(0)
+                    // Start scrolled to the row taking focus, so it is composed and can take it.
                     val list = rememberLazyListState(initialFirstVisibleItemIndex = focusAt)
                     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                         itemsIndexed(subtitles, key = { _, row -> row.key ?: OFF_KEY }) { i, row ->
@@ -127,6 +148,7 @@ fun TracksPanel(
                         }
                         item { PanelRow(R.drawable.ic_search, "Find more online", "OpenSubtitles", Modifier, onSearch) }
                         item { PanelRow(R.drawable.ic_captions, "Style", styleLabel, Modifier, onStyle) }
+                        item { PanelRow(R.drawable.ic_timing, "Timing", timingLabel, if (focusTiming) Modifier.focusRequester(firstFocus) else Modifier, onTiming) }
                     }
                 }
             }
@@ -184,7 +206,14 @@ fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onStep: 
                 if (note == null) Text("Sound keeps its pitch", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
             }
             if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-            SpeedStepper(speed, Modifier.focusRequester(firstFocus), onStep, onDone)
+            ValueStepper(
+                value = speedLabel(speed),
+                less = "Slower" to (speed > Speed.MIN),
+                more = "Faster" to (speed < Speed.MAX),
+                modifier = Modifier.focusRequester(firstFocus),
+                onStep = { onStep(Speed.step(speed, it)) },
+                onDone = onDone,
+            )
             SpeedScale(speed)
             Text("◀ ▶ slower or faster by 0.05  ·  ▼ quick choices", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,9 +230,20 @@ fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onStep: 
     }
 }
 
-/** The speed between − and +. Focused, Left and Right step it by 0.05 and OK closes the panel. */
+/**
+ * A value between − and +, such as the speed. Focused, Left and Right step it (−1 or +1
+ * to [onStep]) and OK calls [onDone]. [less] and [more] name each side and say whether it
+ * can go further.
+ */
 @Composable
-private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Unit, onDone: () -> Unit) {
+internal fun ValueStepper(
+    value: String,
+    less: Pair<String, Boolean>,
+    more: Pair<String, Boolean>,
+    modifier: Modifier,
+    onStep: (Int) -> Unit,
+    onDone: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
     val content = if (focused) Palette.onFocus else Palette.text
     Row(
@@ -215,8 +255,8 @@ private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Un
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
-                    Key.DirectionLeft -> { onStep(Speed.step(speed, -1)); true }
-                    Key.DirectionRight -> { onStep(Speed.step(speed, 1)); true }
+                    Key.DirectionLeft -> { onStep(-1); true }
+                    Key.DirectionRight -> { onStep(1); true }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onDone(); true }
                     else -> false
                 }
@@ -225,9 +265,9 @@ private fun SpeedStepper(speed: Float, modifier: Modifier, onStep: (Float) -> Un
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepMark(R.drawable.ic_remove, "Slower", content, enabled = speed > Speed.MIN)
-        Text(speedLabel(speed), style = MaterialTheme.typography.titleLarge, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-        StepMark(R.drawable.ic_add, "Faster", content, enabled = speed < Speed.MAX)
+        StepMark(R.drawable.ic_remove, less.first, content, enabled = less.second)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        StepMark(R.drawable.ic_add, more.first, content, enabled = more.second)
     }
 }
 
