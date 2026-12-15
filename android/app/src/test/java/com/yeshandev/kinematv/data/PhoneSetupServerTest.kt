@@ -74,6 +74,11 @@ class PhoneSetupServerTest {
         assertTrue(html.contains("Invalid token"))
     }
 
+    @Test fun aTorBoxKeyIsSavedAsTheTorBoxKey() {
+        post("service" to "TorBox", "debrid_key" to "tb-key")
+        assertEquals(listOf(PhoneSubmission(DebridService.TorBox, mapOf(Secret.TorBox to "tb-key"))), saved)
+    }
+
     @Test fun nothingFilledInAsksForAKeyWithoutSaving() {
         val html = post("service" to "AllDebrid", "debrid_key" to "")
         assertTrue(saved.isEmpty())

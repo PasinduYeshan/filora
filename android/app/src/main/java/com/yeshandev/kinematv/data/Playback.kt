@@ -10,6 +10,7 @@ import com.yeshandev.kinematv.providers.Indexers
 import com.yeshandev.kinematv.providers.Prepared
 import com.yeshandev.kinematv.providers.RealDebrid
 import com.yeshandev.kinematv.providers.SourceResults
+import com.yeshandev.kinematv.providers.TorBox
 import com.yeshandev.kinematv.core.Candidate
 import com.yeshandev.kinematv.core.Debrid
 import com.yeshandev.kinematv.core.IndexerHint
@@ -39,11 +40,10 @@ class Playback(private val settings: Settings, private val secrets: SecretStore)
     private fun client(service: DebridService): DebridClient = when (service) {
         DebridService.RealDebrid -> RealDebrid({ secrets.get(Secret.RealDebrid) })
         DebridService.AllDebrid -> AllDebrid({ secrets.get(Secret.AllDebrid) })
+        DebridService.TorBox -> TorBox({ secrets.get(Secret.TorBox) })
     }
 
-    fun debridReady(): Boolean = secrets.has(
-        if (settings.state.value.debrid == DebridService.RealDebrid) Secret.RealDebrid else Secret.AllDebrid,
-    )
+    fun debridReady(): Boolean = secrets.has(settings.state.value.debrid.secret)
 
     suspend fun check(service: DebridService) = client(service).check()
 
@@ -146,7 +146,11 @@ class Playback(private val settings: Settings, private val secrets: SecretStore)
         val choice = chooseFile(
             Target(imdb, target.season?.toUInt(), target.episode?.toUInt()),
             prepared.files.map { com.yeshandev.kinematv.core.DebridFile(it.id, it.path, it.size.toULong()) },
-            if (service == DebridService.RealDebrid) Debrid.REAL_DEBRID else Debrid.ALL_DEBRID,
+            when (service) {
+                DebridService.RealDebrid -> Debrid.REAL_DEBRID
+                DebridService.AllDebrid -> Debrid.ALL_DEBRID
+                DebridService.TorBox -> Debrid.TORBOX
+            },
             IndexerHint(stream.fileIndex?.toUInt(), stream.filename),
         )
         val index = choice.chosen?.toInt()

@@ -144,7 +144,7 @@ class PhoneSetupServer(
         fun submission(form: Map<String, String>): PhoneSubmission {
             val service = DebridService.entries.find { it.name == form["service"] } ?: DebridService.RealDebrid
             val fields = mapOf(
-                "debrid_key" to if (service == DebridService.RealDebrid) Secret.RealDebrid else Secret.AllDebrid,
+                "debrid_key" to service.secret,
                 "tmdb" to Secret.Tmdb,
                 "opensubtitles_key" to Secret.OpenSubtitlesKey,
                 "opensubtitles_user" to Secret.OpenSubtitlesUser,

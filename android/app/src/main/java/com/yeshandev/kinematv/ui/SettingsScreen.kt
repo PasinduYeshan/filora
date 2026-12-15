@@ -242,17 +242,12 @@ private fun DebridGroup(app: KinemaApp) {
             Label("Service")
             Choice(DebridService.entries, prefs.debrid, { it.label }) { choice -> app.settings.update { it.copy(debrid = choice) } }
         }
-        val secret = if (prefs.debrid == DebridService.RealDebrid) Secret.RealDebrid else Secret.AllDebrid
         AccountCard(
             app,
-            secret,
+            prefs.debrid.secret,
             check = { app.playback.check(prefs.debrid) },
             onChanged = { app.playback.onCredentialChanged() },
-            help = if (secret == Secret.RealDebrid) {
-                "Get your token at real-debrid.com/apitoken, then choose Add token and paste it."
-            } else {
-                "Create an API key at alldebrid.com/apikeys, then choose Add token and paste it."
-            },
+            help = prefs.debrid.help,
         )
     }
 }

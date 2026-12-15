@@ -93,7 +93,8 @@ internal enum class FileSelectionMethod(val label: String) {
  * Select by exact basename, then reliable torrent index, then strict policy.
  * Torrentio/Peerflix indices are zero-based torrent indices. Real-Debrid keeps
  * one-based torrent indices in file IDs (not array positions). AllDebrid IDs in
- * our adapter are synthetic depth-first tree positions: never use them here.
+ * our adapter are synthetic depth-first tree positions, and TorBox file IDs are
+ * the service's own: never use either here.
  * Duplicate basenames need an agreeing reliable index, otherwise are ambiguous.
  * Size is deliberately not a tiebreaker: candidate sizes can describe a pack.
  */

@@ -8,7 +8,7 @@ sealed class CoreException(message: String) : Exception(message) {
     class InvalidInfoHash : CoreException("Not a valid torrent hash.")
 }
 
-enum class Debrid { REAL_DEBRID, ALL_DEBRID }
+enum class Debrid { REAL_DEBRID, ALL_DEBRID, TORBOX }
 
 enum class Role { AUDIO, SUBTITLE }
 
