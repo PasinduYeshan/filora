@@ -17,7 +17,7 @@ Conventions in this document:
   follows the code and says so.
 
 Sections: 1 shared rules, 2 Cinemeta, 3 TMDB, 4 Torrentio and Peerflix,
-5 Real-Debrid, 6 AllDebrid, 7 debrid validity cache, 8 stream to playable
+5 Real-Debrid, 6 AllDebrid, 6a TorBox (Filora only), 7 debrid validity cache, 8 stream to playable
 URL, 9 disagreements and surprises.
 
 ## 1. Shared rules
@@ -810,6 +810,73 @@ Read `hash` from each entry (present in practice, though the docs leave it
 out) and keep those with `statusCode` 4 (Ready). This is read-only; upload
 and the deprecated instant-availability endpoint are not used for presence.
 The TV app caches the set as for Real-Debrid (5.7).
+
+## 6a. TorBox (Filora only)
+
+Not in kinema-desktop. Filora's `TorBox` client (`providers/Debrid.kt`,
+`KinemaServices/Debrid.swift`) follows TorBox's API docs
+(<https://api-docs.torbox.app/>).
+
+- Base URL: `https://api.torbox.app/v1/api/`
+- Auth: `Authorization: Bearer <API key>` on every request. `requestdl`
+  also takes the key as the `token` query parameter, as the docs ask; that
+  URL is never logged or kept.
+- `createtorrent` is `multipart/form-data`.
+
+### 6a.1 Envelope and errors
+
+Every response is `{"success": bool, "error": CODE|null, "detail": "...",
+"data": ...}`. `success: true` returns `data` (`null` is no data, as for an
+empty account). `success: false`, or any non-2xx status, is read by its
+`error` code; only a plain code (`A-Z` and `_`) is used, and `detail` is
+never shown.
+
+| Code or status | Result |
+| --- | --- |
+| `BAD_TOKEN`, `NO_AUTH`, `AUTH_ERROR`; 401; 403 without a code | `CredentialRejected` |
+| `RATE_LIMIT_EXCEEDED`; 429 without a code | `RateLimited` |
+| `MONTHLY_LIMIT`, `COOLDOWN_LIMIT`, `DOWNLOAD_LIMIT_REACHED`, `DAILY_BANDWIDTH_LIMIT_EXCEEDED` | `Service`: the plan's download limit |
+| `ACTIVE_LIMIT` | `Service`: too many active downloads |
+| `PLAN_RESTRICTED_FEATURE` (403) | `Service`, not a bad key |
+| `AUTH_UNAVAILABLE` (503) | `Service`: try again, not a bad key |
+| any other code | `Service` with the code |
+
+### 6a.2 Endpoints
+
+| Step | Method and path | Fields |
+| --- | --- | --- |
+| Credential check | `GET user/me` | none; `data.id` must be a positive number |
+| Add magnet | `POST torrents/createtorrent` | `magnet=magnet:?xt=urn:btih:{hash}`, `allow_zip=false` |
+| Find in account | `GET torrents/mylist` | `files=false&bypass_cache=true&limit=5000` |
+| Status and files | `GET torrents/myitem` | `id={torrentId}&bypass_cache=true` |
+| Download link | `GET torrents/requestdl` | `torrent_id`, `file_id`, `token` |
+| Account listing | `GET torrents/mylist` | `files=false&limit=5000` |
+
+### 6a.3 Prepare and resolve
+
+Prepare adds the magnet and reads `data.torrent_id`, which must be a plain
+ID. A `DUPLICATE_ITEM` reply means the torrent is already in the account: it
+is found by hash in `mylist`. `allow_zip=false` keeps a torrent of 100 files
+or more as separate files. Then `myitem` is polled once a second, 30 times:
+
+- `download_state` starting with `failed`, or `error` or `missingFiles`:
+  this torrent failed.
+- `download_finished` and `download_present` both true and `files` not
+  empty: the files are `{id, path: name, size}`, the ID a non-negative
+  number, IDs unique. TorBox lists files only once a torrent is on its
+  servers, so an uncached torrent ends with "still downloading" (or "no one
+  is sharing" when the state is `stalled`).
+
+Resolve reads `myitem` again and needs the same file (ID, path and size),
+else `FileNotFound`; then `requestdl`, whose `data` is the link, checked as
+in 5.6. kinema-core gets `Debrid.TORBOX`: TorBox file IDs are never taken as
+torrent indices.
+
+### 6a.4 Account listing
+
+`GET torrents/mylist` with `files=false`; keep the `hash` of torrents with
+`download_finished` and `download_present` both true. Read-only, cached as
+in 5.7.
 
 ## 7. Debrid validity cache
 
