@@ -172,6 +172,18 @@ private struct DetailBody: View {
                             .background(Palette.accent, in: Capsule())
                     }
                     .buttonStyle(PressStyle())
+                    // Play starts a source by itself in these modes; this is the way to the list.
+                    if app.settings.state.playMode.startsAlone {
+                        Button { app.open(.sources(primary, choose: true)) } label: {
+                            Label("Choose source", systemImage: "list.bullet.rectangle")
+                                .font(.headline)
+                                .padding(.horizontal, 20).padding(.vertical, 12)
+                                .foregroundStyle(Palette.text)
+                                .overlay(Capsule().stroke(Color.white.opacity(0.3), lineWidth: 1))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(PressStyle())
+                    }
                 }
                 if let trailer = d.trailer, let url = URL(string: "https://www.youtube.com/watch?v=\(trailer)") {
                     RoundAction(icon: "play.rectangle", label: "Trailer") { openURL(url) }

@@ -34,6 +34,8 @@ struct SourcesScreen: View {
     let target: PlayTarget
     let autoPlay: Bool
     let fromStart: Bool
+    /// Opened with Choose source: the list, and nothing starts by itself.
+    var choose = false
 
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
@@ -86,7 +88,16 @@ struct SourcesScreen: View {
             }
             .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
+            // Opened from the player's Sources: Back goes back to the video, as a tap on the
+            // source playing now does, from the same minute. After a source failed, Back leaves.
+            .navigationBarBackButtonHidden(carryOn != nil)
             .toolbar {
+                if let carryOn {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { play(carryOn) } label: { Image(systemName: "chevron.left") }
+                            .accessibilityLabel("Back to the video")
+                    }
+                }
                 // Not while a source is prepared: the player can't open over the filter panel.
                 if canFilter && !starting && preparing == nil {
                     ToolbarItem(placement: .primaryAction) {
@@ -148,8 +159,14 @@ struct SourcesScreen: View {
         let prefs = app.settings.state
         return autoPlay || (!listOnly && (prefs.playMode.maxResolution != nil || prefs.playMode == .account))
     }
-    /// Only the list: opened from the player (Other sources, or after a source failed).
-    private var listOnly: Bool { switched != nil }
+    /// The source the player left for this list, when Back should carry on with it.
+    private var carryOn: StreamCandidate? {
+        guard let s = switched, !s.failed, preparing == nil, !handedOff else { return nil }
+        return rows?.first { streamKey($0.stream) == s.stream }?.stream
+    }
+
+    /// Only the list: opened from the player (Other sources, or after a source failed), or with Choose source.
+    private var listOnly: Bool { switched != nil || choose }
     private var starting: Bool { startsAlone && (!decided || (autoPick != nil && (preparing != nil || handedOff))) }
 
     @ViewBuilder private var header: some View {
@@ -389,7 +406,7 @@ struct SourcesScreen: View {
     /// the player left, as a page opened from the player shows it.
     private func handedBack() {
         // A page the player has just put another in place of leaves this to that page.
-        guard app.paths[app.tab]?.last == .sources(target, autoPlay: autoPlay, fromStart: fromStart) else { return }
+        guard app.paths[app.tab]?.last == .sources(target, autoPlay: autoPlay, fromStart: fromStart, choose: choose) else { return }
         guard let s = app.switched, s.target == target else { return }
         app.switched = nil
         switched = s

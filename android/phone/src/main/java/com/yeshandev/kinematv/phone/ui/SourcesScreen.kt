@@ -99,6 +99,8 @@ fun SourcesScreen(
     autoPlay: Boolean = false,
     fromStart: Boolean = false,
     switched: Switched? = null,
+    /** Opened with Choose source: only the list, even when Play starts a source by itself. */
+    choose: Boolean = false,
 ) {
     val context = LocalContext.current
     val prefs by app.settings.state.collectAsState()
@@ -248,8 +250,13 @@ fun SourcesScreen(
         }
     }
 
+    // Opened from the player's Sources: Back goes back to the video, as a tap on the source
+    // playing now does, from the same minute. After a source failed, Back leaves as before.
+    val carryOn = switched?.takeIf { !it.failed }?.let { sw -> streams?.firstOrNull { streamKey(it) == sw.stream } }
+    BackHandler(enabled = carryOn != null && preparing == null && !handedOff) { carryOn?.let(::play) }
+
     var autoStarted by remember { mutableStateOf(false) }
-    val listOnly = switched != null
+    val listOnly = switched != null || choose
     val startsAlone = autoPlay || (!listOnly && (prefs.playMode.maxResolution != null || prefs.playMode == PlayMode.Account))
     var decided by remember { mutableStateOf(false) }
     val starting = startsAlone && (!decided || (autoPick != null && (preparing != null || handedOff)))

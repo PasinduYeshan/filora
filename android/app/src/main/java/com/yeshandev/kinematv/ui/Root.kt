@@ -97,6 +97,13 @@ fun KinemaRoot(
     val openTitle: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.detail(Handoff.title(it))) }
     val openResume: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.resume(Handoff.title(it))) }
     val openSources: (PlayTarget) -> Unit = { if (settled()) nav.navigate(Routes.sources(Handoff.target(it))) }
+    val chooseSource: (PlayTarget) -> Unit = {
+        if (settled()) {
+            val key = Handoff.target(it)
+            Handoff.choose = key
+            nav.navigate(Routes.sources(key))
+        }
+    }
     val openCategory: (Category, Kind?) -> Unit = { c, kind -> if (settled()) nav.navigate(Routes.category(Handoff.category(c), kind)) }
 
     // A poster that keeps focus starts loading its title and backdrop, so opening it is quick.
@@ -233,7 +240,7 @@ fun KinemaRoot(
         composable(Routes.DETAIL) { entry ->
             val ref = entry.arguments?.getString("key")?.let(Handoff::title)
             if (ref == null) Message("This page has expired.", action = "Back", onAction = { nav.popBackStack() }, takeFocus = true)
-            else DetailScreen(app, ref, onPlay = openSources, onOpenTitle = openTitle)
+            else DetailScreen(app, ref, onPlay = openSources, onChoose = chooseSource, onOpenTitle = openTitle)
         }
         composable(Routes.RESUME) { entry ->
             val ref = entry.arguments?.getString("key")?.let(Handoff::title)
@@ -267,12 +274,14 @@ fun KinemaRoot(
             if (fromStart) Handoff.fromStart = null
             val switched = remember(key) { Handoff.switched?.takeIf { it.key == key } }
             if (switched != null) Handoff.switched = null
+            val choose = remember(key) { key != null && Handoff.choose == key }
+            if (choose) Handoff.choose = null
             if (target == null) Message("This page has expired.", action = "Back", onAction = { nav.popBackStack() }, takeFocus = true)
             else SourcesScreen(
                 app,
                 target,
                 autoPlay = auto,
-                listOnly = switched != null,
+                listOnly = switched != null || choose,
                 switched = switched,
                 onPlay = { picked ->
                     val request = if (fromStart) {

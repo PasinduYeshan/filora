@@ -133,6 +133,7 @@ struct PlayerControls: View {
                     model.touch()
                 }
                 speedPill
+                PlayerActionPill(symbol: "list.bullet.rectangle", label: "Sources", value: model.qualityNow) { model.toSources() }
                 if model.target.title.kind == .series {
                     PlayerActionPill(symbol: "list.bullet", label: "Episodes") { model.toTitle() }
                 }

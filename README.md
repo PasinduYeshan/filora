@@ -128,14 +128,15 @@ language. No account with us, no ads, no tracking.
   like the last one you played first), or *From your account* (only a source
   already in your debrid account). When Filora picks, it passes over DTS and
   TrueHD audio unless External player is on. Back while it prepares shows the
-  list.
+  list, and *Choose source* beside Play opens the list without starting one.
 - **Sources that are easier to pick from.** An *In your account* label on
   releases ready to stream, and *Filter*, a panel with quality and audio
   language side by side, each choice showing how many sources it leaves.
 
-- **Other sources from the player.** The Back panel has *Other sources*: the
-  playing source is first, and the one you pick starts where you were. A
-  source that won't play offers *Pick another source*.
+- **Other sources from the player.** *Sources* under the seek bar (and *Other
+  sources* in the Back panel) opens the list with the playing source first; the
+  one you pick starts where you were, and Back carries on with the one playing.
+  A source that won't play offers *Pick another source*.
 
 - **Titles not out yet** stay off the rows. Search still finds them, with the
   release day on the poster, and their page says when they come out.
@@ -312,8 +313,9 @@ While playing, press OK, then choose the captions button to pick another track
 or *Off*. To keep them off, choose *Off* under Subtitles in
 Settings → Subtitles and audio.
 
-**The source I picked isn't right.** Press Back while playing and choose
-*Other sources*. The source you pick starts where you were.
+**The source I picked isn't right.** Choose *Sources* under the seek bar, or
+*Other sources* in the Back panel. The source you pick starts where you were.
+To pick before anything starts, use *Choose source* beside Play.
 
 **Is it the same as Stremio?** No. It uses some of the same public addons,
 such as Cinemeta, but is a separate app with its own library and player.

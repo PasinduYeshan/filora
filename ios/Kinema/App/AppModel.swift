@@ -38,7 +38,8 @@ enum Route: Hashable {
     case title(TitleRef)
     case resume(TitleRef)
     /// The sources of a film or episode. `autoPlay`: start the best one at once (next-episode countdown).
-    case sources(PlayTarget, autoPlay: Bool = false, fromStart: Bool = false)
+    /// `choose`: only the list, even when Play is set to start a source by itself.
+    case sources(PlayTarget, autoPlay: Bool = false, fromStart: Bool = false, choose: Bool = false)
     case category(Category, Kind?)
 }
 
