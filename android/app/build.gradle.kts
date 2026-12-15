@@ -13,8 +13,8 @@ android {
         applicationId = "com.yeshandev.kinematv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.0.0"
+        versionCode = providers.gradleProperty("filoraVersionCode").get().toInt()
+        versionName = providers.gradleProperty("filoraVersionName").get()
     }
 
     // Release signing only from the environment, so no key is ever in the repository.
@@ -66,6 +66,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -78,12 +79,9 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.ui)
-    implementation(libs.okhttp)
     implementation(libs.zxing.core)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
-    implementation(libs.kotlinx.serialization.json)
-    implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

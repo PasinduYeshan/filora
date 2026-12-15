@@ -1,0 +1,223 @@
+package com.yeshandev.kinematv.phone.ui
+
+import com.yeshandev.kinematv.data.episodeLabel
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.yeshandev.kinematv.model.Category
+import com.yeshandev.kinematv.model.Kind
+import com.yeshandev.kinematv.model.PlayTarget
+import com.yeshandev.kinematv.model.TitleRef
+import com.yeshandev.kinematv.phone.PhoneApp
+import com.yeshandev.kinematv.phone.R
+
+/** The bottom tabs, short nouns. */
+private enum class Tab(val label: String, val icon: Int) {
+    Home("Home", R.drawable.ic_home),
+    Movies("Movies", R.drawable.ic_movie),
+    Shows("Shows", R.drawable.ic_tv),
+    Watchlist("Watchlist", R.drawable.ic_bookmark),
+    Search("Search", R.drawable.ic_search),
+}
+
+/** The app: tabs at the bottom; a title, its sources and the player open over them. */
+@Composable
+fun PhoneRoot(app: PhoneApp) {
+    val nav = rememberNavController()
+    fun openTitle(ref: TitleRef) = nav.navigate(Routes.detail(Handoff.title(ref)))
+    fun openCategory(c: Category, kind: Kind?) = nav.navigate(Routes.category(Handoff.category(c), kind))
+    fun openSources(target: PlayTarget, fromStart: Boolean, from: String? = null, auto: Boolean = false) {
+        val key = Handoff.target(target)
+        if (auto) Handoff.autoPlay = key
+        nav.navigate(Routes.sources(key, fromStart)) { from?.let { popUpTo(it) { inclusive = true } } }
+    }
+
+    CompositionLocalProvider(LocalOpenSettings provides { page -> nav.navigate(Routes.settings(page)) }) {
+        NavHost(nav, startDestination = Routes.TABS, modifier = Modifier.fillMaxSize().background(Palette.background)) {
+            composable(Routes.TABS) {
+                Tabs(app, ::openTitle, ::openCategory, onSettings = { nav.navigate(Routes.SETTINGS) })
+            }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(app, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.SETTINGS_PAGE) { entry ->
+                SettingsScreen(app, onBack = { nav.popBackStack() }, startOn = entry.arguments?.getString("page"))
+            }
+            composable(Routes.DETAIL) { entry ->
+                val ref = entry.arguments?.getString("key")?.let(Handoff::title)
+                if (ref == null) {
+                    Gone(nav)
+                    return@composable
+                }
+                TitleScreen(
+                    app,
+                    ref,
+                    onBack = { nav.popBackStack() },
+                    onPlay = { target, fromStart -> openSources(target, fromStart) },
+                    onOpenTitle = ::openTitle,
+                )
+            }
+            composable(Routes.SOURCES) { entry ->
+                val key = entry.arguments?.getString("key")
+                val target = key?.let(Handoff::target)
+                if (key == null || target == null) {
+                    Gone(nav)
+                    return@composable
+                }
+                val fromStart = entry.arguments?.getString("start") == "start"
+                // Read once: the countdown's start, and the source the player left.
+                val auto = rememberSaveable { (Handoff.autoPlay == key).also { if (it) Handoff.autoPlay = null } }
+                val switched = remember { Handoff.switched?.takeIf { it.key == key }?.also { Handoff.switched = null } }
+                val heading = listOfNotNull(target.title.name, episodeLabel(target.season, target.episode)).joinToString(" · ")
+                Page(heading, onBack = { nav.popBackStack() }) { SourcesScreen(
+                    app,
+                    target,
+                    onPlay = { request ->
+                        // The player takes the list's place; leaving it for other sources opens the list again.
+                        nav.navigate(Routes.player(Handoff.play(request))) { popUpTo(Routes.SOURCES) { inclusive = true } }
+                    },
+                    onSettings = { nav.navigate(Routes.settings("debrid")) },
+                    onBack = { nav.popBackStack() },
+                    autoPlay = auto,
+                    fromStart = fromStart,
+                    switched = switched,
+                ) }
+            }
+            composable(Routes.PLAYER) { entry ->
+                val key = entry.arguments?.getString("key")
+                val request = remember { key?.let(Handoff::play) }
+                if (key == null || request == null) {
+                    Gone(nav)
+                    return@composable
+                }
+                DisposableEffect(key) { onDispose { if (nav.currentBackStackEntry?.id != entry.id) Handoff.dropPlay(key) } }
+                PlayerScreen(
+                    app,
+                    request,
+                    onExit = { nav.popBackStack() },
+                    onNext = { next, auto -> openSources(next, fromStart = true, from = Routes.PLAYER, auto = auto) },
+                    onSources = { stream, failed, failedKeys ->
+                        val targetKey = Handoff.target(request.target)
+                        Handoff.switched = Switched(targetKey, streamKey(stream), failed, failedKeys)
+                        nav.navigate(Routes.sources(targetKey, request.fromStart)) { popUpTo(Routes.PLAYER) { inclusive = true } }
+                    },
+                )
+            }
+            composable(Routes.CATEGORY) { entry ->
+                val category = entry.arguments?.getString("key")?.let(Handoff::category)
+                if (category == null) {
+                    Gone(nav)
+                    return@composable
+                }
+                val kind = entry.arguments?.getString("kind")?.let { k -> Kind.entries.firstOrNull { it.name == k } }
+                Page(category.label, onBack = { nav.popBackStack() }) {
+                    CategoryScreen(app, category, kind, ::openTitle)
+                }
+            }
+        }
+    }
+}
+
+/** Opens one settings page by name, such as "catalog", from anywhere under [PhoneRoot]. */
+val LocalOpenSettings = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/** A route whose objects are gone, as after Android closed the app in the background: back to where it was. */
+@Composable
+private fun Gone(nav: NavHostController) {
+    LaunchedEffect(Unit) { if (!nav.popBackStack()) nav.navigate(Routes.TABS) }
+}
+
+/** A page over the tabs: a back arrow and its name. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Palette.background)) {
+        TopAppBar(
+            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = { IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, contentDescription = "Back") } },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
+        )
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category, Kind?) -> Unit, onSettings: () -> Unit) {
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    val homeList = rememberLazyListState()
+    val movieList = rememberLazyListState()
+    val showList = rememberLazyListState()
+    Scaffold(
+        containerColor = Palette.background,
+        topBar = {
+            if (tab != Tab.Search) {
+                TopAppBar(
+                    title = { if (tab == Tab.Home) Wordmark() else Text(tab.label) },
+                    actions = { IconButton(onClick = onSettings) { AppIcon(R.drawable.ic_settings, contentDescription = "Settings") } },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
+                )
+            }
+        },
+        bottomBar = {
+            NavigationBar(containerColor = Palette.surface) {
+                Tab.entries.forEach { t ->
+                    NavigationBarItem(
+                        selected = t == tab,
+                        onClick = { tab = t },
+                        icon = { AppIcon(t.icon, contentDescription = null) },
+                        label = { Text(t.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Palette.accentHigh,
+                            selectedTextColor = Palette.accentHigh,
+                            indicatorColor = Palette.accentWash,
+                            unselectedIconColor = Palette.muted,
+                            unselectedTextColor = Palette.muted,
+                        ),
+                    )
+                }
+            }
+        },
+        contentWindowInsets = WindowInsets(0),
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            when (tab) {
+                Tab.Home -> HomeScreen(app, open, openCategory, homeList)
+                Tab.Movies -> BrowseScreen(app, Kind.Movie, open, movieList)
+                Tab.Shows -> BrowseScreen(app, Kind.Series, open, showList)
+                Tab.Watchlist -> WatchlistScreen(app, open, onBrowse = { tab = Tab.Movies })
+                Tab.Search -> Box(Modifier.fillMaxSize().statusBarsPadding()) { SearchScreen(app, open, openCategory) }
+            }
+        }
+    }
+}

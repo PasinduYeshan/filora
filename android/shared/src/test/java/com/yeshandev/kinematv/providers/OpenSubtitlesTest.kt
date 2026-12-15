@@ -88,6 +88,7 @@ class OpenSubtitlesFlowTest {
         linkHost = server.hostName,
         linkHttps = false,
         spacingMs = 0,
+        userAgent = "KinemaTV v2.0.0",
     )
 
     @Test

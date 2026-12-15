@@ -566,8 +566,9 @@ fun PlayerScreen(
     LaunchedEffect(target) {
         val d = runCatching { app.catalog.around(target.title, target.season, target.episode) }.getOrNull() ?: return@LaunchedEffect
         detail = d
-        if (target.season == null || target.episode == null) return@LaunchedEffect
-        next = d.episodeAfter(target.season, target.episode)?.let { PlayTarget(target.title, it.season, it.episode) }
+        val s = target.season ?: return@LaunchedEffect
+        val e = target.episode ?: return@LaunchedEffect
+        next = d.episodeAfter(s, e)?.let { PlayTarget(target.title, it.season, it.episode) }
     }
 
     DisposableEffect(player) {

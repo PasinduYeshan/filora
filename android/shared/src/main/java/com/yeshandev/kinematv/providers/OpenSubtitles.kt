@@ -1,6 +1,5 @@
 package com.yeshandev.kinematv.providers
 
-import com.yeshandev.kinematv.BuildConfig
 import com.yeshandev.kinematv.data.Http
 import com.yeshandev.kinematv.data.ProviderException
 import com.yeshandev.kinematv.data.arr
@@ -59,6 +58,8 @@ class OpenSubtitles(
     private val linkHost: String = LINK_HOST,
     private val linkHttps: Boolean = true,
     private val spacingMs: Long = 200,
+    /** Sent with every request, as OpenSubtitles asks: the app's name and version. */
+    private val userAgent: String = "KinemaTV",
 ) {
     private class Session(val token: String, val vip: Boolean, val forLogin: Int, val allowance: Allowance)
 
@@ -113,7 +114,7 @@ class OpenSubtitles(
         val remaining = reply["remaining"].long()?.toInt()
         // The link host receives no key or token.
         val bytes = Http.executeBytes(
-            Request.Builder().url(link).header("User-Agent", USER_AGENT).build(),
+            Request.Builder().url(link).header("User-Agent", userAgent).build(),
             NAME,
             maxBytes = MAX_SUBTITLE_BYTES,
         )
@@ -170,7 +171,7 @@ class OpenSubtitles(
         }
         builder
             .header("Api-Key", key)
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", userAgent)
             .header("Accept", "application/json")
         if (s != null) builder.header("Authorization", "Bearer ${s.token}")
         val reply = Http.execute(builder.build(), NAME)
@@ -212,7 +213,6 @@ class OpenSubtitles(
         private const val MAX_ITEMS = 500
         private const val MAX_FILES_PER_ITEM = 32
         private val JSON = "application/json".toMediaType()
-        val USER_AGENT = "KinemaTV v${BuildConfig.VERSION_NAME}"
 
         /** Accepts `host`, `https://host` or `https://host/`, only for the two API hosts. */
         fun allowedApiHost(raw: String): String? {

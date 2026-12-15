@@ -70,7 +70,7 @@ fun ResumeScreen(
     }
     val d = detail
     val episode = d?.episodes?.firstOrNull { it.season == target.season && it.episode == target.episode }
-    val next = if (target.season != null && target.episode != null) d?.episodeAfter(target.season, target.episode) else null
+    val next = target.season?.let { s -> target.episode?.let { e -> d?.episodeAfter(s, e) } }
     val nextTarget = next?.let { PlayTarget(ref, it.season, it.episode) }
     val progress = library.entry(ref.id, target.season, target.episode)
     val resumable = progress != null && !progress.watched && progress.positionMs > 0

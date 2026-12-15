@@ -1,5 +1,7 @@
 package com.yeshandev.kinematv.ui
 
+import com.yeshandev.kinematv.data.continuePoint
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.border

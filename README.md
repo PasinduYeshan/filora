@@ -8,8 +8,8 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20for%20TV-7F52FF?logo=kotlin&logoColor=white)
 
 **A free, open-source Android TV and Google TV app for movies and series that
-plays through your own Real-Debrid, AllDebrid or TorBox account**, with a native iPad
-app alongside it. It remembers the
+plays through your own Real-Debrid, AllDebrid or TorBox account**, with an Android
+phone app and a native iPad app alongside it. It remembers the
 version you picked, never plays a guessed file, and turns on subtitles in your
 language. No account with us, no ads, no tracking.
 
@@ -32,6 +32,7 @@ language. No account with us, no ads, no tracking.
 - [New in 2.0](#new-in-20)
 - [New in 1.2](#new-in-12)
 - [Also in the app](#also-in-the-app)
+- [On Android phones](#on-android-phones)
 - [On iPad](#on-ipad)
 - [What it doesn't do](#what-it-doesnt-do)
 - [Install](#install)
@@ -179,6 +180,24 @@ Every feature, with pictures, is on the
 [features page](https://filora.yeshandev.com/features/); what changed in
 each version is in [Releases](https://github.com/PasinduYeshan/filora/releases).
 
+## On Android phones
+
+The TV app answers only the remote, so on a phone it ignores taps. Phones have
+their own app, `filora-phone.apk`, built from the same code with a touch UI:
+tabs at the bottom (Home, Movies, Shows, Watchlist, Search), the same title
+pages, sources and rules, and a player that turns sideways, with tap for the
+controls and a double tap on either side to go back or on 10 seconds. Keys are
+typed or pasted in Settings and stay on the phone, encrypted with an Android
+Keystore key. It runs on Android 7.0 (API 24) or later.
+
+<img src="docs/media/phone.gif" width="320" alt="Filora on an Android phone: Home with category chips, Movies with Genre, Year, Rating and Language filters, a locked Year filter explaining it needs a TMDB key, Search with category tiles, and Watchlist's history">
+
+**Install:** on the phone, open
+`github.com/PasinduYeshan/filora/releases/latest/download/filora-phone.apk`,
+allow your browser to install apps when Android asks, and open the file. It
+updates itself from **Settings → About**, as the TV app does. The phone app and
+the TV app have separate libraries; nothing is shared between them.
+
 ## On iPad
 
 The iPad app is native Swift and SwiftUI, in `ios/`, with the same rules as
@@ -215,7 +234,8 @@ library and keys are kept. The app ID must be one of yours, since
   Real-Debrid, AllDebrid or TorBox account.
 - **No Play Store.** You sideload the APK (see [Install](#install)).
 - **No sync.** Your library and tokens stay on one TV and are not backed up.
-- **No touch UI.** It may install on a phone, but it is built for the remote.
+- **No touch in the TV app.** It answers the remote only; on a phone, install
+  the [phone app](#on-android-phones).
 - **No DTS or TrueHD in the built-in player** on TVs that can't decode them.
   Use an external player such as VLC or Kodi for those.
 
@@ -227,7 +247,8 @@ model and Filora's version from Settings → About.
 
 Install the APK from
 [GitHub Releases](https://github.com/PasinduYeshan/filora/releases/latest).
-For the iPad, see [On iPad](#on-ipad).
+For a phone, see [On Android phones](#on-android-phones); for the iPad, see
+[On iPad](#on-ipad).
 It runs on Android TV and Google TV 7.0 (API 24) or later, on ARM (32 and
 64-bit) and x86_64.
 
@@ -305,7 +326,8 @@ Needs: JDK 17 and the Android SDK (platform 36). It's a plain Gradle build,
 so Android Studio alone is enough.
 
 ```sh
-cd android && ./gradlew :app:assembleRelease
+cd android && ./gradlew :app:assembleRelease    # the TV app
+cd android && ./gradlew :phone:assembleRelease  # the phone app
 ```
 
 Install the release build when testing on a TV: a debug build of a Compose
@@ -324,7 +346,7 @@ address each time.
 Tests:
 
 ```sh
-(cd android && ./gradlew :app:testDebugUnitTest)  # rules, parsers, debrid flows (mock server), cache
+(cd android && ./gradlew testDebugUnitTest)  # rules, parsers, debrid flows (mock server), cache
 ```
 
 **iPad.** The iPad app is native Swift and SwiftUI, in `ios/` (iPadOS 18 or
@@ -346,14 +368,16 @@ Conventions for the code, UI, privacy, GIFs and releases are in
 
 ## How it works
 
-The app is plain Kotlin, in four layers:
+The apps are plain Kotlin, in four layers. The TV app (`android/app`) and the
+phone app (`android/phone`) each have their own UI; the other three layers are
+one module, `android/shared`, that both use:
 
 | Layer | Where | What |
 | --- | --- | --- |
-| UI | `android/app/.../ui` | Kotlin, Compose for TV: tabs, title page, sources, player, settings |
-| Providers | `android/app/.../providers` | One class per service (see [docs/provider-protocols.md](docs/provider-protocols.md)) |
-| Data | `android/app/.../data` | Catalog (primary + enrichment), playback resolver, library (JSON file), settings, Keystore-encrypted tokens |
-| Rules | `android/app/.../core` | File choice, release ranking, next and continue episode, watched threshold, track labels and carry-over, subtitle ranking and file hash. No network. |
+| UI | `android/app/.../ui`, `android/phone/.../ui` | Compose for TV on the TV, Material 3 on the phone: tabs, title page, sources, player, settings |
+| Providers | `android/shared/.../providers` | One class per service (see [docs/provider-protocols.md](docs/provider-protocols.md)) |
+| Data | `android/shared/.../data` | Catalog (primary + enrichment), playback resolver, library (JSON file), settings, Keystore-encrypted tokens |
+| Rules | `android/shared/.../core` | File choice, release ranking, next and continue episode, watched threshold, track labels and carry-over, subtitle ranking and file hash. No network. |
 
 Some rules it holds to:
 
