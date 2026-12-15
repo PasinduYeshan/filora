@@ -49,8 +49,8 @@
         <li><a class="t3" href="#watch"><b>Watch</b><span>The player and subtitles</span></a></li>
         <li><a class="t4" href="#pick-up"><b>Pick up</b><span>Resume, Watchlist, history</span></a></li>
         <li><a class="t5" href="#set-up"><b>Set up</b><span>Keys from your phone</span></a></li>
-        <li><a class="t6" href="#whats-new"><span class="new">2.0</span><b>What's new</b><span>Each release at a glance</span></a></li>
-        <li><a class="t8" href="#under-the-hood"><b>Under the hood</b><span>Open source, TV and iPad</span></a></li>
+        <li><a class="t6" href="#whats-new"><span class="new">2.1</span><b>What's new</b><span>Each release at a glance</span></a></li>
+        <li><a class="t8" href="#under-the-hood"><b>Under the hood</b><span>Open source, TV, phone and iPad</span></a></li>
       </ul>
     </div>
   </section>
@@ -161,7 +161,7 @@
           <div class="tv"><div class="screen"><img src="/img/play-choice.webp" width="1600" height="900" loading="lazy" alt="Settings, Playback, When you press Play: Show the list, Best 4K, Best 1080p (ticked, the best source up to 1080p) and From your account"></div></div>
           <div>
             <h3>When you press Play <span class="new">1.2</span></h3>
-            <p style="margin-top:10px">Settings › Playback chooses what Play does: <i>Show the list</i>; <i>Best 4K</i> or <i>Best 1080p</i>, the best source up to that quality (the release like the last one you played comes first); or <i>From your account</i>, a source already in your debrid account, with the list when there is none. Releases with DTS or TrueHD audio are passed over unless an external player is on. Press Back while it prepares to pick one yourself.</p>
+            <p style="margin-top:10px">Settings › Playback chooses what Play does: <i>Show the list</i>; <i>Best 4K</i> or <i>Best 1080p</i>, the best source up to that quality (the release like the last one you played comes first); or <i>From your account</i>, a source already in your debrid account, with the list when there is none. Releases with DTS or TrueHD audio are passed over unless an external player is on. Press Back while it prepares to pick one yourself, or use <i>Choose source</i> beside Play <span class="new">2.1</span>, which opens the list and starts nothing.</p>
           </div>
         </div>
       </div>
@@ -178,7 +178,7 @@
           <div class="tv"><div class="screen"><img src="/img/panel.webp" width="1280" height="720" loading="lazy" alt="Title panel over a paused episode of Percy Jackson and the Olympians with Resume playing, Play from beginning, Next episode, Other sources and Episodes and more"></div></div>
           <div>
             <h3>A player for the remote</h3>
-            <p style="margin-top:10px">Back while playing pauses and opens the title panel: <i>Resume playing</i>, <i>Play from beginning</i>, <i>Next episode</i>, <i>Other sources</i> and <i>Episodes and more</i>. Back again leaves the player for the title's page, with your place saved. Media keys work too.</p>
+            <p style="margin-top:10px">Back while playing pauses and opens the title panel: <i>Resume playing</i>, <i>Play from beginning</i>, <i>Next episode</i>, <i>Other sources</i> and <i>Episodes and more</i>. Back again leaves the player for the title's page, with your place saved. Under the seek bar, labelled actions say what is set: <i>Subtitles and audio</i>, <i>Speed</i>, <i>Sources</i> and, for a series, <i>Episodes</i>. Media keys work too.</p>
             <div class="scroll" style="margin-top:14px">
               <table class="keys">
                 <thead><tr><th>Where</th><th>Key</th><th>Does</th></tr></thead>
@@ -196,7 +196,7 @@
         </div>
         <div class="item" id="other-sources">
           <h3>Other sources, without losing your place <span class="new">1.2</span></h3>
-          <p>Wrong language, or not the picture you hoped for? <i>Other sources</i> in the title panel opens the list with the playing source first, and the one you pick starts where you were. If a source won't play on your TV, <i>Pick another source</i> opens the list with that one marked.</p>
+          <p>Wrong language, or not the picture you hoped for? <i>Sources</i> under the seek bar <span class="new">2.1</span>, or <i>Other sources</i> in the title panel, opens the list with the playing source first, and the one you pick starts where you were. Back carries on with the one that was playing. If a source won't play on your TV, <i>Pick another source</i> opens the list with that one marked.</p>
         </div>
         <div class="item" id="next-source">
           <h3>Tries another source by itself <span class="new">2.0</span></h3>
@@ -205,6 +205,14 @@
         <div class="item" id="ends-at">
           <h3>Ends at <span class="new">2.0</span></h3>
           <p>The controls show the time the video ends, across from the title, and the Back panel shows it after the time left (<i>22 min left · Ends at 23:54</i>). It moves later while you pause, in your TV's 12- or 24-hour clock.</p>
+        </div>
+        <div class="item" id="playback-speed">
+          <h3>Playback speed <span class="new">2.1</span></h3>
+          <p><i>Speed</i>, under the seek bar, goes from 0.25× to 2× in steps of 0.05, with quick choices for 0.5×, Normal, 1.25×, 1.5× and 2×. The sound keeps its pitch, <i>Ends at</i> counts the speed in, and the next episode keeps it; a new title starts at Normal.</p>
+        </div>
+        <div class="item" id="reconnect">
+          <h3>Rides out a dropped connection <span class="new">2.1</span></h3>
+          <p>When the connection drops mid-video, the player tries again from the same place three times, 1, 3 and 6 seconds apart, with a <i>Connection lost</i> note, and only then shows what went wrong.</p>
         </div>
         <div class="item" id="loading">
           <h3>A loading screen <span class="new">2.0</span></h3>
@@ -306,6 +314,10 @@
           <h3>Real-Debrid, AllDebrid or TorBox</h3>
           <p>Filora plays only through your own debrid account. It checks the key when you add it and shows <i>Connected</i>. Each service keeps its own key, so you can switch between them in Settings without adding it again.</p>
         </div>
+        <div class="item" id="updates">
+          <h3>Check for updates <span class="new">2.1</span></h3>
+          <p>Settings › About has <i>Check for updates</i>. Filora asks GitHub only when you press it, shows what's new, checks the download against the checksum GitHub lists and the key it was signed with, and Android asks you to confirm before it installs. Your library, keys and settings stay.</p>
+        </div>
         <div class="item" id="keys">
           <h3>Your keys stay on the TV</h3>
           <p>Tokens are encrypted with an Android Keystore key and sent only to the service they belong to. Nothing is backed up. The playable link is held in memory only.</p>
@@ -319,6 +331,21 @@
       <h2 id="new-title">What's new</h2>
       <p>Each release installs over the last and keeps your settings, places and Watchlist. Full notes are on <a href="https://github.com/PasinduYeshan/filora/releases">GitHub</a>.</p>
       <ol class="releases">
+        <li>
+          <div class="ver">2.1<small>December 2026</small></div>
+          <div>
+            <p>Filora for Android phones, playback speed, TorBox, Check for updates, a <i>Sources</i> button in the player and <i>Choose source</i> beside Play. Filora for iPad 1.1 comes with it, with the same speed, TorBox and source choices.</p>
+            <ul>
+              <li><a href="#android-phone">Android phones</a></li>
+              <li><a href="#playback-speed">Playback speed</a></li>
+              <li><a href="#other-sources">Sources in the player</a></li>
+              <li><a href="#play-best">Choose source</a></li>
+              <li><a href="#debrid">TorBox</a></li>
+              <li><a href="#updates">Check for updates</a></li>
+              <li><a href="#reconnect">Dropped connections</a></li>
+            </ul>
+          </div>
+        </li>
         <li>
           <div class="ver">2.0<small>December 2026</small></div>
           <div>
@@ -404,7 +431,11 @@
         </div>
         <div class="item" id="devices">
           <h3>Runs on</h3>
-          <p>Android TV and Google TV 7.0 (API 24) or newer, on ARM (32 and 64-bit) and x86_64. Built for the TV and its remote, not for touch.</p>
+          <p>Android TV and Google TV 7.0 (API 24) or newer, on ARM (32 and 64-bit) and x86_64. Built for the TV and its remote; phones get their own app.</p>
+        </div>
+        <div class="item" id="android-phone">
+          <h3>And on Android phones</h3>
+          <p>Phones get their own app, <code>filora-phone.apk</code>, built from the same code with a touch UI: tabs at the bottom, the same title pages, sources and rules, and a player that turns sideways. Tap for the controls, double-tap a side to skip 10 seconds. Android 7.0 or newer. <a href="/guide/#android-phone">How to install it</a>. <a class="code" href="https://github.com/PasinduYeshan/filora/tree/main/android/phone">android/phone</a></p>
         </div>
         <div class="item" id="ipad">
           <h3>And on iPad</h3>

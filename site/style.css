@@ -111,6 +111,11 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.3; }
 /* The iPad: a rounder, thicker bezel and its own shape */
 .tv.ipad .screen { border-width: clamp(8px, 1.1vw, 14px); border-radius: 22px; }
 .tv.ipad .screen img { aspect-ratio: 1180 / 820; }
+/* The phone: tall, round and narrow */
+.tv.phone .screen { border-width: clamp(6px, 0.8vw, 10px); border-radius: 28px; }
+.tv.phone .screen img { aspect-ratio: 540 / 1200; }
+.trio.phones .tv { width: 100%; max-width: 290px; margin: 0 auto; }
+.trio.phones figure { max-width: 320px; justify-self: center; }
 .tv.stand::after {
   content: ""; display: block; margin: 0 auto; width: 26%; height: 10px;
   background: linear-gradient(#1c1d22, #0d0d10); border-radius: 0 0 8px 8px;
