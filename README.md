@@ -207,8 +207,8 @@ your language. It has the same tabs, title pages and player, made for touch,
 with Picture in Picture, AirPlay and lock-screen controls, and your keys stay
 in the iPad's Keychain. It needs iPadOS 18 or later.
 
-**Install:** download `filora-ipad-1.0.0.ipa` from the
-[iPad release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.0.0)
+**Install:** download `filora-ipad-1.1.0.ipa` from the
+[iPad release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.1.0)
 and install it with [AltStore](https://altstore.io) or
 [Sideloadly](https://sideloadly.io), which sign it with your own Apple ID.
 With a free Apple ID the app has to be signed again every 7 days (AltStore can
