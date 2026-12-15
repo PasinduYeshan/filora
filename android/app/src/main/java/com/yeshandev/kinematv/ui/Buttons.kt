@@ -49,11 +49,13 @@ fun Button(
 fun OutlinedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     colors: ButtonColors = OutlinedButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
     content: @Composable RowScope.() -> Unit,
 ) = androidx.tv.material3.OutlinedButton(
     onClick = onClick,
     modifier = modifier,
+    enabled = enabled,
     scale = OutlinedButtonDefaults.scale(focusedScale = FOCUS_GROWTH),
     colors = colors,
     content = content,

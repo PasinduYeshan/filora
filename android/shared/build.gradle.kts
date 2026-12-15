@@ -33,6 +33,7 @@ kotlin {
 dependencies {
     implementation(libs.androidx.core.ktx)
     api(libs.media3.common)
+    implementation(libs.media3.exoplayer)
     api(libs.okhttp)
     api(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.android)

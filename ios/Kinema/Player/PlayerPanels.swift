@@ -246,3 +246,44 @@ struct PlayerErrorScreen: View {
         }
     }
 }
+
+/**
+ * Subtitle timing in a card at the top, over the video, so the subtitles along the
+ * bottom can be watched as they move. Each tap moves them 0.25 s; Back to 0 undoes it all.
+ */
+struct PlayerTimingCard: View {
+    let model: PlayerModel
+
+    var body: some View {
+        let offset = model.subtitleOffsetMs
+        let subtitlesOn = model.labels(.subtitle).contains { $0.track.selected }
+        VStack(spacing: 12) {
+            Text("Subtitle timing").font(.headline).foregroundStyle(Palette.text)
+            HStack(spacing: Spacing.buttons) {
+                Button("Earlier") { model.stepSubtitleOffset(-1) }
+                    .buttonStyle(.bordered).tint(.white)
+                    .disabled(offset <= -SubtitleOffset.maxMs)
+                Text(SubtitleOffset.label(offset))
+                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Palette.text)
+                    .frame(minWidth: 104)
+                    .contentTransition(.numericText())
+                Button("Later") { model.stepSubtitleOffset(1) }
+                    .buttonStyle(.bordered).tint(.white)
+                    .disabled(offset >= SubtitleOffset.maxMs)
+            }
+            Text(subtitlesOn ? "\(SubtitleOffset.describe(offset)) · 0.25 s a tap" : "Subtitles are off. Pick a track to see them move.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+            HStack(spacing: Spacing.buttons) {
+                Button("Back to 0") { model.setSubtitleOffset(0) }
+                    .disabled(offset == 0)
+                Button("Done") { model.showTiming = false }
+                    .buttonStyle(.borderedProminent).tint(Palette.accent)
+            }
+        }
+        .padding(16)
+        .background(Palette.panel.opacity(0.94), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.hairline))
+        .accessibilityElement(children: .contain)
+    }
+}
