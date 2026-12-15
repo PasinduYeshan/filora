@@ -18,7 +18,9 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MultipartBody
 import okhttp3.Request
+import okhttp3.RequestBody
 
 /** One file in a debrid job. Identity across preparations is hash + path + size. */
 data class DebridFile(val id: String, val path: String, val size: Long)
@@ -60,23 +62,40 @@ private fun mediaUrl(value: String?, service: String): String {
 }
 
 private abstract class BearerClient(private val token: () -> String?, protected val base: HttpUrl) : DebridClient {
-    protected suspend fun send(path: String, form: FormBody? = null): String {
+    /**
+     * [tokenParam] also puts the token in that query parameter, for a service
+     * that asks for it there. Such a URL is never logged or kept.
+     */
+    protected suspend fun send(path: String, body: RequestBody? = null, tokenParam: String? = null): String {
+        val reply = exchange(path, body, tokenParam)
+        if (reply.code in 200..299) return reply.body
+        throw failure(reply.code, reply.body)
+    }
+
+    /** One request, whatever the reply's status. */
+    protected suspend fun exchange(path: String, body: RequestBody? = null, tokenParam: String? = null): Http.Reply {
         // Printable ASCII only: OkHttp refuses other header characters with a message that may quote the value.
         val t = token()?.trim()?.takeIf { it.isNotEmpty() && it.all { c -> c in '!'..'~' } }
             ?: throw ProviderException.CredentialRejected(name)
+        val url = base.newBuilder()
+            .addPathSegments(path.substringBefore('?'))
+            .encodedQuery(path.substringAfter('?', "").ifEmpty { null })
+            .apply { if (tokenParam != null) addQueryParameter(tokenParam, t) }
+            .build()
         val request = Request.Builder()
-            .url(base.newBuilder().addPathSegments(path.substringBefore('?')).encodedQuery(path.substringAfter('?', "").ifEmpty { null }).build())
+            .url(url)
             .header("Authorization", "Bearer $t")
             .header("Accept", "application/json")
-            .apply { if (form != null) post(form) }
+            .apply { if (body != null) post(body) }
             .build()
-        val reply = Http.execute(request, name)
-        when (reply.code) {
-            in 200..299 -> return reply.body
-            401, 403 -> throw ProviderException.CredentialRejected(name)
-            429 -> throw ProviderException.RateLimited(name)
-            else -> throw ProviderException.Service(name, "error ${reply.code}")
-        }
+        return Http.execute(request, name)
+    }
+
+    /** The error for a reply outside 2xx. */
+    protected open fun failure(code: Int, body: String): ProviderException = when (code) {
+        401, 403 -> ProviderException.CredentialRejected(name)
+        429 -> ProviderException.RateLimited(name)
+        else -> ProviderException.Service(name, "error $code")
     }
 
     protected fun parse(body: String): JsonElement =
@@ -280,6 +299,141 @@ private class AllDebridImpl(token: () -> String?, base: HttpUrl) : BearerClient(
             }
         }
         throw ProviderException.Service(name, "the link isn't ready yet; try again shortly")
+    }
+}
+
+class TorBox(token: () -> String?, base: HttpUrl = "https://api.torbox.app/v1/api/".toHttpUrl()) :
+    DebridClient by TorBoxImpl(token, base)
+
+/**
+ * TorBox (api.torbox.app/v1/api). Every reply is an envelope:
+ * `{"success", "error": CODE, "detail", "data"}`. A torrent's files are listed
+ * once it is on TorBox's servers, so preparing waits for that.
+ */
+private class TorBoxImpl(token: () -> String?, base: HttpUrl) : BearerClient(token, base) {
+    override val name = "TorBox"
+
+    /** The service's error code when it is a plain code, else null. */
+    private fun code(body: String): String? = try {
+        json.parseToJsonElement(body)["error"].str()?.takeIf { ERROR_CODE.matches(it) }
+    } catch (e: Exception) {
+        null
+    }
+
+    override fun failure(code: Int, body: String): ProviderException = failure(status = code, code = code(body))
+
+    private fun failure(status: Int?, code: String?): ProviderException = when {
+        code in AUTH_CODES || (status == 401) || (status == 403 && code == null) -> ProviderException.CredentialRejected(name)
+        code == "RATE_LIMIT_EXCEEDED" || (status == 429 && code == null) -> ProviderException.RateLimited(name)
+        code in LIMIT_CODES -> ProviderException.Service(name, "your plan's download limit is reached for now")
+        code == "ACTIVE_LIMIT" -> ProviderException.Service(name, "too many active downloads in your account")
+        code == "PLAN_RESTRICTED_FEATURE" -> ProviderException.Service(name, "your plan doesn't include this")
+        code == "AUTH_UNAVAILABLE" -> ProviderException.Service(name, "can't check the key right now; try again shortly")
+        code != null -> ProviderException.Service(name, "request failed ($code)")
+        else -> ProviderException.Service(name, "error $status")
+    }
+
+    /** The envelope's `data` (null when it sends none); an unsuccessful envelope throws. */
+    private fun data(body: String): JsonElement? {
+        val root = parse(body)
+        if (root !is JsonObject) throw ProviderException.Malformed(name)
+        return when (root["success"].bool()) {
+            true -> root["data"]?.takeUnless { it is kotlinx.serialization.json.JsonNull }
+            false -> throw failure(null, root["error"].str()?.takeIf { ERROR_CODE.matches(it) })
+            null -> throw ProviderException.Malformed(name)
+        }
+    }
+
+    override suspend fun check() {
+        val user = data(send("user/me"))
+        if ((user["id"].long() ?: 0) <= 0) throw ProviderException.Malformed(name)
+    }
+
+    override suspend fun ready(): Set<String> {
+        // None (with an ITEM_NOT_FOUND note) when the account is empty.
+        val rows = data(send("torrents/mylist?files=false&limit=$ACCOUNT_ROWS"))?.let { it.arr() ?: throw ProviderException.Malformed(name) }
+            ?: return emptySet()
+        return rows.asSequence().take(ACCOUNT_ROWS)
+            .filter { it["download_finished"].bool() == true && it["download_present"].bool() == true }
+            .mapNotNull { it["hash"].str()?.takeIf { h -> HASH.matches(h) }?.lowercase() }
+            .toSet()
+    }
+
+    /** The account's torrent with this hash, read fresh, or null. */
+    private suspend fun find(hash: String): String? {
+        val rows = data(send("torrents/mylist?files=false&bypass_cache=true&limit=$ACCOUNT_ROWS"))?.arr() ?: return null
+        return rows.firstOrNull { it["hash"].str()?.lowercase() == hash.lowercase() }
+            ?.get("id").idString()?.takeIf { JOB_ID.matches(it) }
+    }
+
+    /** The files of a torrent on TorBox's servers; null while it isn't there yet. */
+    private fun files(torrent: JsonElement?): List<DebridFile>? {
+        if (torrent["download_finished"].bool() != true || torrent["download_present"].bool() != true) return null
+        val rows = torrent["files"].arr() ?: return null
+        if (rows.size > 4096) throw ProviderException.TooLarge(name)
+        val files = rows.map { r ->
+            val id = r["id"].idString()?.takeIf { (it.toLongOrNull() ?: -1) >= 0 } ?: throw ProviderException.Malformed(name)
+            val path = r["name"].str()?.takeIf { it.isNotEmpty() && it.length <= 4096 } ?: throw ProviderException.Malformed(name)
+            val size = r["size"].long()?.takeIf { it >= 0 } ?: throw ProviderException.Malformed(name)
+            DebridFile(id, path, size)
+        }
+        if (files.isEmpty()) return null
+        if (files.map { it.id }.toSet().size != files.size) throw ProviderException.Malformed(name)
+        return files
+    }
+
+    private suspend fun torrent(job: String): JsonElement =
+        data(send("torrents/myitem?id=$job&bypass_cache=true")) ?: throw ProviderException.FileNotFound(name)
+
+    private fun failed(torrent: JsonElement): Boolean {
+        val state = torrent["download_state"].str()?.lowercase() ?: return false
+        return state.startsWith("failed") || state == "error" || state == "missingfiles"
+    }
+
+    override suspend fun prepare(hash: String): Prepared {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("magnet", magnet(hash))
+            // Zipped torrents (100 files or more) would hide the files to pick from.
+            .addFormDataPart("allow_zip", "false")
+            .build()
+        val added = exchange("torrents/createtorrent", form)
+        val job = if (code(added.body) == "DUPLICATE_ITEM") {
+            // Already in the account: use that one.
+            find(hash)
+        } else {
+            if (added.code !in 200..299) throw failure(added.code, added.body)
+            data(added.body)["torrent_id"].idString()
+        }
+        // The job ID goes into request paths, so only a plain ID is accepted.
+        if (job == null || !JOB_ID.matches(job)) throw ProviderException.Malformed(name)
+        var stalled = false
+        repeat(POLLS) { attempt ->
+            val info = torrent(job)
+            if (failed(info)) throw ProviderException.Service(name, "this torrent failed")
+            files(info)?.let { return Prepared(name, hash, job, it) }
+            stalled = info["download_state"].str()?.lowercase()?.startsWith("stalled") == true
+            if (attempt < POLLS - 1) delay(1000)
+        }
+        throw ProviderException.Service(
+            name,
+            if (stalled) "no one is sharing this torrent right now; try another source" else "still downloading this torrent; try again shortly",
+        )
+    }
+
+    override suspend fun resolve(prepared: Prepared, file: DebridFile): String {
+        val info = torrent(prepared.jobId)
+        if (failed(info)) throw ProviderException.Service(name, "this torrent failed")
+        // Same ID, path and size as when it was prepared, or it is gone.
+        if (files(info)?.contains(file) != true) throw ProviderException.FileNotFound(name)
+        // The service asks for the key as a query parameter here, not only in the header.
+        val link = data(send("torrents/requestdl?torrent_id=${prepared.jobId}&file_id=${file.id}", tokenParam = "token"))
+        return mediaUrl(link.text(), name)
+    }
+
+    private companion object {
+        val ERROR_CODE = Regex("[A-Z_]{1,48}")
+        val AUTH_CODES = setOf("BAD_TOKEN", "NO_AUTH", "AUTH_ERROR")
+        val LIMIT_CODES = setOf("MONTHLY_LIMIT", "COOLDOWN_LIMIT", "DOWNLOAD_LIMIT_REACHED", "DAILY_BANDWIDTH_LIMIT_EXCEEDED")
     }
 }
 

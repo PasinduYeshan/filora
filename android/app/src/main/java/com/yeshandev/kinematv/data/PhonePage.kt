@@ -76,6 +76,7 @@ document.querySelectorAll('input[name=service]').forEach(function(r){r.addEventL
             if (debrid?.isSet == true) append("<span hidden id=\"saved-service\">").append(service.name).append("</span>")
             append("<ol data-service=\"RealDebrid\"><li>Open <a href=\"https://real-debrid.com/apitoken\">real-debrid.com/apitoken</a> and sign in</li><li>Copy your API token</li></ol>")
             append("<ol data-service=\"AllDebrid\"><li>Open <a href=\"https://alldebrid.com/apikeys\">alldebrid.com/apikeys</a> and sign in</li><li>Create a key and copy it</li></ol>")
+            append("<ol data-service=\"TorBox\"><li>Open <a href=\"https://torbox.app/settings\">torbox.app/settings</a> and sign in</li><li>Copy your API key</li></ol>")
         }
 
         val tmdb = by[KeyGroup.Tmdb]

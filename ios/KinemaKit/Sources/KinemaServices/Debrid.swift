@@ -67,22 +67,59 @@ private func parse(_ body: String, _ service: String) throws -> JSON {
     do { return try JSON.parse(body) } catch { throw ProviderException.malformed(service: service) }
 }
 
-/** Sends one request with the bearer token (BearerClient). */
-private func send(_ name: String, _ token: () -> String?, _ base: String, _ path: String, form: [(String, String)]? = nil) async throws -> String {
+/** A request's body: a URL-encoded form or a multipart one. */
+enum DebridBody {
+    case form([(String, String)])
+    case multipart([(String, String)])
+}
+
+/**
+ * Sends one request with the bearer token (BearerClient), whatever the reply's status.
+ * [tokenParam] also puts the token in that query parameter, for a service that
+ * asks for it there. Such a URL is never logged or kept.
+ */
+private func exchange(_ name: String, _ token: () -> String?, _ base: String, _ path: String, body: DebridBody? = nil, tokenParam: String? = nil) async throws -> Http.Reply {
     // Printable ASCII only, as header values must be.
     guard let t = token()?.trimmingCharacters(in: .whitespacesAndNewlines), isHeaderSafe(t) else {
         throw ProviderException.credentialRejected(service: name)
     }
-    guard let url = URL(string: base + path) else { throw ProviderException.malformed(service: name) }
+    var address = base + path
+    if let tokenParam { address += (path.contains("?") ? "&" : "?") + tokenParam + "=" + queryEncode(t) }
+    guard let url = URL(string: address) else { throw ProviderException.malformed(service: name) }
     let headers = ["Authorization": "Bearer \(t)", "Accept": "application/json"]
-    let request = form.map { HttpRequest.form(url, $0, headers: headers) } ?? HttpRequest(url: url, headers: headers)
-    let reply = try await Http.execute(request, service: name)
+    let request: HttpRequest
+    switch body {
+    case .form(let fields)?: request = HttpRequest.form(url, fields, headers: headers)
+    case .multipart(let fields)?: request = HttpRequest.multipart(url, fields, headers: headers)
+    case nil: request = HttpRequest(url: url, headers: headers)
+    }
+    return try await Http.execute(request, service: name)
+}
+
+/** Sends one request with the bearer token (BearerClient); a reply outside 2xx throws. */
+private func send(_ name: String, _ token: () -> String?, _ base: String, _ path: String, form: [(String, String)]? = nil) async throws -> String {
+    let reply = try await exchange(name, token, base, path, body: form.map { .form($0) })
     switch reply.code {
     case 200...299: return reply.body
     case 401, 403: throw ProviderException.credentialRejected(service: name)
     case 429: throw ProviderException.rateLimited(service: name)
     default: throw ProviderException.service(service: name, detail: "error \(reply.code)")
     }
+}
+
+/** Percent-encodes everything but unreserved ASCII, for a query value. */
+private func queryEncode(_ text: String) -> String {
+    var out = ""
+    for b in text.utf8 {
+        switch b {
+        case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "0")...UInt8(ascii: "9"),
+             UInt8(ascii: "-"), UInt8(ascii: "_"), UInt8(ascii: "."), UInt8(ascii: "~"):
+            out.append(Character(UnicodeScalar(b)))
+        default:
+            out += String(format: "%%%02X", b)
+        }
+    }
+    return out
 }
 
 public final class RealDebrid: DebridClient {
@@ -315,6 +352,162 @@ public final class AllDebrid: DebridClient {
             }
         }
         throw ProviderException.service(service: name, detail: "the link isn't ready yet; try again shortly")
+    }
+}
+
+/**
+ * TorBox (api.torbox.app/v1/api). Every reply is an envelope:
+ * `{"success", "error": CODE, "detail", "data"}`. A torrent's files are listed
+ * once it is on TorBox's servers, so preparing waits for that.
+ */
+public final class TorBox: DebridClient {
+    public let name = "TorBox"
+    private let token: @Sendable () -> String?
+    private let base: String
+
+    public init(token: @escaping @Sendable () -> String?, base: String = "https://api.torbox.app/v1/api/") {
+        self.token = token
+        self.base = base.hasSuffix("/") ? base : base + "/"
+    }
+
+    private static let authCodes: Set<String> = ["BAD_TOKEN", "NO_AUTH", "AUTH_ERROR"]
+    private static let limitCodes: Set<String> = ["MONTHLY_LIMIT", "COOLDOWN_LIMIT", "DOWNLOAD_LIMIT_REACHED", "DAILY_BANDWIDTH_LIMIT_EXCEEDED"]
+
+    private func exchange(_ path: String, body: DebridBody? = nil, tokenParam: String? = nil) async throws -> Http.Reply {
+        try await KinemaServices.exchange(name, token, base, path, body: body, tokenParam: tokenParam)
+    }
+
+    private func send(_ path: String, body: DebridBody? = nil, tokenParam: String? = nil) async throws -> String {
+        let reply = try await exchange(path, body: body, tokenParam: tokenParam)
+        if (200...299).contains(reply.code) { return reply.body }
+        throw failure(reply.code, code(reply.body))
+    }
+
+    /** A plain error code (capital letters and underscores), else nil. */
+    private static func plain(_ code: String?) -> String? {
+        guard let code, (1...48).contains(code.utf8.count),
+              code.utf8.allSatisfy({ (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) || $0 == UInt8(ascii: "_") }) else { return nil }
+        return code
+    }
+
+    /** The service's error code when it is a plain code, else nil. */
+    private func code(_ body: String) -> String? {
+        let root: JSON? = try? JSON.parse(body)
+        return Self.plain(root["error"].str())
+    }
+
+    private func failure(_ status: Int?, _ code: String?) -> ProviderException {
+        if let code, Self.authCodes.contains(code) { return .credentialRejected(service: name) }
+        if status == 401 || (status == 403 && code == nil) { return .credentialRejected(service: name) }
+        if code == "RATE_LIMIT_EXCEEDED" || (status == 429 && code == nil) { return .rateLimited(service: name) }
+        guard let code else { return .service(service: name, detail: "error \(status ?? 0)") }
+        if Self.limitCodes.contains(code) { return .service(service: name, detail: "your plan's download limit is reached for now") }
+        switch code {
+        case "ACTIVE_LIMIT": return .service(service: name, detail: "too many active downloads in your account")
+        case "PLAN_RESTRICTED_FEATURE": return .service(service: name, detail: "your plan doesn't include this")
+        case "AUTH_UNAVAILABLE": return .service(service: name, detail: "can't check the key right now; try again shortly")
+        default: return .service(service: name, detail: "request failed (\(code))")
+        }
+    }
+
+    /** The envelope's `data` (nil when it sends none); an unsuccessful envelope throws. */
+    private func data(_ body: String) throws -> JSON? {
+        let root: JSON? = try parse(body, name)
+        guard case .object? = root else { throw ProviderException.malformed(service: name) }
+        switch root["success"].bool() {
+        case true?:
+            if case .null? = root["data"] { return nil }
+            return root["data"]
+        case false?:
+            throw failure(nil, Self.plain(root["error"].str()))
+        case nil:
+            throw ProviderException.malformed(service: name)
+        }
+    }
+
+    public func check() async throws {
+        let user = try data(try await send("user/me"))
+        if (user["id"].long() ?? 0) <= 0 { throw ProviderException.malformed(service: name) }
+    }
+
+    public func ready() async throws -> Set<String> {
+        // None (with an ITEM_NOT_FOUND note) when the account is empty.
+        guard let list = try data(try await send("torrents/mylist?files=false&limit=\(ACCOUNT_ROWS)")) else { return [] }
+        guard let rows = list.arr() else { throw ProviderException.malformed(service: name) }
+        return Set(rows.prefix(ACCOUNT_ROWS)
+            .filter { $0["download_finished"].bool() == true && $0["download_present"].bool() == true }
+            .compactMap { r in r["hash"].str().flatMap { isInfoHash($0) ? $0.lowercased() : nil } })
+    }
+
+    /** The account's torrent with this hash, read fresh, or nil. */
+    private func find(_ hash: String) async throws -> String? {
+        guard let rows = try data(try await send("torrents/mylist?files=false&bypass_cache=true&limit=\(ACCOUNT_ROWS)")).arr() else { return nil }
+        return rows.first { $0["hash"].str()?.lowercased() == hash.lowercased() }?["id"].idString()
+    }
+
+    /** The files of a torrent on TorBox's servers; nil while it isn't there yet. */
+    private func files(_ torrent: JSON?) throws -> [DebridFile]? {
+        guard torrent["download_finished"].bool() == true, torrent["download_present"].bool() == true,
+              let rows = torrent["files"].arr() else { return nil }
+        if rows.count > 4096 { throw ProviderException.tooLarge(service: name) }
+        let files = try rows.map { r -> DebridFile in
+            guard let id = r["id"].idString(), (Int(id) ?? -1) >= 0 else { throw ProviderException.malformed(service: name) }
+            guard let path = r["name"].str(), !path.isEmpty, path.count <= 4096 else { throw ProviderException.malformed(service: name) }
+            guard let size = r["size"].long(), size >= 0 else { throw ProviderException.malformed(service: name) }
+            return DebridFile(id: id, path: path, size: UInt64(size))
+        }
+        if files.isEmpty { return nil }
+        if Set(files.map(\.id)).count != files.count { throw ProviderException.malformed(service: name) }
+        return files
+    }
+
+    private func torrent(_ job: String) async throws -> JSON {
+        guard let info = try data(try await send("torrents/myitem?id=\(job)&bypass_cache=true")) else {
+            throw ProviderException.fileNotFound(service: name)
+        }
+        return info
+    }
+
+    private func failed(_ torrent: JSON) -> Bool {
+        guard let state = torrent["download_state"].str()?.lowercased() else { return false }
+        return state.hasPrefix("failed") || state == "error" || state == "missingfiles"
+    }
+
+    public func prepare(_ hash: String) async throws -> Prepared {
+        // Zipped torrents (100 files or more) would hide the files to pick from.
+        let added = try await exchange("torrents/createtorrent", body: .multipart([("magnet", magnet(hash)), ("allow_zip", "false")]))
+        let job: String?
+        if code(added.body) == "DUPLICATE_ITEM" {
+            // Already in the account: use that one.
+            job = try await find(hash)
+        } else {
+            if !(200...299).contains(added.code) { throw failure(added.code, code(added.body)) }
+            job = try data(added.body)["torrent_id"].idString()
+        }
+        // The job ID goes into request paths, so only a plain ID is accepted.
+        guard let job, isJobId(job) else { throw ProviderException.malformed(service: name) }
+        var stalled = false
+        for attempt in 0..<POLLS {
+            let info = try await torrent(job)
+            if failed(info) { throw ProviderException.service(service: name, detail: "this torrent failed") }
+            if let files = try files(info) { return Prepared(service: name, hash: hash, jobId: job, files: files) }
+            stalled = info["download_state"].str()?.lowercased().hasPrefix("stalled") == true
+            if attempt < POLLS - 1 { try await pollPause(1) }
+        }
+        throw ProviderException.service(
+            service: name,
+            detail: stalled ? "no one is sharing this torrent right now; try another source" : "still downloading this torrent; try again shortly"
+        )
+    }
+
+    public func resolve(_ prepared: Prepared, file: DebridFile) async throws -> String {
+        let info = try await torrent(prepared.jobId)
+        if failed(info) { throw ProviderException.service(service: name, detail: "this torrent failed") }
+        // Same ID, path and size as when it was prepared, or it is gone.
+        guard try files(info)?.contains(file) == true else { throw ProviderException.fileNotFound(service: name) }
+        // The service asks for the key as a query parameter here, not only in the header.
+        let link = try data(try await send("torrents/requestdl?torrent_id=\(prepared.jobId)&file_id=\(file.id)", tokenParam: "token"))
+        return try mediaUrl(link.text(), name)
     }
 }
 

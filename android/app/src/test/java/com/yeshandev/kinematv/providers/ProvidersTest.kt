@@ -254,6 +254,172 @@ class AllDebridFlowTest {
     }
 }
 
+class TorBoxFlowTest {
+    private lateinit var server: MockWebServer
+
+    @Before fun start() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After fun stop() = server.close()
+
+    private fun reply(body: String, code: Int = 200) = server.enqueue(MockResponse.Builder().code(code).body(body).build())
+
+    private fun ok(data: String) = reply("""{"success":true,"error":null,"detail":"ok","data":$data}""")
+
+    private fun tb() = TorBox({ "key+/1" }, server.url("/v1/api/"))
+
+    private val files = """[{"id":0,"name":"Show.S01/Show.S01E01.mkv","short_name":"Show.S01E01.mkv","size":123},{"id":1,"name":"Show.S01/Show.S01E02.mkv","short_name":"Show.S01E02.mkv","size":456}]"""
+
+    private fun finished(id: Int = 9, list: String = files) =
+        """{"id":$id,"hash":"$H1","download_state":"cached","download_finished":true,"download_present":true,"files":$list}"""
+
+    private suspend inline fun <reified T : Throwable> fails(block: suspend () -> Unit): T {
+        try {
+            block()
+        } catch (e: Throwable) {
+            if (e is T) return e
+            throw AssertionError("expected ${T::class.simpleName}, got $e")
+        }
+        throw AssertionError("expected ${T::class.simpleName}")
+    }
+
+    @Test
+    fun addsTheMagnetWaitsForItsFilesAndResolvesOne() = runBlocking<Unit> {
+        ok("""{"torrent_id":9,"hash":"$H1","auth_id":"u"}""")
+        ok("""{"id":9,"hash":"$H1","download_state":"downloading","download_finished":false,"download_present":false,"files":null}""")
+        ok(finished())
+        val prepared = tb().prepare(H1)
+        assertEquals("9", prepared.jobId)
+        assertEquals(listOf("Show.S01/Show.S01E01.mkv", "Show.S01/Show.S01E02.mkv"), prepared.files.map { it.path })
+        assertEquals(listOf("0", "1"), prepared.files.map { it.id })
+
+        ok(finished())
+        ok("\"https://cdn.example/dl/two\"")
+        assertEquals("https://cdn.example/dl/two", tb().resolve(prepared, prepared.files[1]))
+
+        val add = server.takeRequest()
+        assertEquals("POST", add.method)
+        assertTrue(add.url.encodedPath.endsWith("/v1/api/torrents/createtorrent"))
+        assertTrue(add.headers["Content-Type"].orEmpty().startsWith("multipart/form-data"))
+        val form = add.body?.utf8().orEmpty()
+        assertTrue(form.contains("magnet:?xt=urn:btih:$H1"))
+        assertTrue(Regex("name=\"allow_zip\"\r\n(?:[^\r\n]+\r\n)*\r\nfalse\r\n").containsMatchIn(form))
+        assertEquals("Bearer key+/1", add.headers["Authorization"])
+        val poll = server.takeRequest()
+        assertEquals("9", poll.url.queryParameter("id"))
+        assertEquals("true", poll.url.queryParameter("bypass_cache"))
+        server.takeRequest()
+        server.takeRequest()
+        val link = server.takeRequest()
+        assertTrue(link.url.encodedPath.endsWith("/torrents/requestdl"))
+        assertEquals("9", link.url.queryParameter("torrent_id"))
+        assertEquals("1", link.url.queryParameter("file_id"))
+        // The key is sent as the service asks, encoded as a query value.
+        assertEquals("key+/1", link.url.queryParameter("token"))
+    }
+
+    @Test
+    fun aTorrentAlreadyInTheAccountIsReused() = runBlocking<Unit> {
+        reply("""{"success":false,"error":"DUPLICATE_ITEM","detail":"This item already exists.","data":null}""", 409)
+        ok("""[{"id":3,"hash":"${H2.lowercase()}"},{"id":7,"hash":"${H1.uppercase()}"}]""")
+        ok(finished(id = 7))
+        assertEquals("7", tb().prepare(H1).jobId)
+        server.takeRequest()
+        val list = server.takeRequest()
+        assertTrue(list.url.encodedPath.endsWith("/torrents/mylist"))
+        assertEquals("false", list.url.queryParameter("files"))
+    }
+
+    @Test
+    fun aFailedTorrentIsReported() = runBlocking<Unit> {
+        ok("""{"torrent_id":9}""")
+        ok("""{"id":9,"hash":"$H1","download_state":"failed (uploading)","download_finished":false,"download_present":false,"files":null}""")
+        val e = fails<ProviderException.Service> { tb().prepare(H1) }
+        assertTrue(e.message.orEmpty().contains("failed"))
+    }
+
+    @Test
+    fun aTorrentIdThatIsNotAPlainIdIsRefused() = runBlocking<Unit> {
+        ok("""{"torrent_id":"../user/me"}""")
+        fails<ProviderException.Malformed> { tb().prepare(H1) }
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aFileThatChangedIsNotFound() = runBlocking<Unit> {
+        val prepared = Prepared("TorBox", H1, "9", listOf(DebridFile("1", "Show.S01/Show.S01E02.mkv", 999)))
+        ok(finished())
+        fails<ProviderException.FileNotFound> { tb().resolve(prepared, prepared.files[0]) }
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aLinkThatIsNotHttpsIsRefused() = runBlocking<Unit> {
+        val prepared = Prepared("TorBox", H1, "9", listOf(DebridFile("0", "Show.S01/Show.S01E01.mkv", 123)))
+        ok(finished())
+        ok("\"http://cdn.example/dl\"")
+        fails<ProviderException.Malformed> { tb().resolve(prepared, prepared.files[0]) }
+    }
+
+    @Test
+    fun readyListsOnlyTorrentsOnTheServers() = runBlocking<Unit> {
+        ok(
+            """[{"id":1,"hash":"$H1","download_finished":true,"download_present":true},
+               {"id":2,"hash":"$H2","download_finished":true,"download_present":false},
+               {"id":3,"hash":"${"c".repeat(40)}","download_finished":false,"download_present":false},
+               {"id":4,"hash":"bad","download_finished":true,"download_present":true}]""",
+        )
+        assertEquals(setOf(H1), tb().ready())
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("false", request.url.queryParameter("files"))
+
+        // An empty account sends no data.
+        reply("""{"success":true,"error":"ITEM_NOT_FOUND","detail":"none","data":null}""")
+        assertEquals(emptySet<String>(), tb().ready())
+    }
+
+    @Test
+    fun checkReadsTheUser() = runBlocking<Unit> {
+        ok("""{"id":42,"email":"x@example.invalid","plan":2}""")
+        tb().check()
+        assertTrue(server.takeRequest().url.encodedPath.endsWith("/v1/api/user/me"))
+        ok("""{"email":"x@example.invalid"}""")
+        fails<ProviderException.Malformed> { tb().check() }
+    }
+
+    @Test
+    fun errorCodesSayWhatHappened() = runBlocking<Unit> {
+        reply("""{"success":false,"error":"BAD_TOKEN","detail":"x","data":null}""", 401)
+        fails<ProviderException.CredentialRejected> { tb().check() }
+        // Some errors come back with a 200 status.
+        reply("""{"success":false,"error":"AUTH_ERROR","detail":"x","data":null}""")
+        fails<ProviderException.CredentialRejected> { tb().check() }
+        reply("""{"success":false,"error":"RATE_LIMIT_EXCEEDED","detail":"300 per 1 minute","data":null}""", 429)
+        fails<ProviderException.RateLimited> { tb().check() }
+        // A plan's limit isn't a bad key.
+        reply("""{"success":false,"error":"PLAN_RESTRICTED_FEATURE","detail":"x","data":null}""", 403)
+        val plan = fails<ProviderException.Service> { tb().check() }
+        assertTrue(plan.message.orEmpty().contains("plan"))
+        reply("""{"success":false,"error":"MONTHLY_LIMIT","detail":"x","data":{}}""", 429)
+        fails<ProviderException.Service> { tb().check() }
+        reply("""{"success":false,"error":"AUTH_UNAVAILABLE","detail":"x","data":null}""", 503)
+        fails<ProviderException.Service> { tb().check() }
+        // A code that isn't a plain code isn't shown.
+        reply("""{"success":false,"error":"<b>x</b>","detail":"x","data":null}""", 500)
+        val other = fails<ProviderException.Service> { tb().check() }
+        assertEquals("TorBox: error 500", other.message)
+    }
+
+    @Test
+    fun aKeyWithCharactersAHeaderCantCarryIsRejectedWithoutSending() = runBlocking<Unit> {
+        fails<ProviderException.CredentialRejected> { TorBox({ "key\u200bvalue" }, server.url("/v1/api/")).check() }
+        assertEquals(0, server.requestCount)
+    }
+}
+
 class ImageUrlTest {
     @Test
     fun plainHttpIsAskedForOverHttpsAndOtherSchemesAreDropped() {

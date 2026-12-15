@@ -8,7 +8,7 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20for%20TV-7F52FF?logo=kotlin&logoColor=white)
 
 **A free, open-source Android TV and Google TV app for movies and series that
-plays through your own Real-Debrid or AllDebrid account**, with a native iPad
+plays through your own Real-Debrid, AllDebrid or TorBox account**, with a native iPad
 app alongside it. It remembers the
 version you picked, never plays a guessed file, and turns on subtitles in your
 language. No account with us, no ads, no tracking.
@@ -212,7 +212,7 @@ library and keys are kept. The app ID must be one of yours, since
 ## What it doesn't do
 
 - **No debrid account, no playback.** Every stream plays through your
-  Real-Debrid or AllDebrid account.
+  Real-Debrid, AllDebrid or TorBox account.
 - **No Play Store.** You sideload the APK (see [Install](#install)).
 - **No sync.** Your library and tokens stay on one TV and are not backed up.
 - **No touch UI.** It may install on a phone, but it is built for the remote.
@@ -257,9 +257,10 @@ key, so About says so instead of offering release updates.
 ## Getting started
 
 1. Open **Settings → From your phone** and scan the QR code. On the page it
-   opens, paste your Real-Debrid or AllDebrid token from
-   [real-debrid.com/apitoken](https://real-debrid.com/apitoken) or
-   [alldebrid.com/apikeys](https://alldebrid.com/apikeys). The TV checks it
+   opens, paste your Real-Debrid, AllDebrid or TorBox key from
+   [real-debrid.com/apitoken](https://real-debrid.com/apitoken),
+   [alldebrid.com/apikeys](https://alldebrid.com/apikeys) or
+   [torbox.app/settings](https://torbox.app/settings). The TV checks it
    and shows *Connected*. The page runs on the TV itself, only while that
    screen is open, at an address that changes each time; use it on your home
    network. You can also type keys with the remote in **Settings → Debrid

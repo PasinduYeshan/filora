@@ -104,8 +104,24 @@ public enum PlayMode: String, CaseIterable, Codable, Sendable {
 public enum DebridService: String, CaseIterable, Codable, Sendable {
     case realDebrid = "RealDebrid"
     case allDebrid = "AllDebrid"
+    case torBox = "TorBox"
 
-    public var label: String { self == .realDebrid ? "Real-Debrid" : "AllDebrid" }
+    public var label: String {
+        switch self {
+        case .realDebrid: return "Real-Debrid"
+        case .allDebrid: return "AllDebrid"
+        case .torBox: return "TorBox"
+        }
+    }
+
+    /** The key this service plays with. */
+    public var secret: Secret {
+        switch self {
+        case .realDebrid: return .realDebrid
+        case .allDebrid: return .allDebrid
+        case .torBox: return .torBox
+        }
+    }
 }
 
 public struct Prefs: Sendable, Equatable {

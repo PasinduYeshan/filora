@@ -59,7 +59,7 @@ private class KeyBoard(private val app: KinemaApp) {
     val statuses = MutableStateFlow(KeyGroup.entries.map(::stored))
 
     private fun secrets(group: KeyGroup): List<Secret> = when (group) {
-        KeyGroup.Debrid -> listOf(if (app.settings.state.value.debrid == DebridService.RealDebrid) Secret.RealDebrid else Secret.AllDebrid)
+        KeyGroup.Debrid -> listOf(app.settings.state.value.debrid.secret)
         KeyGroup.Tmdb -> listOf(Secret.Tmdb)
         KeyGroup.OpenSubtitles -> listOf(Secret.OpenSubtitlesKey)
     }
@@ -101,12 +101,12 @@ private class KeyBoard(private val app: KinemaApp) {
         val keys = submission.keys
         keys.forEach { (secret, value) -> app.secrets.set(secret, value) }
         val wanted = submission.service
-        val hasWanted = app.secrets.has(if (wanted == DebridService.RealDebrid) Secret.RealDebrid else Secret.AllDebrid)
+        val hasWanted = app.secrets.has(wanted.secret)
         val switch = wanted != app.settings.state.value.debrid && hasWanted
         if (switch) app.settings.update { it.copy(debrid = wanted) }
 
         val changed = buildSet {
-            if (switch || Secret.RealDebrid in keys || Secret.AllDebrid in keys) add(KeyGroup.Debrid)
+            if (switch || DebridService.entries.any { it.secret in keys }) add(KeyGroup.Debrid)
             if (Secret.Tmdb in keys) add(KeyGroup.Tmdb)
             if (keys.keys.any { it == Secret.OpenSubtitlesKey || it == Secret.OpenSubtitlesUser || it == Secret.OpenSubtitlesPassword }) add(KeyGroup.OpenSubtitles)
         }

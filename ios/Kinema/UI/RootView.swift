@@ -37,7 +37,7 @@ struct RootView: View {
     /// No debrid account, or its last check failed: Filora can't play yet, and the gear says so.
     private var needsSetup: Bool {
         let _ = app.secrets.revision
-        let secret: Secret = app.settings.state.debrid == .realDebrid ? .realDebrid : .allDebrid
+        let secret = app.settings.state.debrid.secret
         if !app.secrets.has(secret) { return true }
         if case .failed = app.accountChecks[secret] { return true }
         return false

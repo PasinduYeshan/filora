@@ -46,6 +46,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -233,28 +235,123 @@ internal fun Label(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = Palette.muted)
 }
 
+/**
+ * The debrid services in one list, each with its own key's state, and the key of
+ * the one in use below. A service without a key is shown below first and is used
+ * once its key connects, so playback never moves to an account that doesn't work.
+ */
 @Composable
 private fun DebridGroup(app: KinemaApp) {
     val prefs by app.settings.state.collectAsState()
+    var pending by remember { mutableStateOf<DebridService?>(null) }
+    var revision by remember { mutableIntStateOf(0) }
+    val results = remember { mutableStateMapOf<Secret, Check?>() }
+    val hasKey = remember(revision) { DebridService.entries.associateWith { app.secrets.has(it.secret) } }
+    val shown = pending ?: prefs.debrid
+    val use = { s: DebridService -> app.settings.update { it.copy(debrid = s) } }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Header("Debrid account", "Sources play through your own debrid account.")
+        Header("Debrid account", "Sources play through the one you pick. Each keeps its own key.")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Label("Service")
-            Choice(DebridService.entries, prefs.debrid, { it.label }) { choice -> app.settings.update { it.copy(debrid = choice) } }
+            Label("Play through")
+            DebridService.entries.forEach { s ->
+                DebridRow(s, inUse = s == prefs.debrid, hasKey = hasKey.getValue(s), check = results[s.secret]) {
+                    if (hasKey.getValue(s)) {
+                        pending = null
+                        use(s)
+                    } else {
+                        pending = s
+                    }
+                }
+            }
         }
-        val secret = if (prefs.debrid == DebridService.RealDebrid) Secret.RealDebrid else Secret.AllDebrid
-        AccountCard(
-            app,
-            secret,
-            check = { app.playback.check(prefs.debrid) },
-            onChanged = { app.playback.onCredentialChanged() },
-            help = if (secret == Secret.RealDebrid) {
-                "Get your token at real-debrid.com/apitoken, then choose Add token and paste it."
-            } else {
-                "Create an API key at alldebrid.com/apikeys, then choose Add token and paste it."
-            },
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Label(if (pending != null) "${shown.label} ${shown.noun} · not in use yet" else "${shown.label} ${shown.noun}")
+            key(shown) {
+                AccountCard(
+                    app,
+                    shown.secret,
+                    check = { app.playback.check(shown) },
+                    help = shown.help,
+                    onChanged = {
+                        app.playback.onCredentialChanged()
+                        revision++
+                    },
+                    noun = shown.noun,
+                    startEditing = pending == shown && !hasKey.getValue(shown),
+                    onCancel = { if (pending == shown) pending = null },
+                    onResult = { r ->
+                        results[shown.secret] = r
+                        if (r == Check.Ok && pending == shown) {
+                            use(shown)
+                            pending = null
+                        }
+                    },
+                )
+            }
+        }
     }
+}
+
+/** One service: a tick when it's in use, its key's state, and what OK does. */
+@Composable
+private fun DebridRow(service: DebridService, inUse: Boolean, hasKey: Boolean, check: Check?, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val (dot, status) = when {
+        !hasKey -> null to "No ${service.noun} yet"
+        check == Check.Ok -> Palette.ok to "Connected"
+        check == Check.Checking -> Palette.accent to "Checking…"
+        check is Check.Failed -> Palette.error to "Check failed"
+        else -> Palette.accent to "${service.noun.cap()} saved"
+    }
+    val quiet = if (focused) Palette.accentOnFocus else Palette.muted
+    ListItem(
+        selected = inUse,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        leadingContent = {
+            if (inUse) {
+                Box(Modifier.size(22.dp).background(if (focused) Palette.accentOnFocus else Palette.accent, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Palette.onAccent, modifier = Modifier.size(14.dp))
+                }
+            } else {
+                Box(Modifier.size(22.dp).border(2.dp, quiet, CircleShape))
+            }
+        },
+        headlineContent = { Text(service.label, fontWeight = if (inUse) FontWeight.SemiBold else FontWeight.Normal) },
+        supportingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape)) else Box(Modifier.size(8.dp).border(1.5.dp, quiet, CircleShape))
+                Text(status, color = quiet)
+            }
+        },
+        trailingContent = {
+            Text(
+                when {
+                    inUse -> "In use"
+                    hasKey -> "OK to use"
+                    else -> "OK to add a ${service.noun}"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = when {
+                    focused -> Palette.accentOnFocus
+                    inUse -> Palette.accentHigh
+                    else -> Palette.muted
+                },
+            )
+        },
+        shape = ListItemDefaults.shape(RoundedCornerShape(12.dp)),
+        colors = ListItemDefaults.colors(
+            containerColor = Palette.raised,
+            contentColor = Palette.text,
+            selectedContainerColor = Palette.accentWash,
+            selectedContentColor = Palette.text,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
+            focusedSelectedContainerColor = Palette.focus,
+            focusedSelectedContentColor = Palette.onFocus,
+        ),
+        scale = ListItemDefaults.scale(focusedScale = 1f),
+    )
 }
 
 @Composable
@@ -837,7 +934,7 @@ private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSe
     }
 }
 
-private sealed interface Check {
+internal sealed interface Check {
     data object Checking : Check
     data object Ok : Check
     data class Failed(val message: String) : Check
@@ -856,10 +953,16 @@ internal fun AccountCard(
     help: String,
     onChanged: () -> Unit = {},
     noun: String = "token",
+    /** Open with the token box showing, as when a service without a key is picked. */
+    startEditing: Boolean = false,
+    onCancel: () -> Unit = {},
+    /** Each check's result, and null when there is no token. */
+    onResult: (Check?) -> Unit = {},
 ) {
     var saved by remember(secret) { mutableStateOf(app.secrets.has(secret)) }
     var result by remember(secret) { mutableStateOf<Check?>(null) }
-    var editing by remember(secret) { mutableStateOf(false) }
+    var editing by remember(secret) { mutableStateOf(startEditing) }
+    LaunchedEffect(result) { onResult(result) }
     var attempt by remember(secret) { mutableIntStateOf(0) }
     val tokenButton = remember { FocusRequester() }
     var returnFocus by remember { mutableStateOf(false) }
@@ -939,6 +1042,7 @@ internal fun AccountCard(
                 onCancel = {
                     editing = false
                     returnFocus = true
+                    onCancel()
                 },
             )
         }
