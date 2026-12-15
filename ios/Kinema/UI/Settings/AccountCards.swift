@@ -13,6 +13,9 @@ struct AccountCard: View {
     var onChanged: @MainActor () -> Void = {}
     var noun = "token"
     var title: String? = nil
+    /// Open with the token box showing, as when a service without a key is picked.
+    var startEditing = false
+    var onCancel: @MainActor () -> Void = {}
 
     @Environment(AppModel.self) private var app
     @State private var saved = false
@@ -74,7 +77,7 @@ struct AccountCard: View {
                     if let error { Text(error).font(.footnote).foregroundStyle(Palette.error) }
                     HStack(spacing: Spacing.buttons) {
                         Button("Save and check", action: save).buttonStyle(.borderedProminent).foregroundStyle(Palette.onAccent)
-                        Button("Cancel") { editing = false; draft = "" }.buttonStyle(.bordered)
+                        Button("Cancel") { editing = false; draft = ""; onCancel() }.buttonStyle(.bordered)
                     }
                 }
             }
@@ -85,6 +88,7 @@ struct AccountCard: View {
             if !loaded {
                 loaded = true
                 saved = app.secrets.has(secret)
+                if startEditing && !saved { editing = true }
             }
         }
         .task(id: "\(saved)#\(attempt)") { await runCheck() }

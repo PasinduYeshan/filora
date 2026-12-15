@@ -302,34 +302,119 @@ private struct ChoicePage<Option: Hashable>: View {
     }
 }
 
+/// The debrid services in one list, each with its own key's state, and the key of the one in
+/// use below. A service without a key is shown below first and is used once its key connects,
+/// so playback never moves to an account that doesn't work.
 private struct DebridPage: View {
     @Environment(AppModel.self) private var app
+    @State private var pending: DebridService?
 
     var body: some View {
-        let prefs = app.settings.state
-        let secret = debridSecret(prefs)
+        let _ = app.secrets.revision
+        let current = app.settings.state.debrid
+        let shown = pending ?? current
         SettingsForm {
             Section {
-                Picker("Service", selection: settingsBinding(app, \.debrid)) {
-                    ForEach(DebridService.allCases, id: \.self) { Text($0.label).tag($0) }
+                ForEach(DebridService.allCases, id: \.self) { service in
+                    Button { pick(service) } label: { DebridRow(service: service, inUse: service == current) }
+                        .listRowBackground(service == current ? Palette.accentWash : Palette.surface)
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+            } header: {
+                SectionTitle("Play through")
             } footer: {
-                Text("Sources play through your own debrid account.")
+                Text("Sources play through the one you pick. Each service keeps its own key, so switching back needs no new key.")
             }
             Section {
                 AccountCard(
-                    secret: secret,
-                    help: debridHelp(prefs.debrid),
-                    onChanged: { [app] in app.playback.onCredentialChanged() }
+                    secret: shown.secret,
+                    help: debridHelp(shown),
+                    onChanged: { [app] in app.playback.onCredentialChanged() },
+                    noun: shown.noun,
+                    startEditing: pending == shown,
+                    onCancel: { if pending == shown { pending = nil } }
                 )
-                .id(secret)
+                .id(shown)
+            } header: {
+                SectionTitle(pending == nil ? "\(shown.label) \(shown.noun)" : "\(shown.label) \(shown.noun) · not in use yet")
             }
         }
         .settingsPage("Debrid")
+        .onChange(of: pending.flatMap { app.accountChecks[$0.secret] }) { _, check in
+            guard check == .ok, let service = pending else { return }
+            use(service)
+            pending = nil
+        }
     }
+
+    private func pick(_ service: DebridService) {
+        if app.secrets.has(service.secret) {
+            pending = nil
+            use(service)
+        } else {
+            pending = service
+        }
+    }
+
+    private func use(_ service: DebridService) {
+        app.settings.update { var p = $0; p.debrid = service; return p }
+    }
+}
+
+/// One service: a tick when it's in use, its key's state, and what a tap does.
+private struct DebridRow: View {
+    @Environment(AppModel.self) private var app
+    let service: DebridService
+    let inUse: Bool
+
+    var body: some View {
+        let hasKey = app.secrets.has(service.secret)
+        let (dot, status) = state(hasKey)
+        HStack(spacing: 16) {
+            ZStack {
+                if inUse {
+                    Circle().fill(Palette.accent)
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.onAccent)
+                } else {
+                    Circle().strokeBorder(Palette.outline, lineWidth: 2)
+                }
+            }
+            .frame(width: 26, height: 26)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(service.label).font(inUse ? .body.weight(.semibold) : .body).foregroundStyle(Palette.text)
+                HStack(spacing: 6) {
+                    if let dot {
+                        Circle().fill(dot).frame(width: 8, height: 8)
+                    } else {
+                        Circle().strokeBorder(Palette.muted, lineWidth: 1.5).frame(width: 8, height: 8)
+                    }
+                    Text(status).font(.footnote).foregroundStyle(Palette.muted)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(inUse ? "In use" : hasKey ? "Use" : "Add \(service.noun)")
+                .font(inUse ? .subheadline.weight(.semibold) : .subheadline)
+                .foregroundStyle(inUse || !hasKey ? Palette.accentHigh : Palette.muted)
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(inUse ? .isSelected : [])
+    }
+
+    private func state(_ hasKey: Bool) -> (Color?, String) {
+        guard hasKey else { return (nil, "No \(service.noun) yet") }
+        switch app.accountChecks[service.secret] {
+        case .ok: return (Palette.ok, "Connected")
+        case .checking: return (Palette.accent, "Checking…")
+        case .failed: return (Palette.error, "Check failed")
+        case nil: return (Palette.accent, "\(service.noun.prefix(1).uppercased())\(service.noun.dropFirst()) saved")
+        }
+    }
+}
+
+private extension DebridService {
+    /// What the service calls its key.
+    var noun: String { self == .realDebrid ? "token" : "key" }
 }
 
 private struct TmdbPage: View {

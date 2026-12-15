@@ -27,11 +27,11 @@ enum class PlayMode(val label: String, val help: String, val maxResolution: Stri
     Best1080("Best 1080p", "The best source, up to 1080p. Starts sooner.", "1080p"),
     Account("From your account", "Only what's in your debrid account, else the list."),
 }
-/** A debrid service, the key it plays with, and where the user gets that key. */
-enum class DebridService(val label: String, val secret: Secret, val help: String) {
-    RealDebrid("Real-Debrid", Secret.RealDebrid, "Get your token at real-debrid.com/apitoken, then choose Add token and paste it."),
-    AllDebrid("AllDebrid", Secret.AllDebrid, "Create an API key at alldebrid.com/apikeys, then choose Add token and paste it."),
-    TorBox("TorBox", Secret.TorBox, "Copy your API key from torbox.app/settings, then choose Add token and paste it."),
+/** A debrid service, the key it plays with, what the service calls that key, and where the user gets it. */
+enum class DebridService(val label: String, val secret: Secret, val noun: String, val help: String) {
+    RealDebrid("Real-Debrid", Secret.RealDebrid, "token", "Your token is at real-debrid.com/apitoken. Easiest from your phone: Settings › From your phone."),
+    AllDebrid("AllDebrid", Secret.AllDebrid, "key", "Create a key at alldebrid.com/apikeys. Easiest from your phone: Settings › From your phone."),
+    TorBox("TorBox", Secret.TorBox, "key", "Your API key is on torbox.app/settings. Easiest from your phone: Settings › From your phone."),
 }
 
 data class Prefs(
