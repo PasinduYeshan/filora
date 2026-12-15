@@ -19,6 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,89 +62,94 @@ fun PhoneRoot(app: PhoneApp) {
         nav.navigate(Routes.sources(key, fromStart)) { from?.let { popUpTo(it) { inclusive = true } } }
     }
 
-    NavHost(nav, startDestination = Routes.TABS, modifier = Modifier.fillMaxSize().background(Palette.background)) {
-        composable(Routes.TABS) {
-            Tabs(app, ::openTitle, ::openCategory, onSettings = { nav.navigate(Routes.SETTINGS) })
-        }
-        composable(Routes.SETTINGS) {
-            SettingsScreen(app, onBack = { nav.popBackStack() })
-        }
-        composable("${Routes.SETTINGS}/debrid") {
-            SettingsScreen(app, onBack = { nav.popBackStack() }, startOnDebrid = true)
-        }
-        composable(Routes.DETAIL) { entry ->
-            val ref = entry.arguments?.getString("key")?.let(Handoff::title)
-            if (ref == null) {
-                Gone(nav)
-                return@composable
+    CompositionLocalProvider(LocalOpenSettings provides { page -> nav.navigate(Routes.settings(page)) }) {
+        NavHost(nav, startDestination = Routes.TABS, modifier = Modifier.fillMaxSize().background(Palette.background)) {
+            composable(Routes.TABS) {
+                Tabs(app, ::openTitle, ::openCategory, onSettings = { nav.navigate(Routes.SETTINGS) })
             }
-            TitleScreen(
-                app,
-                ref,
-                onBack = { nav.popBackStack() },
-                onPlay = { target, fromStart -> openSources(target, fromStart) },
-                onOpenTitle = ::openTitle,
-            )
-        }
-        composable(Routes.SOURCES) { entry ->
-            val key = entry.arguments?.getString("key")
-            val target = key?.let(Handoff::target)
-            if (key == null || target == null) {
-                Gone(nav)
-                return@composable
+            composable(Routes.SETTINGS) {
+                SettingsScreen(app, onBack = { nav.popBackStack() })
             }
-            val fromStart = entry.arguments?.getString("start") == "start"
-            // Read once: the countdown's start, and the source the player left.
-            val auto = rememberSaveable { (Handoff.autoPlay == key).also { if (it) Handoff.autoPlay = null } }
-            val switched = remember { Handoff.switched?.takeIf { it.key == key }?.also { Handoff.switched = null } }
-            val heading = listOfNotNull(target.title.name, episodeLabel(target.season, target.episode)).joinToString(" · ")
-            Page(heading, onBack = { nav.popBackStack() }) { SourcesScreen(
-                app,
-                target,
-                onPlay = { request ->
-                    // The player takes the list's place; leaving it for other sources opens the list again.
-                    nav.navigate(Routes.player(Handoff.play(request))) { popUpTo(Routes.SOURCES) { inclusive = true } }
-                },
-                onSettings = { nav.navigate("${Routes.SETTINGS}/debrid") },
-                onBack = { nav.popBackStack() },
-                autoPlay = auto,
-                fromStart = fromStart,
-                switched = switched,
-            ) }
-        }
-        composable(Routes.PLAYER) { entry ->
-            val key = entry.arguments?.getString("key")
-            val request = remember { key?.let(Handoff::play) }
-            if (key == null || request == null) {
-                Gone(nav)
-                return@composable
+            composable(Routes.SETTINGS_PAGE) { entry ->
+                SettingsScreen(app, onBack = { nav.popBackStack() }, startOn = entry.arguments?.getString("page"))
             }
-            DisposableEffect(key) { onDispose { if (nav.currentBackStackEntry?.id != entry.id) Handoff.dropPlay(key) } }
-            PlayerScreen(
-                app,
-                request,
-                onExit = { nav.popBackStack() },
-                onNext = { next, auto -> openSources(next, fromStart = true, from = Routes.PLAYER, auto = auto) },
-                onSources = { stream, failed, failedKeys ->
-                    val targetKey = Handoff.target(request.target)
-                    Handoff.switched = Switched(targetKey, streamKey(stream), failed, failedKeys)
-                    nav.navigate(Routes.sources(targetKey, request.fromStart)) { popUpTo(Routes.PLAYER) { inclusive = true } }
-                },
-            )
-        }
-        composable(Routes.CATEGORY) { entry ->
-            val category = entry.arguments?.getString("key")?.let(Handoff::category)
-            if (category == null) {
-                Gone(nav)
-                return@composable
+            composable(Routes.DETAIL) { entry ->
+                val ref = entry.arguments?.getString("key")?.let(Handoff::title)
+                if (ref == null) {
+                    Gone(nav)
+                    return@composable
+                }
+                TitleScreen(
+                    app,
+                    ref,
+                    onBack = { nav.popBackStack() },
+                    onPlay = { target, fromStart -> openSources(target, fromStart) },
+                    onOpenTitle = ::openTitle,
+                )
             }
-            val kind = entry.arguments?.getString("kind")?.let { k -> Kind.entries.firstOrNull { it.name == k } }
-            Page(category.label, onBack = { nav.popBackStack() }) {
-                CategoryScreen(app, category, kind, ::openTitle)
+            composable(Routes.SOURCES) { entry ->
+                val key = entry.arguments?.getString("key")
+                val target = key?.let(Handoff::target)
+                if (key == null || target == null) {
+                    Gone(nav)
+                    return@composable
+                }
+                val fromStart = entry.arguments?.getString("start") == "start"
+                // Read once: the countdown's start, and the source the player left.
+                val auto = rememberSaveable { (Handoff.autoPlay == key).also { if (it) Handoff.autoPlay = null } }
+                val switched = remember { Handoff.switched?.takeIf { it.key == key }?.also { Handoff.switched = null } }
+                val heading = listOfNotNull(target.title.name, episodeLabel(target.season, target.episode)).joinToString(" · ")
+                Page(heading, onBack = { nav.popBackStack() }) { SourcesScreen(
+                    app,
+                    target,
+                    onPlay = { request ->
+                        // The player takes the list's place; leaving it for other sources opens the list again.
+                        nav.navigate(Routes.player(Handoff.play(request))) { popUpTo(Routes.SOURCES) { inclusive = true } }
+                    },
+                    onSettings = { nav.navigate(Routes.settings("debrid")) },
+                    onBack = { nav.popBackStack() },
+                    autoPlay = auto,
+                    fromStart = fromStart,
+                    switched = switched,
+                ) }
+            }
+            composable(Routes.PLAYER) { entry ->
+                val key = entry.arguments?.getString("key")
+                val request = remember { key?.let(Handoff::play) }
+                if (key == null || request == null) {
+                    Gone(nav)
+                    return@composable
+                }
+                DisposableEffect(key) { onDispose { if (nav.currentBackStackEntry?.id != entry.id) Handoff.dropPlay(key) } }
+                PlayerScreen(
+                    app,
+                    request,
+                    onExit = { nav.popBackStack() },
+                    onNext = { next, auto -> openSources(next, fromStart = true, from = Routes.PLAYER, auto = auto) },
+                    onSources = { stream, failed, failedKeys ->
+                        val targetKey = Handoff.target(request.target)
+                        Handoff.switched = Switched(targetKey, streamKey(stream), failed, failedKeys)
+                        nav.navigate(Routes.sources(targetKey, request.fromStart)) { popUpTo(Routes.PLAYER) { inclusive = true } }
+                    },
+                )
+            }
+            composable(Routes.CATEGORY) { entry ->
+                val category = entry.arguments?.getString("key")?.let(Handoff::category)
+                if (category == null) {
+                    Gone(nav)
+                    return@composable
+                }
+                val kind = entry.arguments?.getString("kind")?.let { k -> Kind.entries.firstOrNull { it.name == k } }
+                Page(category.label, onBack = { nav.popBackStack() }) {
+                    CategoryScreen(app, category, kind, ::openTitle)
+                }
             }
         }
     }
 }
+
+/** Opens one settings page by name, such as "catalog", from anywhere under [PhoneRoot]. */
+val LocalOpenSettings = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /** A route whose objects are gone, as after Android closed the app in the background: back to where it was. */
 @Composable

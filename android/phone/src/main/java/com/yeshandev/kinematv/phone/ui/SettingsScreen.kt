@@ -104,19 +104,21 @@ private enum class Group(val label: String, val icon: Int) {
 
 /**
  * Settings: a list of pages, as Android's own settings are; each opens on its own.
- * [startOn] opens Debrid account at once, as when a title had no key to play with.
+ * [startOn] opens one page at once by name, such as "debrid" when a title had no key
+ * to play with; Back then leaves Settings.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOnDebrid: Boolean = false) {
-    var group by rememberSaveable { mutableStateOf(if (startOnDebrid) Group.Debrid else null) }
-    BackHandler(enabled = group != null && !startOnDebrid) { group = null }
+fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
+    val fixed = remember(startOn) { Group.entries.firstOrNull { it.name.equals(startOn, ignoreCase = true) } }
+    var group by rememberSaveable { mutableStateOf(fixed) }
+    BackHandler(enabled = group != null && fixed == null) { group = null }
     val prefs by app.settings.state.collectAsState()
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         TopAppBar(
             title = { Text(group?.label ?: "Settings") },
             navigationIcon = {
-                IconButton(onClick = { if (group != null && !startOnDebrid) group = null else onBack() }) {
+                IconButton(onClick = { if (group != null && fixed == null) group = null else onBack() }) {
                     AppIcon(R.drawable.ic_back, contentDescription = "Back")
                 }
             },

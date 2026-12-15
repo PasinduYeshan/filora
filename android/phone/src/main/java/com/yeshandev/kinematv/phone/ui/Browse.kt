@@ -34,7 +34,10 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,8 +52,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yeshandev.kinematv.data.historyTitles
+import com.yeshandev.kinematv.data.HistoryEntry
+import com.yeshandev.kinematv.data.LibraryData
+import com.yeshandev.kinematv.data.episodeLabel
+import com.yeshandev.kinematv.data.historyStatus
+import com.yeshandev.kinematv.data.historyTime
+import com.yeshandev.kinematv.data.historyDay
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItem
 import com.yeshandev.kinematv.data.genreRows
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.Filters
@@ -146,6 +159,22 @@ private fun CategoryChips(categories: List<Category>, open: (Category) -> Unit) 
     }
 }
 
+/** A category to open: its name on a tinted tile, for Search before anything is typed. */
+@Composable
+internal fun CategoryTile(category: Category, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(tint(category))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(category.label, style = MaterialTheme.typography.titleSmall, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 private val TILE_TINTS = listOf(Color(0xFF3A2C2F), Color(0xFF2B3345), Color(0xFF3A3526), Color(0xFF283A33), Color(0xFF332B45))
 private fun tint(category: Category): Color = TILE_TINTS[Math.floorMod(category.key.hashCode(), TILE_TINTS.size)]
 
@@ -235,9 +264,10 @@ private enum class Facet(val title: String) { Genre("Genre"), Year("Year"), Rati
 private class Choice(val label: String, val selected: Boolean, val pick: () -> Unit)
 
 /**
- * The filters in a row that scrolls sideways: Genre, and with TMDB Year, Rating and
- * Language, Sort when there is a choice, and Clear when something is set. A chip opens
- * its choices in a sheet from the bottom.
+ * The filters in a row that scrolls sideways: Genre, Year, Rating and Language, Sort
+ * when there is a choice, and Clear when something is set. A chip opens its choices in
+ * a sheet from the bottom. Year, Rating and Language need TMDB: without it they show
+ * locked, and their sheet says how to turn them on.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -257,6 +287,7 @@ private fun FilterBar(
     val full = remember(prefs.providers, tmdbRefused) { app.catalog.filtersActive }
     val genres = remember(kind, prefs.providers) { app.catalog.genres(kind) }
     var panel by remember { mutableStateOf<Facet?>(null) }
+    var locked by remember { mutableStateOf<Facet?>(null) }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.page),
         horizontalArrangement = Arrangement.spacedBy(Spacing.buttons),
@@ -267,6 +298,8 @@ private fun FilterBar(
             FacetChip("Year", filters.years.takeIf { it != Years.All }?.label, onClick = { panel = Facet.Year })
             FacetChip("Rating", filters.rating.takeIf { it != MinRating.All }?.label, onClick = { panel = Facet.Rating })
             FacetChip("Language", filters.origin.takeIf { it != Origin.All }?.label, onClick = { panel = Facet.Language })
+        } else {
+            listOf(Facet.Year, Facet.Rating, Facet.Language).forEach { f -> LockedChip(f.title) { locked = f } }
         }
         if (sorts.size > 1 && sort != null) FacetChip("Sort", sort.label.takeIf { sort != sorts.first() }, onClick = { panel = Facet.Sort })
         if (clearable) TextButton(onClick = onClear) { Text("Clear") }
@@ -285,6 +318,44 @@ private fun FilterBar(
         null -> emptyList()
     }
     panel?.let { facet -> ChoiceSheet(facet.title, groups, onDismiss = { panel = null }) }
+    locked?.let { facet -> TmdbSheet(facet, refused = tmdbRefused != null, onDismiss = { locked = null }) }
+}
+
+/** A filter that needs TMDB, with a lock where its arrow would be. */
+@Composable
+private fun LockedChip(label: String, onClick: () -> Unit) {
+    FilterChip(
+        selected = false,
+        onClick = onClick,
+        label = { Text(label, color = Palette.muted) },
+        leadingIcon = { AppIcon(R.drawable.ic_lock, contentDescription = null, size = 16.dp, tint = Palette.muted) },
+        modifier = Modifier.heightIn(min = 40.dp).semantics { stateDescription = "Needs a TMDB key" },
+    )
+}
+
+/** Why a locked filter is locked, and the way to Settings to unlock it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TmdbSheet(facet: Facet, refused: Boolean, onDismiss: () -> Unit) {
+    val openSettings = LocalOpenSettings.current
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.surface) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Filter by ${facet.title.lowercase()}", style = MaterialTheme.typography.titleMedium, color = Palette.text)
+            Text(
+                if (refused) "TMDB didn't accept your key. Check it in Settings to filter by year, rating and language."
+                else "Year, rating and language filters come from TMDB. Add a free TMDB key in Settings to use them.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Palette.muted,
+            )
+            Button(onClick = { onDismiss(); openSettings("catalog") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(if (refused) "Check TMDB key" else "Add TMDB key")
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Not now") }
+        }
+    }
 }
 
 /** A filter and its value ("Year · 2010s"), filled when set. */
@@ -429,15 +500,20 @@ private fun FindPage(app: PhoneApp, start: Filters, firstKind: Kind?, open: (Tit
     }
 }
 
-private enum class LibraryView(val label: String, val kind: Kind?) { All("All", null), Movies("Movies", Kind.Movie), Shows("Shows", Kind.Series) }
+private enum class LibraryView(val label: String, val kind: Kind?) { All("All", null), Movies("Movies", Kind.Movie), Shows("Shows", Kind.Series), History("History", null) }
 
-/** Watchlist: the titles you saved, with where each one stands. */
+/** Watchlist: the titles you saved, with where each one stands, and what you watched when. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WatchlistScreen(app: PhoneApp, open: (TitleRef) -> Unit, onBrowse: () -> Unit) {
     val library by app.library.state.collectAsState()
-    var view by rememberSaveable { mutableStateOf(LibraryView.All) }
-    val titles = remember(library, view) { app.library.titles(view.kind) }
+    if (library.titles.isEmpty() && library.history.isEmpty()) {
+        Message("Your watchlist is empty", "Tap Watchlist on a title's page to keep it here. What you watch is listed here too.", action = "Browse", onAction = onBrowse)
+        return
+    }
+    var view by rememberSaveable { mutableStateOf(if (library.titles.isEmpty()) LibraryView.History else LibraryView.All) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val titles = remember(library, view) { if (view == LibraryView.History) emptyList() else app.library.titles(view.kind) }
     // Shows need their episode lists to say what's next; they load in the background.
     val details = remember { mutableStateMapOf<String, TitleDetail>() }
     LaunchedEffect(titles.map { it.id }) {
@@ -446,18 +522,22 @@ fun WatchlistScreen(app: PhoneApp, open: (TitleRef) -> Unit, onBrowse: () -> Uni
         }
     }
     val now = remember { System.currentTimeMillis() }
-    if (library.titles.isEmpty()) {
-        Message("Your watchlist is empty", "Tap Watchlist on a title's page to keep it here.", action = "Browse", onAction = onBrowse)
-        return
-    }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = Spacing.page, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-            LibraryView.entries.forEach { v -> FilterChip(selected = v == view, onClick = { view = v }, label = { Text(v.label) }) }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.page, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.buttons),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LibraryView.entries.forEach { v ->
+                // History is a different kind of list from the three before it.
+                if (v == LibraryView.History) Box(Modifier.size(width = 1.dp, height = 24.dp).background(Palette.outline))
+                FilterChip(selected = v == view, onClick = { view = v }, label = { Text(v.label) }, modifier = Modifier.heightIn(min = 40.dp))
+            }
         }
-        if (titles.isEmpty()) {
-            Message("No ${view.label.lowercase()} here yet")
-        } else {
-            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        when {
+            view == LibraryView.History -> HistoryList(library, now, open, onClear = { confirmClear = true })
+            titles.isEmpty() -> Message("No ${view.label.lowercase()} here yet")
+            else -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                 columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 104.dp),
                 contentPadding = PaddingValues(Spacing.page),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -471,4 +551,57 @@ fun WatchlistScreen(app: PhoneApp, open: (TitleRef) -> Unit, onBrowse: () -> Uni
             }
         }
     }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear watch history?") },
+            text = { Text("The list of what you watched goes. Your watchlist, places and watched episodes stay.") },
+            confirmButton = { TextButton(onClick = { app.library.clearHistory(); confirmClear = false }) { Text("Clear history") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Keep it") } },
+        )
+    }
+}
+
+/** The watch history under its day headings, newest first, with Clear at the end. */
+@Composable
+private fun HistoryList(library: LibraryData, now: Long, open: (TitleRef) -> Unit, onClear: () -> Unit) {
+    if (library.history.isEmpty()) {
+        Message("Nothing watched yet", "Titles you play are listed here with the day and time.")
+        return
+    }
+    // Up to 300 entries, each a date sum: worked out once per change.
+    val days = remember(library.history, now) { library.history.groupBy { historyDay(it.at, now) }.toList() }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        days.forEach { (day, entries) ->
+            item(key = "day-$day") {
+                Text(day, style = MaterialTheme.typography.labelLarge, color = Palette.muted, modifier = Modifier.padding(start = Spacing.page, end = Spacing.page, top = 16.dp, bottom = 4.dp))
+            }
+            items(entries, key = { "h-${it.title.id}:${it.season}:${it.episode}" }) { e -> HistoryRow(e, library) { open(e.title) } }
+        }
+        item(key = "clear") {
+            OutlinedButton(onClick = onClear, modifier = Modifier.padding(horizontal = Spacing.page, vertical = 16.dp).heightIn(min = 44.dp)) { Text("Clear history") }
+        }
+    }
+}
+
+/** One history line: a small poster, the name and episode, where it stands, and the time. */
+@Composable
+private fun HistoryRow(e: HistoryEntry, library: LibraryData, onOpen: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onOpen),
+        colors = ListItemDefaults.colors(containerColor = Palette.background),
+        leadingContent = {
+            Box(Modifier.size(width = 40.dp, height = 60.dp).clip(RoundedCornerShape(6.dp)).background(Palette.surfaceHigh)) {
+                if (e.title.poster != null) {
+                    coil3.compose.AsyncImage(model = e.title.poster, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+            }
+        },
+        headlineContent = { Text(e.title.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            val line = listOfNotNull(episodeLabel(e.season, e.episode), library.historyStatus(e)).joinToString(" · ")
+            if (line.isNotEmpty()) Text(line, color = Palette.muted)
+        },
+        trailingContent = { Text(historyTime(e.at), style = MaterialTheme.typography.labelMedium, color = Palette.muted) },
+    )
 }

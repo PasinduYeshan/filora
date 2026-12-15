@@ -70,6 +70,9 @@ fun streamKey(s: StreamCandidate) = "${s.infoHash}:${s.fileIndex}"
 object Routes {
     const val TABS = "tabs"
     const val SETTINGS = "settings"
+    const val SETTINGS_PAGE = "settings/{page}"
+    /** One settings page, such as "debrid" or "catalog". */
+    fun settings(page: String) = "settings/$page"
     const val DETAIL = "detail/{key}"
     const val SOURCES = "sources/{key}/{start}"
     const val PLAYER = "player/{key}"

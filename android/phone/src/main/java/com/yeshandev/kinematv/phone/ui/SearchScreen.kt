@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -162,6 +163,18 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
                     Message("Nothing found for \"$text\"", "Check the spelling, or try fewer words.")
                 }
                 else -> items(shown, key = { "r-" + it.id }) { t -> PosterCard(t, onClick = { keep(); open(t) }) }
+            }
+        } else if (categories.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "browse-head") {
+                Text("Browse by category", style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
+            }
+            categories.chunked(2).forEach { pair ->
+                item(span = { GridItemSpan(maxLineSpan) }, key = "browse-" + pair.first().key) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { c -> CategoryTile(c, onClick = { openCategory(c, null) }, modifier = Modifier.weight(1f)) }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         } else if (list.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "hint") {
