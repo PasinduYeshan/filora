@@ -28,7 +28,7 @@ export KINEMA_TV_KEYSTORE KINEMA_TV_KEYSTORE_PASSWORD KINEMA_TV_KEY_ALIAS KINEMA
 
 (cd "$root/android" && ./gradlew -q clean :app:testDebugUnitTest :app:lintDebug :app:assembleRelease)
 
-version="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' "$root/android/app/build.gradle.kts")"
+version="$(sed -n 's/^filoraVersionName=//p' "$root/android/gradle.properties")"
 apk="$root/android/app/build/outputs/apk/release/app-release.apk"
 out="$root/dist/filora-$version.apk"
 mkdir -p "$root/dist"

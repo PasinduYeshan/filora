@@ -16,7 +16,9 @@ import com.yeshandev.kinematv.data.RecentSearches
 import com.yeshandev.kinematv.data.SecretStore
 import com.yeshandev.kinematv.data.Secret
 import com.yeshandev.kinematv.data.Settings
+import com.yeshandev.kinematv.data.Releases
 import com.yeshandev.kinematv.data.Updater
+import com.yeshandev.kinematv.data.UpdaterHost
 import com.yeshandev.kinematv.providers.IntroDb
 import com.yeshandev.kinematv.providers.OpenSubtitles
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +32,7 @@ import java.util.concurrent.CountDownLatch
 import java.io.File
 
 /** Holds the app's single instances; there is no DI framework. */
-class KinemaApp : Application(), SingletonImageLoader.Factory {
+class KinemaApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
     lateinit var secrets: SecretStore
     lateinit var settings: Settings
     lateinit var library: Library
@@ -38,7 +40,7 @@ class KinemaApp : Application(), SingletonImageLoader.Factory {
     lateinit var recentSearches: RecentSearches
     lateinit var playback: Playback
     lateinit var openSubtitles: OpenSubtitles
-    lateinit var updater: Updater
+    override lateinit var updater: Updater
     val introDb = IntroDb()
 
     /** Open once onCreate has set everything up; [ContinueProvider] waits on it. */
@@ -59,7 +61,7 @@ class KinemaApp : Application(), SingletonImageLoader.Factory {
         library = Library(filesDir)
         catalog = Catalog(settings, secrets)
         recentSearches = RecentSearches(this)
-        updater = Updater(this)
+        updater = Updater(this, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), Releases.APK_NAME, device = "TV")
         playback = Playback(settings, secrets)
         openSubtitles = OpenSubtitles(
             apiKey = { secrets.get(Secret.OpenSubtitlesKey) },
@@ -68,6 +70,7 @@ class KinemaApp : Application(), SingletonImageLoader.Factory {
                 val password = secrets.get(Secret.OpenSubtitlesPassword)?.takeIf { it.isNotBlank() }
                 if (user != null && password != null) user to password else null
             },
+            userAgent = "KinemaTV v${BuildConfig.VERSION_NAME}",
         )
         forgetTrakt()
         ready.countDown()

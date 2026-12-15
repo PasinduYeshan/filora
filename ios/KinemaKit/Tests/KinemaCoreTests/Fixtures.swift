@@ -129,7 +129,7 @@ enum Fixtures {
         .deletingLastPathComponent() // KinemaKit
         .deletingLastPathComponent() // ios
         .deletingLastPathComponent() // repository
-        .appendingPathComponent("android/app/src/test/resources/core")
+        .appendingPathComponent("android/shared/src/test/resources/core")
 
     static func load(_ name: String) throws -> [J] {
         let url = directory.appendingPathComponent("\(name).json.gz")

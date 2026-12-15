@@ -1,6 +1,6 @@
 name: Release
 # Builds, signs and publishes a GitHub release when a version tag (v1.2.3) is pushed.
-# The tag must match versionName in android/app/build.gradle.kts, and the annotated
+# The tag must match filoraVersionName in android/gradle.properties, and the annotated
 # tag's message becomes the release notes.
 #
 # Repository secrets:
@@ -27,7 +27,7 @@ jobs:
         id: version
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          version="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)"
+          version="$(sed -n 's/^filoraVersionName=//p' android/gradle.properties)"
           if [[ "$tag" != "$version" ]]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version"
             exit 1

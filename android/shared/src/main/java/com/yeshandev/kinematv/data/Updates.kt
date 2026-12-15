@@ -9,8 +9,6 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.net.toUri
-import com.yeshandev.kinematv.BuildConfig
-import com.yeshandev.kinematv.KinemaApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +31,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 
-/** A Filora release on GitHub with an APK for the TV. */
+/** A Filora release on GitHub with an APK for this device (TV or phone). */
 data class AppRelease(
     val version: String,
     /** The release notes as paragraphs and bullet points, without Markdown. */
@@ -56,15 +54,17 @@ sealed interface UpdateCheck {
 /** Reading GitHub's answer and comparing versions; no Android, so tests can run it. */
 object Releases {
     const val LATEST_URL = "https://api.github.com/repos/PasinduYeshan/filora/releases/latest"
+    /** The TV app's APK; the phone app's is [PHONE_APK_NAME]. */
     const val APK_NAME = "filora.apk"
+    const val PHONE_APK_NAME = "filora-phone.apk"
 
-    /** The latest release, or null when it has no TV APK attached. */
-    fun parse(element: JsonElement): AppRelease? {
+    /** The latest release, or null when it has no APK called [apkName] attached. */
+    fun parse(element: JsonElement, apkName: String = APK_NAME): AppRelease? {
         val o = element as? JsonObject ?: return null
         val tag = o.string("tag_name") ?: return null
         val asset = o["assets"]?.let { runCatching { it.jsonArray }.getOrNull() }
             ?.mapNotNull { it as? JsonObject }
-            ?.firstOrNull { it.string("name") == APK_NAME }
+            ?.firstOrNull { it.string("name") == apkName }
             ?: return null
         val url = asset.string("browser_download_url")?.takeIf { it.startsWith("https://") } ?: return null
         val sha = asset.string("digest")
@@ -130,7 +130,16 @@ object Releases {
  * downloads its APK and hands it to Android's installer. Android installs it over
  * this copy only when it is signed with the same key, so library, keys and settings stay.
  */
-class Updater(private val context: Context) {
+class Updater(
+    private val context: Context,
+    /** This copy's versionName and versionCode. */
+    private val versionName: String,
+    private val versionCode: Long,
+    /** The release asset this app updates from: [Releases.APK_NAME] or [Releases.PHONE_APK_NAME]. */
+    private val apkName: String,
+    /** What Filora runs on, for messages: "TV" or "phone". */
+    val device: String,
+) {
     private val _check = MutableStateFlow<UpdateCheck>(UpdateCheck.Idle)
     val check: StateFlow<UpdateCheck> = _check.asStateFlow()
 
@@ -160,8 +169,8 @@ class Updater(private val context: Context) {
         _check.value = try {
             val release = latest()
             when {
-                release == null -> UpdateCheck.Failed("The latest release has no app for TVs. Try again later.")
-                Releases.isNewer(release.version, BuildConfig.VERSION_NAME) -> UpdateCheck.Available(release)
+                release == null -> UpdateCheck.Failed("The latest release has no app for ${device}s. Try again later.")
+                Releases.isNewer(release.version, versionName) -> UpdateCheck.Available(release)
                 else -> UpdateCheck.UpToDate(release.version)
             }
         } catch (e: ProviderException) {
@@ -189,7 +198,7 @@ class Updater(private val context: Context) {
                 throw ProviderException.Malformed(SERVICE)
             }
         }
-        return Releases.parse(element)
+        return Releases.parse(element, apkName)
     }
 
     /**
@@ -252,7 +261,7 @@ class Updater(private val context: Context) {
         }
         val info = context.packageManager.archiveInfo(file.path)
         if (info == null || info.packageName != context.packageName) fail("the download isn't Filora.")
-        if (info.longVersion() <= BuildConfig.VERSION_CODE) fail("the download isn't newer than this copy.")
+        if (info.longVersion() <= versionCode) fail("the download isn't newer than this copy.")
         val signers = info.signerDigests()
         if (signers.isEmpty() || signers.toSet() != ownSigners().toSet()) fail("the download isn't signed like this copy.")
     }
@@ -354,10 +363,15 @@ private fun PackageInfo.signerDigests(): List<String> {
     return signatures.map { s -> MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } }
 }
 
+/** The app holding the [Updater], so [UpdateResultReceiver] can reach it. */
+interface UpdaterHost {
+    val updater: Updater
+}
+
 /** Android's installer reports here: it needs the viewer's OK, or it failed. */
 class UpdateResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val app = context.applicationContext as? KinemaApp ?: return
+        val app = context.applicationContext as? UpdaterHost ?: return
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -378,8 +392,8 @@ class UpdateResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_FAILURE_ABORTED -> app.updater.installFailed(Updater.CANCELLED)
             PackageInstaller.STATUS_FAILURE_CONFLICT,
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
-            -> app.updater.installFailed("This TV's Filora is signed with another key, so the update can't replace it.")
-            PackageInstaller.STATUS_FAILURE_STORAGE -> app.updater.installFailed("The TV is out of space for the update.")
+            -> app.updater.installFailed("This ${app.updater.device}'s Filora is signed with another key, so the update can't replace it.")
+            PackageInstaller.STATUS_FAILURE_STORAGE -> app.updater.installFailed("The ${app.updater.device} is out of space for the update.")
             else -> app.updater.installFailed("Android couldn't install the update.")
         }
     }

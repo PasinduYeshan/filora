@@ -9,11 +9,12 @@ accepts.
 
 | Path | What |
 | --- | --- |
-| `android/app/.../ui` | Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. |
-| `android/app/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
-| `android/app/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
-| `android/app/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
-| `android/app/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
+| `android/shared` | What the TV and phone apps share: everything below except screens. Unit tested. |
+| `android/app/.../ui` | The TV app: Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. |
+| `android/shared/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
+| `android/shared/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
+| `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
+| `android/shared/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
 | `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |
 
@@ -84,7 +85,7 @@ slower. Check a screen's frame times with
   Keep each under about 3 MB.
 - `scripts/release.sh` builds the signed APK into `dist/`. Release notes list
   what changed for viewers and use the same GIFs.
-- Releases come from annotated tags on `main`: `vX.Y.Z` (matching `versionName`)
+- Releases come from annotated tags on `main`: `vX.Y.Z` (matching `filoraVersionName` in `android/gradle.properties`)
   publishes the APK, `ipad-vX.Y.Z` (matching `MARKETING_VERSION`) an unsigned
   iPad `.ipa` that is never marked latest. Each tag's message is its notes.
 - The site describes the app, not how it was tested: no device names or test

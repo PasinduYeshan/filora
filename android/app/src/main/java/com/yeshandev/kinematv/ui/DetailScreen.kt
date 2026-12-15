@@ -86,6 +86,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.yeshandev.kinematv.KinemaApp
 import com.yeshandev.kinematv.data.LibraryData
+import com.yeshandev.kinematv.data.continuePoint
 import com.yeshandev.kinematv.model.EpisodeInfo
 import com.yeshandev.kinematv.model.Kind
 import com.yeshandev.kinematv.model.PlayTarget
@@ -513,7 +514,7 @@ private fun EpisodeDetails(title: TitleRef, e: EpisodeInfo, library: LibraryData
     val p = library.entry(title.id, e.season, e.episode)
     val state = when {
         p?.watched == true -> "Watched"
-        p != null && p.positionMs > 0 && p.durationMs != null -> timeLeft((p.durationMs - p.positionMs).coerceAtLeast(0))
+        p != null && p.positionMs > 0 && p.durationMs != null -> timeLeft((p.durationMs!! - p.positionMs).coerceAtLeast(0))
         else -> null
     }
     Column(Modifier.padding(horizontal = 48.dp).fillMaxWidth(0.7f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -677,32 +678,6 @@ private fun CastGrid(cast: List<CastMember>) {
     }
 }
 
-/** Where a series continues, from kinema-core: the latest resumable episode, else the next unwatched. Null for a movie. */
-fun continuePoint(d: TitleDetail, library: LibraryData): Episode? {
-    val title = d.ref
-    val counts = d.seasons.map { s -> SeasonCount(s.toUInt(), d.episodesIn(s).size.toUInt()) }
-    if (title.kind != Kind.Series || counts.isEmpty()) return null
-    // Every known episode, so the one after the latest watched counts as unwatched, not unknown.
-    val marks = d.episodes.map { e ->
-        Mark(e.season.toUInt(), e.episode.toUInt(), library.entry(title.id, e.season, e.episode)?.watched == true)
-    }
-    // Only episodes that still resume: one paused before a later episode was finished is left behind.
-    val checkpoints = d.episodes.mapNotNull { e ->
-        library.entry(title.id, e.season, e.episode)
-            ?.takeIf { library.resumable(title.id, it) }
-            ?.let { Checkpoint(e.season.toUInt(), e.episode.toUInt(), it.updatedAt) }
-    }
-    val point = continueEpisode(marks, checkpoints, counts) ?: return null
-    // kinema-core counts episodes as 1..N per season. When a season is numbered otherwise
-    // (absolute numbering, gaps), it can name one that doesn't exist: continue from the
-    // real list instead, after the latest watched episode.
-    if (d.episodes.any { it.season == point.season.toInt() && it.episode == point.episode.toInt() }) return point
-    fun watched(e: EpisodeInfo) = library.entry(title.id, e.season, e.episode)?.watched == true
-    val regular = d.episodes.filter { it.season > 0 }.sortedWith(compareBy({ it.season }, { it.episode }))
-    val last = regular.lastOrNull(::watched)
-    val next = (if (last == null) regular.firstOrNull() else d.episodeAfter(last.season, last.episode)) ?: return null
-    return Episode(next.season.toUInt(), next.episode.toUInt())
-}
 
 /** Sends one D-pad direction from anywhere inside to [target], when there is one. */
 private fun Modifier.moveTo(direction: Key, target: FocusRequester?): Modifier =

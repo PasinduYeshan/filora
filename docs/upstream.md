@@ -45,7 +45,7 @@ commit you ported up to.
 
 ## The golden cases
 
-`android/app/src/test/resources/core/*.json.gz` hold about 75,000 inputs and
+`android/shared/src/test/resources/core/*.json.gz` hold about 75,000 inputs and
 the answers the Rust core gave for them at the ported commit: release names
 from Torrentio for 18 titles, generated debrid file lists, season layouts,
 tracks, subtitle results and language codes. `*FixtureTest.kt` checks that the
