@@ -11,6 +11,7 @@ accepts.
 | --- | --- |
 | `android/shared` | What the TV and phone apps share: everything below except screens. Unit tested. |
 | `android/app/.../ui` | The TV app: Compose for TV screens. `Theme.kt` holds `Palette` and `Spacing`. |
+| `android/phone/.../ui` | The phone app: Material 3 touch screens, with its own `Palette` and `Spacing` in `Theme.kt`. |
 | `android/shared/.../providers` | One class per service (catalogs, stream addons, debrid, IntroDB). |
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
@@ -29,14 +30,21 @@ having. A rule that talks to a service goes in `data/`, other new plain rules in
 scripts/tv-install.sh <tv-ip>                     # release build, keeps the app's data
 scripts/ipad-install.sh                           # signed with your Apple ID, on the connected iPad
 scripts/upstream-check.sh                         # Kinema changes to the adapted rules
-(cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug)
+(cd android && ./gradlew testDebugUnitTest lintDebug)  # all three modules
 ```
 
 Judge speed on a TV with the release build only: a debug build is many times
 slower. Check a screen's frame times with
 `adb shell dumpsys gfxinfo com.yeshandev.kinematv`.
 
+Both apps take their version from `filoraVersionName` and `filoraVersionCode` in
+`android/gradle.properties`, and a release tag publishes both APKs.
+
 ## UI conventions
+
+The rules below are the TV app's. The phone app follows the same spacing and
+words, with touch targets of at least 44 dp and one main button per screen; it
+has no focus handling to keep.
 
 - **Spacing.** Buttons, chips and tabs in a row are `Spacing.buttons` (16 dp)
   apart. Never a number of its own.
@@ -83,10 +91,10 @@ slower. Check a screen's frame times with
   with `adb shell screenrecord --size 1280x720 /sdcard/k.mp4`, then
   `swift scripts/make-gif.swift k.mp4 docs/media/<name>.gif 720 8 <start> <end>`.
   Keep each under about 3 MB.
-- `scripts/release.sh` builds the signed APK into `dist/`. Release notes list
+- `scripts/release.sh` builds the signed TV and phone APKs into `dist/`. Release notes list
   what changed for viewers and use the same GIFs.
 - Releases come from annotated tags on `main`: `vX.Y.Z` (matching `filoraVersionName` in `android/gradle.properties`)
-  publishes the APK, `ipad-vX.Y.Z` (matching `MARKETING_VERSION`) an unsigned
+  publishes the TV and phone APKs, `ipad-vX.Y.Z` (matching `MARKETING_VERSION`) an unsigned
   iPad `.ipa` that is never marked latest. Each tag's message is its notes.
 - The site describes the app, not how it was tested: no device names or test
   notes.

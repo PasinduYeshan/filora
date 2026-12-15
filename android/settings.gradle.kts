@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "kinema-tv"
-include(":shared", ":app")
+include(":shared", ":app", ":phone")

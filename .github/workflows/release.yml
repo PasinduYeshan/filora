@@ -1,5 +1,5 @@
 name: Release
-# Builds, signs and publishes a GitHub release when a version tag (v1.2.3) is pushed.
+# Builds, signs and publishes a GitHub release of the TV and phone apps when a version tag (v1.2.3) is pushed.
 # The tag must match filoraVersionName in android/gradle.properties, and the annotated
 # tag's message becomes the release notes.
 #
@@ -56,18 +56,21 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
       - name: Check the signing certificate
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
-          apk="dist/filora-${{ steps.version.outputs.version }}.apk"
-          certs="$("$apksigner" verify --print-certs "$apk")"
-          echo "$certs"
-          # Every signer line ("Signer #1", "V2 Signer" or by SDK range, depending on the apksigner version) must carry the release certificate.
-          got="$(sed -n 's/^.*Signer.* certificate SHA-256 digest: //p' <<<"$certs" | sort -u)"
-          if [[ "$got" != "$RELEASE_CERT_SHA256" ]]; then
-            echo "::error::APK is not signed with the release certificate only"
-            exit 1
-          fi
-          (cd dist && sha256sum -c "filora-${{ steps.version.outputs.version }}.apk.sha256")
+          for name in "filora-$VERSION.apk" "filora-phone-$VERSION.apk"; do
+            certs="$("$apksigner" verify --print-certs "dist/$name")"
+            echo "$certs"
+            # Every signer line ("Signer #1", "V2 Signer" or by SDK range, depending on the apksigner version) must carry the release certificate.
+            got="$(sed -n 's/^.*Signer.* certificate SHA-256 digest: //p' <<<"$certs" | sort -u)"
+            if [[ "$got" != "$RELEASE_CERT_SHA256" ]]; then
+              echo "::error::$name is not signed with the release certificate only"
+              exit 1
+            fi
+            (cd dist && sha256sum -c "$name.sha256")
+          done
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,6 +81,7 @@ jobs:
           git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" \
             "dist/filora-$VERSION.apk" "dist/filora-$VERSION.apk.sha256" dist/filora.apk dist/kinema-tv.apk \
-            --title "Filora for Android TV $VERSION" \
+            "dist/filora-phone-$VERSION.apk" "dist/filora-phone-$VERSION.apk.sha256" dist/filora-phone.apk \
+            --title "Filora for Android $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             --verify-tag
