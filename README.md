@@ -190,6 +190,8 @@ controls and a double tap on either side to go back or on 10 seconds. Keys are
 typed or pasted in Settings and stay on the phone, encrypted with an Android
 Keystore key. It runs on Android 7.0 (API 24) or later.
 
+<img src="docs/media/phone.gif" width="320" alt="Filora on an Android phone: Home with category chips, Movies with Genre, Year, Rating and Language filters, a locked Year filter explaining it needs a TMDB key, Search with category tiles, and Watchlist's history">
+
 **Install:** on the phone, open
 `github.com/PasinduYeshan/filora/releases/latest/download/filora-phone.apk`,
 allow your browser to install apps when Android asks, and open the file. It
