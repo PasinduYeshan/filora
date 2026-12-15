@@ -48,11 +48,14 @@ public final class Playback: Sendable {
         case .allDebrid:
             let token: @Sendable () -> String? = { secrets.get(.allDebrid) }
             return debridBases[.allDebrid].map { AllDebrid(token: token, base: $0) } ?? AllDebrid(token: token)
+        case .torBox:
+            let token: @Sendable () -> String? = { secrets.get(.torBox) }
+            return debridBases[.torBox].map { TorBox(token: token, base: $0) } ?? TorBox(token: token)
         }
     }
 
     public func debridReady() -> Bool {
-        secrets.has(settings.state.debrid == .realDebrid ? .realDebrid : .allDebrid)
+        secrets.has(settings.state.debrid.secret)
     }
 
     public func check(_ service: DebridService) async throws {
@@ -174,7 +177,7 @@ public final class Playback: Sendable {
         let choice = try chooseFile(
             Target(imdbId: imdb, season: target.season, episode: target.episode),
             prepared.files,
-            service == .realDebrid ? .realDebrid : .allDebrid,
+            service.core,
             IndexerHint(fileIndex: stream.fileIndex, filename: stream.filename)
         )
         guard let index = choice.chosen, prepared.files.indices.contains(index) else {
@@ -188,4 +191,15 @@ public final class Playback: Sendable {
     }
 
     public func onCredentialChanged() { cache.reset() }
+}
+
+extension DebridService {
+    /** How kinema-core reads this service's file IDs. */
+    var core: Debrid {
+        switch self {
+        case .realDebrid: return .realDebrid
+        case .allDebrid: return .allDebrid
+        case .torBox: return .torBox
+        }
+    }
 }

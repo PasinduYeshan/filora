@@ -322,9 +322,7 @@ private struct DebridPage: View {
             Section {
                 AccountCard(
                     secret: secret,
-                    help: secret == .realDebrid
-                        ? "Get your token at real-debrid.com/apitoken, then paste it here."
-                        : "Create an API key at alldebrid.com/apikeys, then paste it here.",
+                    help: debridHelp(prefs.debrid),
                     onChanged: { [app] in app.playback.onCredentialChanged() }
                 )
                 .id(secret)
@@ -448,7 +446,15 @@ private extension View {
 }
 
 private func debridSecret(_ prefs: Prefs) -> Secret {
-    prefs.debrid == .realDebrid ? .realDebrid : .allDebrid
+    prefs.debrid.secret
+}
+
+private func debridHelp(_ service: DebridService) -> String {
+    switch service {
+    case .realDebrid: return "Get your token at real-debrid.com/apitoken, then paste it here."
+    case .allDebrid: return "Create an API key at alldebrid.com/apikeys, then paste it here."
+    case .torBox: return "Copy your API key from torbox.app/settings, then paste it here."
+    }
 }
 
 private var appVersion: String {

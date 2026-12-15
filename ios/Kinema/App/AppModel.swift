@@ -146,6 +146,7 @@ final class AppModel {
             switch secret {
             case .realDebrid: try await playback.check(.realDebrid)
             case .allDebrid: try await playback.check(.allDebrid)
+            case .torBox: try await playback.check(.torBox)
             case .tmdb: try await catalog.checkTmdb()
             case .openSubtitlesKey: try await openSubtitles.checkKey()
             case .openSubtitlesUser, .openSubtitlesPassword: break

@@ -22,7 +22,7 @@ public enum CoreException: Error, Sendable, Equatable, LocalizedError {
 }
 
 public enum Debrid: Sendable, Hashable, CaseIterable {
-    case realDebrid, allDebrid
+    case realDebrid, allDebrid, torBox
 }
 
 public enum Role: Sendable, Hashable {

@@ -207,3 +207,141 @@ private let H2 = String(repeating: "B", count: 40)
         #expect(imageUrl("https://user:pw@img.example/p.jpg") == nil)
     }
 }
+
+@Suite struct TorBoxFlowTests {
+    let server = StubServer()
+
+    private func tb() -> TorBox { TorBox(token: { "key+/1" }, base: server.url("/v1/api/")) }
+
+    private func ok(_ data: String) { server.reply(#"{"success":true,"error":null,"detail":"ok","data":\#(data)}"#) }
+
+    private let files = #"[{"id":0,"name":"Show.S01/Show.S01E01.mkv","short_name":"Show.S01E01.mkv","size":123},{"id":1,"name":"Show.S01/Show.S01E02.mkv","short_name":"Show.S01E02.mkv","size":456}]"#
+
+    private func finished(_ id: Int = 9) -> String {
+        #"{"id":\#(id),"hash":"\#(H1)","download_state":"cached","download_finished":true,"download_present":true,"files":\#(files)}"#
+    }
+
+    @Test func addsTheMagnetWaitsForItsFilesAndResolvesOne() async throws {
+        ok(#"{"torrent_id":9,"hash":"\#(H1)","auth_id":"u"}"#)
+        ok(#"{"id":9,"hash":"\#(H1)","download_state":"downloading","download_finished":false,"download_present":false,"files":null}"#)
+        ok(finished())
+        let prepared = try await tb().prepare(H1)
+        #expect(prepared.jobId == "9")
+        #expect(prepared.files.map(\.path) == ["Show.S01/Show.S01E01.mkv", "Show.S01/Show.S01E02.mkv"])
+        #expect(prepared.files.map(\.id) == ["0", "1"])
+
+        ok(finished())
+        ok(#""https://cdn.example/dl/two""#)
+        #expect(try await tb().resolve(prepared, file: prepared.files[1]) == "https://cdn.example/dl/two")
+
+        let add = server.takeRequest()
+        #expect(add.method == "POST")
+        #expect(add.path.hasSuffix("/v1/api/torrents/createtorrent"))
+        #expect(add.headers["Content-Type"]?.hasPrefix("multipart/form-data; boundary=") == true)
+        let form = add.body ?? ""
+        #expect(form.contains("name=\"magnet\"\r\n\r\nmagnet:?xt=urn:btih:\(H1)\r\n"))
+        #expect(form.contains("name=\"allow_zip\"\r\n\r\nfalse\r\n"))
+        #expect(add.headers["Authorization"] == "Bearer key+/1")
+        let poll = server.takeRequest()
+        #expect(poll.query("id") == "9")
+        #expect(poll.query("bypass_cache") == "true")
+        _ = server.takeRequest()
+        _ = server.takeRequest()
+        let link = server.takeRequest()
+        #expect(link.path.hasSuffix("/torrents/requestdl"))
+        #expect(link.query("torrent_id") == "9")
+        #expect(link.query("file_id") == "1")
+        // The key is sent as the service asks, encoded as a query value.
+        #expect(link.query("token") == "key+/1")
+    }
+
+    @Test func aTorrentAlreadyInTheAccountIsReused() async throws {
+        server.reply(409, #"{"success":false,"error":"DUPLICATE_ITEM","detail":"This item already exists.","data":null}"#)
+        ok(#"[{"id":3,"hash":"\#(H2.lowercased())"},{"id":7,"hash":"\#(H1.uppercased())"}]"#)
+        ok(finished(7))
+        #expect(try await tb().prepare(H1).jobId == "7")
+        _ = server.takeRequest()
+        let list = server.takeRequest()
+        #expect(list.path.hasSuffix("/torrents/mylist"))
+        #expect(list.query("files") == "false")
+    }
+
+    @Test func aFailedTorrentIsReported() async {
+        ok(#"{"torrent_id":9}"#)
+        ok(#"{"id":9,"hash":"\#(H1)","download_state":"failed (uploading)","download_finished":false,"download_present":false,"files":null}"#)
+        await #expect(throws: ProviderException.service(service: "TorBox", detail: "this torrent failed")) { try await tb().prepare(H1) }
+    }
+
+    @Test func aTorrentIdThatIsNotAPlainIdIsRefused() async {
+        ok(#"{"torrent_id":"../user/me"}"#)
+        await #expect(throws: ProviderException.malformed(service: "TorBox")) { try await tb().prepare(H1) }
+        #expect(server.requestCount == 1)
+    }
+
+    @Test func aFileThatChangedIsNotFound() async {
+        let prepared = Prepared(service: "TorBox", hash: H1, jobId: "9", files: [DebridFile(id: "1", path: "Show.S01/Show.S01E02.mkv", size: 999)])
+        ok(finished())
+        await #expect(throws: ProviderException.fileNotFound(service: "TorBox")) { try await tb().resolve(prepared, file: prepared.files[0]) }
+        #expect(server.requestCount == 1)
+    }
+
+    @Test func aLinkThatIsNotHttpsIsRefused() async {
+        let prepared = Prepared(service: "TorBox", hash: H1, jobId: "9", files: [DebridFile(id: "0", path: "Show.S01/Show.S01E01.mkv", size: 123)])
+        ok(finished())
+        ok(#""http://cdn.example/dl""#)
+        await #expect(throws: ProviderException.malformed(service: "TorBox")) { try await tb().resolve(prepared, file: prepared.files[0]) }
+    }
+
+    @Test func readyListsOnlyTorrentsOnTheServers() async throws {
+        ok(
+            #"""
+            [{"id":1,"hash":"\#(H1)","download_finished":true,"download_present":true},
+             {"id":2,"hash":"\#(H2)","download_finished":true,"download_present":false},
+             {"id":3,"hash":"\#(String(repeating: "c", count: 40))","download_finished":false,"download_present":false},
+             {"id":4,"hash":"bad","download_finished":true,"download_present":true}]
+            """#
+        )
+        #expect(try await tb().ready() == [H1])
+        let request = server.takeRequest()
+        #expect(request.method == "GET")
+        #expect(request.query("files") == "false")
+
+        // An empty account sends no data.
+        server.reply(#"{"success":true,"error":"ITEM_NOT_FOUND","detail":"none","data":null}"#)
+        #expect(try await tb().ready() == [])
+    }
+
+    @Test func checkReadsTheUser() async throws {
+        ok(#"{"id":42,"email":"x@example.invalid","plan":2}"#)
+        try await tb().check()
+        #expect(server.takeRequest().path.hasSuffix("/v1/api/user/me"))
+        ok(#"{"email":"x@example.invalid"}"#)
+        await #expect(throws: ProviderException.malformed(service: "TorBox")) { try await tb().check() }
+    }
+
+    @Test func errorCodesSayWhatHappened() async {
+        server.reply(401, #"{"success":false,"error":"BAD_TOKEN","detail":"x","data":null}"#)
+        await #expect(throws: ProviderException.credentialRejected(service: "TorBox")) { try await tb().check() }
+        // Some errors come back with a 200 status.
+        server.reply(#"{"success":false,"error":"AUTH_ERROR","detail":"x","data":null}"#)
+        await #expect(throws: ProviderException.credentialRejected(service: "TorBox")) { try await tb().check() }
+        server.reply(429, #"{"success":false,"error":"RATE_LIMIT_EXCEEDED","detail":"300 per 1 minute","data":null}"#)
+        await #expect(throws: ProviderException.rateLimited(service: "TorBox")) { try await tb().check() }
+        // A plan's limit isn't a bad key.
+        server.reply(403, #"{"success":false,"error":"PLAN_RESTRICTED_FEATURE","detail":"x","data":null}"#)
+        await #expect(throws: ProviderException.service(service: "TorBox", detail: "your plan doesn't include this")) { try await tb().check() }
+        server.reply(429, #"{"success":false,"error":"MONTHLY_LIMIT","detail":"x","data":{}}"#)
+        await #expect(throws: ProviderException.service(service: "TorBox", detail: "your plan's download limit is reached for now")) { try await tb().check() }
+        server.reply(503, #"{"success":false,"error":"AUTH_UNAVAILABLE","detail":"x","data":null}"#)
+        await #expect(throws: ProviderException.service(service: "TorBox", detail: "can't check the key right now; try again shortly")) { try await tb().check() }
+        // A code that isn't a plain code isn't shown.
+        server.reply(500, #"{"success":false,"error":"<b>x</b>","detail":"x","data":null}"#)
+        await #expect(throws: ProviderException.service(service: "TorBox", detail: "error 500")) { try await tb().check() }
+    }
+
+    @Test func aKeyWithCharactersAHeaderCantCarryIsRejectedWithoutSending() async {
+        let tb = TorBox(token: { "key\u{200b}value" }, base: server.url("/v1/api/"))
+        await #expect(throws: ProviderException.credentialRejected(service: "TorBox")) { try await tb.check() }
+        #expect(server.requestCount == 0)
+    }
+}

@@ -49,6 +49,20 @@ public struct HttpRequest: Sendable {
         return HttpRequest(url: url, method: "POST", headers: h, body: Data(body.utf8))
     }
 
+    /** A `multipart/form-data` POST of text fields. */
+    public static func multipart(_ url: URL, _ fields: [(String, String)], headers: [String: String] = [:]) -> HttpRequest {
+        let boundary = "filora-" + UUID().uuidString
+        var h = headers
+        h["Content-Type"] = "multipart/form-data; boundary=\(boundary)"
+        var body = ""
+        for (name, value) in fields {
+            let quoted = name.replacingOccurrences(of: "\"", with: "%22").replacingOccurrences(of: "\r", with: "%0D").replacingOccurrences(of: "\n", with: "%0A")
+            body += "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(quoted)\"\r\n\r\n\(value)\r\n"
+        }
+        body += "--\(boundary)--\r\n"
+        return HttpRequest(url: url, method: "POST", headers: h, body: Data(body.utf8))
+    }
+
     static func formEncode(_ text: String) -> String {
         var out = ""
         for b in text.utf8 {
