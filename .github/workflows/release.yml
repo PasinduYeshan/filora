@@ -82,6 +82,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "dist/filora-$VERSION.apk" "dist/filora-$VERSION.apk.sha256" dist/filora.apk dist/kinema-tv.apk \
             "dist/filora-phone-$VERSION.apk" "dist/filora-phone-$VERSION.apk.sha256" dist/filora-phone.apk \
-            --title "Filora for Android $VERSION" \
+            --title "Filora for Android TV and phones $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             --verify-tag
