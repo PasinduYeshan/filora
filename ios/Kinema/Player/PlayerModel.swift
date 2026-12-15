@@ -356,6 +356,11 @@ final class PlayerModel {
         }
     }
 
+    /// The playing source's quality for the Sources button: 4K, 1080p…, nil when unknown.
+    var qualityNow: String? {
+        (stream.quality ?? app.playback.info(stream).resolution).map { $0 == "2160p" ? "4K" : $0 }
+    }
+
     /// A source in a few words for a note: quality, where it came from, audio.
     func sourceLabel(_ s: StreamCandidate) -> String {
         let info = app.playback.info(s)

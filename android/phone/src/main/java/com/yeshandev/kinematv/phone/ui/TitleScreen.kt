@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -78,6 +79,8 @@ fun TitleScreen(
     onBack: () -> Unit,
     /** [fromStart]: the picked source starts at the beginning, not where it stopped. */
     onPlay: (PlayTarget, fromStart: Boolean) -> Unit,
+    /** The list of sources for [PlayTarget], with nothing started by itself. */
+    onChoose: (PlayTarget) -> Unit,
     onOpenTitle: (TitleRef) -> Unit,
 ) {
     var detail by remember { mutableStateOf(app.catalog.knownDetail(ref)) }
@@ -107,7 +110,7 @@ fun TitleScreen(
                 Text(ref.name, style = MaterialTheme.typography.headlineSmall, color = Palette.text, modifier = Modifier.padding(horizontal = Spacing.page))
                 Loading("Loading…")
             }
-            else -> TitleBody(app, d, complete, library, onPlay, onOpenTitle)
+            else -> TitleBody(app, d, complete, library, onPlay, onChoose, onOpenTitle)
         }
         // Over the picture, so the page keeps its full height for the title.
         IconButton(
@@ -126,8 +129,10 @@ private fun TitleBody(
     complete: Boolean,
     library: LibraryData,
     onPlay: (PlayTarget, Boolean) -> Unit,
+    onChoose: (PlayTarget) -> Unit,
     onOpenTitle: (TitleRef) -> Unit,
 ) {
+    val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
     val extras = remember(tmdbRefused) { app.catalog.extrasActive }
     val title = d.ref
@@ -205,6 +210,14 @@ private fun TitleBody(
                         AppIcon(R.drawable.ic_play, contentDescription = null, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(primaryLabel, fontWeight = FontWeight.SemiBold)
+                    }
+                    // Play starts a source by itself in these modes; this is the way to the list.
+                    if (prefs.playMode.startsAlone) {
+                        OutlinedButton(onClick = { onChoose(primary) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            AppIcon(R.drawable.ic_sources, contentDescription = null, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Choose source")
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

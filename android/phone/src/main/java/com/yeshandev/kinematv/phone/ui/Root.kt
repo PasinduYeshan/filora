@@ -18,6 +18,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -56,9 +57,10 @@ fun PhoneRoot(app: PhoneApp) {
     val nav = rememberNavController()
     fun openTitle(ref: TitleRef) = nav.navigate(Routes.detail(Handoff.title(ref)))
     fun openCategory(c: Category, kind: Kind?) = nav.navigate(Routes.category(Handoff.category(c), kind))
-    fun openSources(target: PlayTarget, fromStart: Boolean, from: String? = null, auto: Boolean = false) {
+    fun openSources(target: PlayTarget, fromStart: Boolean, from: String? = null, auto: Boolean = false, choose: Boolean = false) {
         val key = Handoff.target(target)
         if (auto) Handoff.autoPlay = key
+        if (choose) Handoff.choose = key
         nav.navigate(Routes.sources(key, fromStart)) { from?.let { popUpTo(it) { inclusive = true } } }
     }
 
@@ -84,6 +86,7 @@ fun PhoneRoot(app: PhoneApp) {
                     ref,
                     onBack = { nav.popBackStack() },
                     onPlay = { target, fromStart -> openSources(target, fromStart) },
+                    onChoose = { target -> openSources(target, fromStart = false, choose = true) },
                     onOpenTitle = ::openTitle,
                 )
             }
@@ -97,6 +100,7 @@ fun PhoneRoot(app: PhoneApp) {
                 val fromStart = entry.arguments?.getString("start") == "start"
                 // Read once: the countdown's start, and the source the player left.
                 val auto = rememberSaveable { (Handoff.autoPlay == key).also { if (it) Handoff.autoPlay = null } }
+                val choose = rememberSaveable { (Handoff.choose == key).also { if (it) Handoff.choose = null } }
                 val switched = remember { Handoff.switched?.takeIf { it.key == key }?.also { Handoff.switched = null } }
                 val heading = listOfNotNull(target.title.name, episodeLabel(target.season, target.episode)).joinToString(" · ")
                 Page(heading, onBack = { nav.popBackStack() }) { SourcesScreen(
@@ -111,6 +115,7 @@ fun PhoneRoot(app: PhoneApp) {
                     autoPlay = auto,
                     fromStart = fromStart,
                     switched = switched,
+                    choose = choose,
                 ) }
             }
             composable(Routes.PLAYER) { entry ->
@@ -164,7 +169,11 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         TopAppBar(
             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, contentDescription = "Back") } },
+            // The arrow goes through the system Back, so a page that handles Back itself handles both.
+            navigationIcon = {
+                val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+                IconButton(onClick = { dispatcher?.onBackPressed() ?: onBack() }) { AppIcon(R.drawable.ic_back, contentDescription = "Back") }
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
         )
         Box(Modifier.weight(1f)) { content() }

@@ -58,7 +58,7 @@ struct RootView: View {
             switch route {
             case .title(let ref): DetailScreen(ref: ref)
             case .resume(let ref): ResumeScreen(ref: ref)
-            case .sources(let target, let autoPlay, let fromStart): SourcesScreen(target: target, autoPlay: autoPlay, fromStart: fromStart)
+            case .sources(let target, let autoPlay, let fromStart, let choose): SourcesScreen(target: target, autoPlay: autoPlay, fromStart: fromStart, choose: choose)
             case .category(let category, let kind): CategoryScreen(category: category, kind: kind)
             }
         }

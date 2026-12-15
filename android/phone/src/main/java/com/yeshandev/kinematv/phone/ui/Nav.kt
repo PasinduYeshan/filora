@@ -36,6 +36,9 @@ object Handoff {
     /** The sources page to start on its own: the next-episode countdown went to it. Read once. */
     @Volatile var autoPlay: String? = null
 
+    /** The sources page opened with Choose source: only the list, nothing starts by itself. Read once. */
+    @Volatile var choose: String? = null
+
     /** The source the player left for the list, so the list can mark it. Read once by its page. */
     @Volatile var switched: Switched? = null
 

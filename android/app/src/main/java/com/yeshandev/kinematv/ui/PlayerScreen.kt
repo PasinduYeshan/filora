@@ -1041,6 +1041,8 @@ fun PlayerScreen(
                 speed = speed,
                 onSpeed = { overlay = Overlay.Speed },
                 onEpisodes = if (target.title.kind == Kind.Series) onTitle else null,
+                qualityNow = qualityOf(app, stream),
+                onSources = { toSources() },
                 onNext = ::goNext,
                 skip = active?.takeIf { it.kind != SegmentKind.Credits },
                 onSkip = ::skip,
@@ -1538,6 +1540,9 @@ private fun Controls(
     onSpeed: () -> Unit,
     /** Series only: leaves for the show's page and its episodes. */
     onEpisodes: (() -> Unit)?,
+    /** The playing source's quality, for the Sources button. */
+    qualityNow: String?,
+    onSources: () -> Unit,
     onNext: (PlayTarget) -> Unit,
     skip: Segment?,
     onSkip: (Segment) -> Unit,
@@ -1569,6 +1574,7 @@ private fun Controls(
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
                     ActionPill(R.drawable.ic_captions, "Subtitles and audio", subtitleNow, onTracks, Modifier.weight(1f, fill = false))
                     ActionPill(R.drawable.ic_speed, "Speed", speedLabel(speed), onSpeed)
+                    ActionPill(R.drawable.ic_sources, "Sources", qualityNow, onSources)
                     if (onEpisodes != null) ActionPill(R.drawable.ic_episodes, "Episodes", null, onEpisodes)
                     if (skip != null) {
                         OutlinedButton(onClick = { onSkip(skip) }) {
@@ -1754,10 +1760,14 @@ internal fun PanelAction(
     )
 }
 
+/** A source's quality in a word: 4K, 1080p…, null when unknown. */
+private fun qualityOf(app: KinemaApp, s: StreamCandidate): String? =
+    (s.quality ?: app.playback.info(s).resolution)?.let { if (it == "2160p") "4K" else it }
+
 /** A source in a few words for a note: quality, where it came from, audio. */
 private fun sourceLabel(app: KinemaApp, s: StreamCandidate): String {
     val info = app.playback.info(s)
-    val quality = (s.quality ?: info.resolution)?.let { if (it == "2160p") "4K" else it }
+    val quality = qualityOf(app, s)
     return listOfNotNull(quality, info.source, info.audio).joinToString(" · ").ifEmpty { s.name.lines().first() }
 }
 

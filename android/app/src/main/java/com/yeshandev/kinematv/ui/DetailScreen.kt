@@ -102,7 +102,7 @@ import com.yeshandev.kinematv.core.defaultSeason
 
 /** Detail: decide to watch this title (or episode). */
 @Composable
-fun DetailScreen(app: KinemaApp, ref: TitleRef, onPlay: (PlayTarget) -> Unit, onOpenTitle: (TitleRef) -> Unit) {
+fun DetailScreen(app: KinemaApp, ref: TitleRef, onPlay: (PlayTarget) -> Unit, onChoose: (PlayTarget) -> Unit, onOpenTitle: (TitleRef) -> Unit) {
     // What is already known draws on the first frame: a title opened before, or one
     // prefetched while its card had focus.
     var detail by remember { mutableStateOf(app.catalog.knownDetail(ref)) }
@@ -128,7 +128,7 @@ fun DetailScreen(app: KinemaApp, ref: TitleRef, onPlay: (PlayTarget) -> Unit, on
     when {
         error != null && d == null -> Message("Couldn't load ${ref.name}", error, action = "Try again", onAction = { attempt++ }, takeFocus = true)
         d == null -> DetailPlaceholder(ref)
-        else -> DetailBody(app, d, complete, library, onPlay, onOpenTitle)
+        else -> DetailBody(app, d, complete, library, onPlay, onChoose, onOpenTitle)
     }
 }
 
@@ -151,8 +151,10 @@ private fun DetailBody(
     complete: Boolean,
     library: LibraryData,
     onPlay: (PlayTarget) -> Unit,
+    onChoose: (PlayTarget) -> Unit,
     onOpenTitle: (TitleRef) -> Unit,
 ) {
+    val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
     // Cast and More like this come from TMDB; a token it turns down hides them.
     val extras = remember(tmdbRefused) { app.catalog.extrasActive }
@@ -333,6 +335,8 @@ private fun DetailBody(
                                 Text(primaryLabel, fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.width(8.dp))
+                            // Play starts a source by itself in these modes; this is the way to the list.
+                            if (prefs.playMode.startsAlone) RoundAction(R.drawable.ic_sources, "Choose source") { onChoose(primaryTarget) }
                         }
                         val firstRound = if (primaryTarget == null) Modifier.focusRequester(playFocus) else Modifier
                         if (trailer != null) {

@@ -25,7 +25,10 @@ enum class PlayMode(val label: String, val help: String, val maxResolution: Stri
     List("Show the list", "You pick the source."),
     Best("Best 4K", "The best source, up to 4K.", "2160p"),
     Best1080("Best 1080p", "The best source, up to 1080p. Starts sooner.", "1080p"),
-    Account("From your account", "Only what's in your debrid account, else the list."),
+    Account("From your account", "Only what's in your debrid account, else the list.");
+
+    /** Play starts a source by itself, without showing the list first. */
+    val startsAlone: Boolean get() = this != List
 }
 /** A debrid service, the key it plays with, what the service calls that key, and where the user gets it. */
 enum class DebridService(val label: String, val secret: Secret, val noun: String, val help: String) {

@@ -99,6 +99,9 @@ public enum PlayMode: String, CaseIterable, Codable, Sendable {
         default: return nil
         }
     }
+
+    /// Play starts a source by itself, without showing the list first.
+    public var startsAlone: Bool { self != .list }
 }
 
 public enum DebridService: String, CaseIterable, Codable, Sendable {
