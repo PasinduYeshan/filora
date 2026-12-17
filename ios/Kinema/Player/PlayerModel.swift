@@ -102,7 +102,12 @@ final class PlayerModel {
     private(set) var cues: [SubtitleCue] = []
     private(set) var error: String?
     private(set) var ended = false
-    var fill = false { didSet { engine.videoGravity = fill ? .resizeAspectFill : .resizeAspect } }
+    /// How the picture meets the screen: Fit for every new title.
+    var fit: PictureFit = .fit { didSet { if fit != oldValue { applyFit() } } }
+    /// How much later (positive) or earlier subtitles show, for this video only.
+    private(set) var subtitleOffsetMs = 0
+    /// The subtitle timing card over the video.
+    var showTiming = false
 
     // Skip times from IntroDB, the one playing now, and what was done with them.
     private(set) var segments: [Segment] = []
@@ -163,7 +168,10 @@ final class PlayerModel {
         engine.ownsVideoNowPlayingSession = true
         engine.ownsVideoNowPlayingCommands = true
         engine.ownsSoftwareNowPlaying = true
+        // The engine outlives a session: a new title starts with the whole picture and subtitles as the file has them.
         engine.videoGravity = .resizeAspect
+        engine.setFillPictureArea(nil)
+        engine.setSoftwareSubtitleDelay(0)
         engine.setNowPlayingInfo([
             MPMediaItemPropertyTitle: [target.title.name, playerEpisodeLabel(target.season, target.episode)].compactMap { $0 }.joined(separator: " · "),
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
@@ -193,6 +201,8 @@ final class PlayerModel {
         engine.pictureInPictureActive = false
         engine.stop()
         engine.videoGravity = .resizeAspect
+        engine.setFillPictureArea(nil)
+        engine.setSoftwareSubtitleDelay(0)
         UIApplication.shared.isIdleTimerDisabled = false
         SubtitleFiles.clear()
     }
@@ -695,6 +705,40 @@ final class PlayerModel {
             p.subtitleStyle = p.subtitleStyle == .shadow ? .box : .shadow
             return p
         }
+    }
+
+    /// Fill crops the frame to cover the screen; Zoom covers the screen with the middle of the
+    /// frame, enlarged by `PictureFit.zoomFactor`, so black bars inside the video leave too.
+    private func applyFit() {
+        switch fit {
+        case .fit:
+            engine.setFillPictureArea(nil)
+            engine.videoGravity = .resizeAspect
+        case .fill:
+            engine.setFillPictureArea(nil)
+            engine.videoGravity = .resizeAspectFill
+        case .zoom:
+            let side = 1 / PictureFit.zoomFactor
+            engine.setFillPictureArea(CGRect(x: (1 - side) / 2, y: (1 - side) / 2, width: side, height: side), scaling: .cover)
+        }
+    }
+
+    /// Moves subtitles later (+1) or earlier (−1) by 0.25 s. The overlay applies it to the clock;
+    /// the engine applies it to what it draws for Picture in Picture.
+    func stepSubtitleOffset(_ steps: Int) {
+        setSubtitleOffset(SubtitleOffset.step(subtitleOffsetMs, steps))
+    }
+
+    /// The timing card takes the top of the screen, so the controls step aside for it.
+    func openTiming() {
+        showTiming = true
+        if overlay == .controls { overlay = .none }
+    }
+
+    func setSubtitleOffset(_ ms: Int) {
+        subtitleOffsetMs = ms
+        engine.setSoftwareSubtitleDelay(Double(ms) / 1000)
+        touch()
     }
 
     func setSubtitleSize(_ size: SubtitleSize) {

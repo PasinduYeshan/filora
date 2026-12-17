@@ -95,7 +95,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import com.yeshandev.kinematv.core.PictureFit
 import com.yeshandev.kinematv.core.Role
+import com.yeshandev.kinematv.core.SubtitleOffset
 import com.yeshandev.kinematv.core.Speed
 import com.yeshandev.kinematv.core.Subtitle
 import com.yeshandev.kinematv.core.Target
@@ -114,6 +116,8 @@ import com.yeshandev.kinematv.data.Secret
 import com.yeshandev.kinematv.data.SkipMode
 import com.yeshandev.kinematv.data.SubtitleSize
 import com.yeshandev.kinematv.data.SubtitleStyle
+import com.yeshandev.kinematv.data.SubtitleTiming
+import com.yeshandev.kinematv.data.SubtitleTimingRenderers
 import com.yeshandev.kinematv.data.episodeLabel
 import com.yeshandev.kinematv.data.playerTracks
 import com.yeshandev.kinematv.data.streamHash
@@ -200,6 +204,12 @@ fun PlayerScreen(
     var restore by remember { mutableStateOf(Handoff.carriedTracks?.takeIf { it.first == target.title.id }?.second) }
     var pendingAdded by remember { mutableStateOf<String?>(null) }
     var speed by remember { mutableFloatStateOf(Handoff.carriedSpeed?.takeIf { it.first == target.title.id }?.second ?: 1f) }
+    // Subtitle timing and the picture's fit: for this video only, so a new title starts at 0 and Fit.
+    val timing = remember { SubtitleTiming() }
+    var subtitleOffset by remember { mutableLongStateOf(0L) }
+    var fit by remember { mutableStateOf(PictureFit.Fit) }
+    // The timing card over the video, so the lines can be watched as they move.
+    var timingOpen by remember { mutableStateOf(false) }
     var firstFrameShown by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var segments by remember { mutableStateOf<List<Segment>>(emptyList()) }
@@ -255,7 +265,7 @@ fun PlayerScreen(
     val player = remember {
         val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Http.media))
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context, renderers)
+        ExoPlayer.Builder(context, SubtitleTimingRenderers(renderers, timing))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
@@ -677,6 +687,7 @@ fun PlayerScreen(
 
     BackHandler {
         when {
+            timingOpen -> timingOpen = false
             sheet == Sheet.Search -> sheet = Sheet.Tracks
             sheet != null -> sheet = null
             trying != null -> toSources()
@@ -697,7 +708,13 @@ fun PlayerScreen(
             .pointerInput(finished) {
                 if (finished) return@pointerInput
                 detectTapGestures(
-                    onTap = { if (controls) controls = false else showControls() },
+                    onTap = {
+                        when {
+                            timingOpen -> timingOpen = false
+                            controls -> controls = false
+                            else -> showControls()
+                        }
+                    },
                     onDoubleTap = { at ->
                         val back = at.x < size.width / 2
                         seekBy(if (back) -SEEK_STEP_MS else SEEK_STEP_MS)
@@ -716,7 +733,16 @@ fun PlayerScreen(
                     this.player = player
                 }
             },
-            update = { v -> v.subtitleView?.let { styleSubtitles(it, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls) } },
+            update = { v ->
+                v.subtitleView?.let { styleSubtitles(it, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls) }
+                // Fill crops the picture to cover the screen; Zoom enlarges that further.
+                v.resizeMode = if (fit == PictureFit.Fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                val zoom = if (fit == PictureFit.Zoom) PictureFit.ZOOM else 1f
+                v.videoSurfaceView?.apply {
+                    scaleX = zoom
+                    scaleY = zoom
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -786,6 +812,22 @@ fun PlayerScreen(
             }
         }
 
+        if (timingOpen && !finished) {
+            TimingCard(
+                offsetMs = subtitleOffset,
+                subtitlesOn = tracks.any { it.track.role == Role.SUBTITLE && it.track.selected },
+                onStep = { steps ->
+                    subtitleOffset = SubtitleOffset.step(subtitleOffset, steps)
+                    timing.offsetMs = subtitleOffset
+                },
+                onReset = {
+                    subtitleOffset = 0
+                    timing.offsetMs = 0
+                },
+                onDone = { timingOpen = false },
+            )
+        }
+
         // Top: what is happening with the source or the connection.
         val note: Pair<String, String>? = when {
             trying != null -> "Trying another source · $tried of $fallbackTotal" to "The last one wouldn't start."
@@ -853,6 +895,14 @@ fun PlayerScreen(
                     if (search !is SubtitleSearch.Found) runSearch()
                 },
                 onStyle = { app.settings.update { p -> p.copy(subtitleStyle = it) } },
+                timingLabel = SubtitleOffset.label(subtitleOffset),
+                onTiming = {
+                    sheet = null
+                    controls = false
+                    timingOpen = true
+                },
+                fit = fit,
+                onFit = { fit = it },
                 onDismiss = { sheet = null },
             )
         }
@@ -1009,6 +1059,10 @@ private fun TracksSheet(
     onAudio: (Long) -> Unit,
     onSearch: () -> Unit,
     onStyle: (SubtitleStyle) -> Unit,
+    timingLabel: String,
+    onTiming: () -> Unit,
+    fit: PictureFit,
+    onFit: (PictureFit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.surface) {
@@ -1025,6 +1079,18 @@ private fun TracksSheet(
                     SubtitleStyle.entries.forEach { s -> FilterChip(selected = s == style, onClick = { onStyle(s) }, label = { Text(s.label) }) }
                 }
             }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClickLabel = "Change subtitle timing", onClick = onTiming).padding(horizontal = 24.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AppIcon(R.drawable.ic_timing, contentDescription = null, tint = Palette.muted, size = 20.dp)
+                    Text("Timing", color = Palette.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text(timingLabel, color = Palette.muted, style = MaterialTheme.typography.bodyMedium)
+                    AppIcon(R.drawable.ic_chevron_right, contentDescription = null, tint = Palette.muted, size = 18.dp)
+                }
+            }
             if (audio.isNotEmpty()) {
                 item {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.outline)
@@ -1032,6 +1098,11 @@ private fun TracksSheet(
                 }
                 items(audio, key = { "a${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { r.key?.let(onAudio) } }
             }
+            item {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.outline)
+                SheetHeading("Picture")
+            }
+            items(PictureFit.entries, key = { "p${it.name}" }) { f -> ChoiceRow(f.label, f == fit, f.detail) { onFit(f) } }
         }
     }
 }
@@ -1087,6 +1158,38 @@ private fun resultDetail(s: Subtitle): String {
         else -> "${s.downloadCount} downloads"
     }
     return parts.joinToString(" · ")
+}
+
+/**
+ * Subtitle timing in a card at the top, over the video, so the subtitles along the bottom
+ * can be watched as they move. Each tap moves them 0.25 s; Back to 0 undoes it all.
+ */
+@Composable
+private fun BoxScope.TimingCard(offsetMs: Long, subtitlesOn: Boolean, onStep: (Int) -> Unit, onReset: () -> Unit, onDone: () -> Unit) {
+    Column(
+        Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 16.dp)
+            .clip(RoundedCornerShape(16.dp)).background(Palette.surface.copy(alpha = 0.94f))
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Subtitle timing", color = Palette.text, style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
+            OutlinedButton(onClick = { onStep(-1) }, enabled = offsetMs > -SubtitleOffset.MAX_MS) { Text("Earlier") }
+            Text(SubtitleOffset.label(offsetMs), style = MaterialTheme.typography.headlineSmall, color = Palette.text, modifier = Modifier.widthIn(min = 104.dp), textAlign = TextAlign.Center)
+            OutlinedButton(onClick = { onStep(1) }, enabled = offsetMs < SubtitleOffset.MAX_MS) { Text("Later") }
+        }
+        Text(
+            if (subtitlesOn) "${SubtitleOffset.describe(offsetMs)} · 0.25 s a tap" else "Subtitles are off. Pick a track to see them move.",
+            color = Palette.muted,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
+            TextButton(onClick = onReset, enabled = offsetMs != 0L) { Text("Back to 0") }
+            Button(onClick = onDone) { Text("Done") }
+        }
+    }
 }
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)

@@ -32,7 +32,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,6 +70,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -110,6 +112,8 @@ import com.yeshandev.kinematv.data.PlayerTrack
 import com.yeshandev.kinematv.data.Secret
 import com.yeshandev.kinematv.data.SubtitleSize
 import com.yeshandev.kinematv.data.SubtitleStyle
+import com.yeshandev.kinematv.data.SubtitleTiming
+import com.yeshandev.kinematv.data.SubtitleTimingRenderers
 import com.yeshandev.kinematv.data.playerTracks
 import com.yeshandev.kinematv.data.streamHash
 import com.yeshandev.kinematv.data.subtitleMime
@@ -134,7 +138,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import com.yeshandev.kinematv.core.PictureFit
 import com.yeshandev.kinematv.core.Role
+import com.yeshandev.kinematv.core.Track
+import kotlin.math.abs
+import com.yeshandev.kinematv.core.SubtitleOffset
 import com.yeshandev.kinematv.core.Subtitle
 import com.yeshandev.kinematv.core.Target
 import com.yeshandev.kinematv.core.carryTracks
@@ -147,7 +155,7 @@ import com.yeshandev.kinematv.core.qualifiesWatched
 
 /** What is drawn over the video. */
 /** Skip: a skip button over the video. Skipped: the note after a part was skipped automatically. */
-private enum class Overlay { None, Controls, Info, Tracks, Speed, Search, UpNext, Skip, Skipped }
+private enum class Overlay { None, Controls, Info, Tracks, Speed, Search, Timing, Picture, UpNext, Skip, Skipped }
 
 private const val SEEK_STEP_MS = 10_000L
 private const val CONTROLS_TIMEOUT_MS = 5_000L
@@ -229,6 +237,12 @@ fun PlayerScreen(
     var speedJob by remember { mutableStateOf<Job?>(null) }
     var speedApplying by remember { mutableStateOf(false) }
     val speedLock = remember { Mutex() }
+    // Subtitle timing and the picture's fit: for this video only, so a new title starts at 0 and Fit.
+    val timing = remember { SubtitleTiming() }
+    var subtitleOffset by remember { mutableLongStateOf(0L) }
+    var fit by remember { mutableStateOf(PictureFit.Fit) }
+    // Back from the timing or picture panel returns to the track panel with focus on the row it came from.
+    var panelFocus by remember { mutableStateOf(TracksFocus.Subtitle) }
     var firstFrameShown by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     // Skip times from IntroDB, the one playing now, and what was done with them.
@@ -269,6 +283,8 @@ fun PlayerScreen(
     val actionFocus = remember { FocusRequester() }
     val tracksFocus = remember { FocusRequester() }
     val speedFocus = remember { FocusRequester() }
+    val timingFocus = remember { FocusRequester() }
+    val pictureFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
     val upNextFocus = remember { FocusRequester() }
     val skipFocus = remember { FocusRequester() }
@@ -291,7 +307,7 @@ fun PlayerScreen(
         // Prefer the TV's hardware decoders, then other decoders on the TV. Video starts on
         // the player's own surface (see KinemaRenderersFactory).
         renderers.setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context, renderers)
+        ExoPlayer.Builder(context, SubtitleTimingRenderers(renderers, timing))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
@@ -837,6 +853,8 @@ fun PlayerScreen(
                 overlay == Overlay.Info -> infoFocus.requestFocus()
                 overlay == Overlay.Tracks -> tracksFocus.requestWhenComposed()
                 overlay == Overlay.Speed -> speedFocus.requestWhenComposed()
+                overlay == Overlay.Timing -> timingFocus.requestWhenComposed()
+                overlay == Overlay.Picture -> pictureFocus.requestWhenComposed()
                 overlay == Overlay.UpNext -> upNextFocus.requestWhenComposed()
                 overlay == Overlay.Skip || overlay == Overlay.Skipped -> skipFocus.requestWhenComposed()
                 overlay == Overlay.Search -> Unit
@@ -902,6 +920,14 @@ fun PlayerScreen(
             overlay == Overlay.Controls -> openInfo()
             overlay == Overlay.Tracks || overlay == Overlay.Speed -> overlay = Overlay.None
             overlay == Overlay.Search -> overlay = Overlay.Tracks
+            overlay == Overlay.Timing -> {
+                panelFocus = TracksFocus.Timing
+                overlay = Overlay.Tracks
+            }
+            overlay == Overlay.Picture -> {
+                panelFocus = TracksFocus.Picture
+                overlay = Overlay.Tracks
+            }
             overlay == Overlay.UpNext -> {
                 upNextDismissed = true
                 overlay = Overlay.None
@@ -939,7 +965,7 @@ fun PlayerScreen(
                         interaction++
                         false
                     }
-                    Overlay.Info, Overlay.Tracks, Overlay.Speed, Overlay.Search, Overlay.UpNext -> false
+                    Overlay.Info, Overlay.Tracks, Overlay.Speed, Overlay.Search, Overlay.Timing, Overlay.Picture, Overlay.UpNext -> false
                     // One button (OK presses it): Left/Right still seek and Up/Down show the
                     // controls. The credits' two buttons take Left/Right to move between them.
                     Overlay.Skip, Overlay.Skipped -> {
@@ -976,10 +1002,12 @@ fun PlayerScreen(
             .focusRequester(rootFocus)
             .focusable(),
     ) {
-        // The video surface, sized to the picture's own shape and centred.
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // The video surface, sized to the picture's own shape and the chosen fit, and centred.
+        // Fill and Zoom make it larger than the screen, which crops it.
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val a = aspect
             if (a != null) {
+                val (w, h) = fit.size(a, maxWidth.value, maxHeight.value)
                 AndroidView(
                     factory = { ctx ->
                         SurfaceView(ctx).also { view ->
@@ -995,7 +1023,7 @@ fun PlayerScreen(
                             })
                         }
                     },
-                    modifier = Modifier.aspectRatio(a),
+                    modifier = Modifier.requiredSize(w.dp, h.dp),
                 )
             }
         }
@@ -1009,6 +1037,9 @@ fun PlayerScreen(
                     null
                 }
                 styleSubtitles(view, prefs.subtitleStyle, prefs.subtitleSize, lift)
+                // Beside the timing and picture panels, lines centre in the picture left of them, clear of the panel.
+                val right = if (overlay == Overlay.Timing || overlay == Overlay.Picture) (SIDE_PANEL_WIDTH.value * view.resources.displayMetrics.density).toInt() else 0
+                if (view.paddingRight != right) view.setPadding(0, 0, right, 0)
                 // The title panel has its own text where subtitles would sit.
                 view.visibility = if (overlay == Overlay.Info) android.view.View.INVISIBLE else android.view.View.VISIBLE
             },
@@ -1031,13 +1062,11 @@ fun PlayerScreen(
                 onSeek = ::seekBy,
                 onToggle = ::togglePause,
                 onHide = { overlay = Overlay.None },
-                subtitleNow = run {
-                    val subs = tracks.filter { it.track.role == Role.SUBTITLE }
-                    val episodeName = detail?.episodes?.firstOrNull { it.season == target.season && it.episode == target.episode }?.title
-                    val labels = trackLabels(Role.SUBTITLE, subs.map { it.track }, target.title.name, episodeName)
-                    subs.indexOfFirst { it.track.selected }.takeIf { it >= 0 }?.let { labels[it].primary } ?: "Off"
+                subtitleNow = tracks.firstOrNull { it.track.role == Role.SUBTITLE && it.track.selected }?.track?.let(::subtitleShort) ?: "Off",
+                onTracks = {
+                    panelFocus = TracksFocus.Subtitle
+                    overlay = Overlay.Tracks
                 },
-                onTracks = { overlay = Overlay.Tracks },
                 speed = speed,
                 onSpeed = { overlay = Overlay.Speed },
                 onEpisodes = if (target.title.kind == Kind.Series) onTitle else null,
@@ -1060,6 +1089,9 @@ fun PlayerScreen(
                     subtitles = listOf(TrackRow(null, "Off", null, subs.none { it.selected })) + subs,
                     audio = rows(Role.AUDIO),
                     styleLabel = "${prefs.subtitleStyle.label}, ${prefs.subtitleSize.label.lowercase()}  ·  OK to switch",
+                    timingLabel = "${SubtitleOffset.label(subtitleOffset)}  ·  OK to change",
+                    pictureLabel = "${fit.label}  ·  OK to change",
+                    focus = panelFocus,
                     firstFocus = tracksFocus,
                     onSubtitle = ::selectSubtitle,
                     onAudio = ::selectAudio,
@@ -1072,8 +1104,44 @@ fun PlayerScreen(
                             p.copy(subtitleStyle = if (p.subtitleStyle == SubtitleStyle.Shadow) SubtitleStyle.Box else SubtitleStyle.Shadow)
                         }
                     },
+                    onTiming = {
+                        panelFocus = TracksFocus.Subtitle
+                        overlay = Overlay.Timing
+                    },
+                    onPicture = {
+                        panelFocus = TracksFocus.Subtitle
+                        overlay = Overlay.Picture
+                    },
                 )
             }
+            Overlay.Picture -> PicturePanel(
+                fit = fit,
+                fillSameAsFit = aspect?.let { a ->
+                    val screen = LocalConfiguration.current
+                    val w = screen.screenWidthDp.toFloat()
+                    val h = screen.screenHeightDp.toFloat()
+                    val (fw, fh) = PictureFit.Fit.size(a, w, h)
+                    val (lw, lh) = PictureFit.Fill.size(a, w, h)
+                    abs(fw - lw) < 1f && abs(fh - lh) < 1f
+                } ?: false,
+                firstFocus = pictureFocus,
+                onFit = { fit = it },
+                onDone = { overlay = Overlay.None },
+            )
+            Overlay.Timing -> TimingPanel(
+                offsetMs = subtitleOffset,
+                subtitlesOn = tracks.any { it.track.role == Role.SUBTITLE && it.track.selected },
+                firstFocus = timingFocus,
+                onStep = { steps ->
+                    subtitleOffset = SubtitleOffset.step(subtitleOffset, steps)
+                    timing.offsetMs = subtitleOffset
+                },
+                onReset = {
+                    subtitleOffset = 0
+                    timing.offsetMs = 0
+                },
+                onDone = { overlay = Overlay.None },
+            )
             Overlay.Speed -> SpeedPanel(
                 speed = speed,
                 note = if (speedRefused) "This sound goes to your speaker as it is, so this video plays at normal speed. Pick another audio track to change the speed." else null,
@@ -1572,7 +1640,7 @@ private fun Controls(
                 // The other buttons are measured first; the subtitle button gets what is left,
                 // and cuts a long track name to fit, so Next episode always shows whole.
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-                    ActionPill(R.drawable.ic_captions, "Subtitles and audio", subtitleNow, onTracks, Modifier.weight(1f, fill = false))
+                    ActionPill(R.drawable.ic_captions, "Subtitles", subtitleNow, onTracks, Modifier.weight(1f, fill = false))
                     ActionPill(R.drawable.ic_speed, "Speed", speedLabel(speed), onSpeed)
                     ActionPill(R.drawable.ic_sources, "Sources", qualityNow, onSources)
                     if (onEpisodes != null) ActionPill(R.drawable.ic_episodes, "Episodes", null, onEpisodes)
@@ -1816,5 +1884,15 @@ private fun PauseMark() {
         ) {
             Icon(painterResource(R.drawable.ic_pause), contentDescription = "Paused", tint = Palette.text, modifier = Modifier.size(30.dp))
         }
+    }
+}
+
+/** A subtitle track for the player bar: its language, with Forced or SDH when marked; the track's own name without one. */
+private fun subtitleShort(track: Track): String {
+    val name = track.lang?.let { languageName(it) } ?: track.title?.takeIf { it.isNotBlank() } ?: "On"
+    return when {
+        track.forced -> "$name · Forced"
+        track.hearingImpaired -> "$name · SDH"
+        else -> name
     }
 }
