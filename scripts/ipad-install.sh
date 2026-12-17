@@ -16,7 +16,8 @@
 # The same values can come from FILORA_TEAM, FILORA_IPAD and FILORA_BUNDLE_ID.
 #
 # With a free Apple ID the signature lasts 7 days; run the script again before then
-# to renew it. Your library, settings and keys are kept.
+# to renew it: each run gets a new profile, good for 7 days from that run. Your
+# library, settings and keys are kept.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,7 +31,7 @@ while [[ $# -gt 0 ]]; do
     --device) device="${2:?--device needs a value}"; shift 2 ;;
     --bundle-id) bundle_id="${2:?--bundle-id needs a value}"; shift 2 ;;
     --no-launch) launch=false; shift ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ipad-install.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -89,6 +90,22 @@ args=(-project Kinema.xcodeproj -scheme Kinema -configuration Release
   -allowProvisioningUpdates DEVELOPMENT_TEAM="$team"
   'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000')
 [[ -n "$bundle_id" ]] && args+=(PRODUCT_BUNDLE_IDENTIFIER="$bundle_id")
+
+# Xcode reuses a cached team profile until it is nearly expired, so a renewal
+# would keep the old end date. Remove the cached profiles for this app ID first,
+# so -allowProvisioningUpdates makes a new one that lasts the full 7 days.
+want_id="$team.${bundle_id:-$(sed -n 's/^ *PRODUCT_BUNDLE_IDENTIFIER: *//p' project.yml | head -1)}"
+for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+  [[ -d "$dir" ]] || continue
+  for f in "$dir"/*.mobileprovision; do
+    [[ -f "$f" ]] || continue
+    plist="$(security cms -D -i "$f" 2>/dev/null)" || continue
+    [[ "$(plutil -extract Entitlements.application-identifier raw - <<<"$plist" 2>/dev/null)" == "$want_id" ]] &&
+      [[ "$(plutil -extract Name raw - <<<"$plist" 2>/dev/null)" == "iOS Team Provisioning Profile:"* ]] &&
+      rm -f "$f"
+  done
+done
+
 echo "Building and signing (the first build takes a few minutes)…"
 if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
   grep -E "error:" "$log" | sort -u | head -5 >&2
