@@ -6,6 +6,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.tv.material3.ButtonDefaults
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -179,7 +184,13 @@ fun Spotlight(
                             else -> open(title)
                         }
                     },
-                    modifier = keepInView.focusRequester(primary),
+                    // Left from Play goes back a pick, as Right past the last button goes on to the next.
+                    modifier = keepInView.focusRequester(primary).onPreviewKeyEvent {
+                        if (picks.size > 1 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) {
+                            index = (at - 1 + picks.size) % picks.size
+                            true
+                        } else false
+                    },
                     shape = ButtonDefaults.shape(CircleShape),
                 ) {
                     Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -195,7 +206,19 @@ fun Spotlight(
                 )
                 RoundButton(icon = R.drawable.ic_info, label = if (title.kind == Kind.Series) "Episodes and details" else "Details", onClick = { open(title) }, modifier = keepInView)
                 if (picks.size > 1) {
-                    RoundButton(icon = R.drawable.ic_chevron_right, label = "Next in Spotlight", onClick = { index = (at + 1) % picks.size }, modifier = keepInView, quiet = true)
+                    // Right on the arrow keeps going: each press shows the next pick, with focus staying here.
+                    RoundButton(
+                        icon = R.drawable.ic_chevron_right,
+                        label = "Next in Spotlight",
+                        onClick = { index = (at + 1) % picks.size },
+                        modifier = keepInView.onPreviewKeyEvent {
+                            if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight) {
+                                index = (at + 1) % picks.size
+                                true
+                            } else false
+                        },
+                        quiet = true,
+                    )
                 }
             }
         }

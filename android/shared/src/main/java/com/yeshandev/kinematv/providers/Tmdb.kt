@@ -316,7 +316,8 @@ class Tmdb(
                 released = date ?: ref.released,
             ),
             description = body["overview"].text(),
-            background = image(body["backdrop_path"].str(), size = "w1280"),
+            // Full size: w1280 looks soft across a 1080p screen. The image loader scales it to the screen.
+            background = image(body["backdrop_path"].str(), size = "original"),
             logo = logoOf(body["images"]["logos"].arr().orEmpty()),
             genres = body["genres"].arr().orEmpty().mapNotNull { it["name"].text() }.take(8),
             runtime = runtime,
@@ -499,7 +500,7 @@ class Tmdb(
 
         /**
          * Only plain `.jpg`/`.png` paths. w500 suits posters and episode stills;
-         * a backdrop shown full screen takes w1280, sharp on a 1080p TV.
+         * a backdrop shown full screen takes the original, the only size wider than 1280.
          */
         fun image(path: String?, size: String = "w500"): String? {
             if (path == null || !PATH.matches(path) || ".." in path) return null
