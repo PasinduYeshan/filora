@@ -93,6 +93,8 @@ import com.yeshandev.kinematv.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 
 /** Home: pick something to watch. */
 @Composable
@@ -165,12 +167,22 @@ fun HomeScreen(
     val fresh = savedShows.filter { it.id !in continuingIds && watchlistInfo(library, it, details[it.id], now).highlight }
     val picks = remember(continuing, fresh, trendingShows, trendingMovies, library.titles) {
         val inLibrary = library.titles.map { it.title.id }.toSet() + continuingIds
+        // Movies first, then shows. At least five when there are enough titles, six at most.
+        val movies = trendingMovies.orEmpty().filter { it.id !in inLibrary }
+        val shows = trendingShows.orEmpty().filter { it.id !in inLibrary }
         buildList {
             continuing.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.Continue)) }
             fresh.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.NewEpisode)) }
-            trendingShows?.firstOrNull { it.id !in inLibrary }?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
-            trendingMovies?.firstOrNull { it.id !in inLibrary }?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
-        }.distinctBy { it.title.id }
+            movies.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
+            shows.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
+            continuing.getOrNull(1)?.let { add(SpotlightPick(it, SpotlightReason.Continue)) }
+            var i = 1
+            while (size < SPOTLIGHT_MIN && (i < movies.size || i < shows.size)) {
+                movies.getOrNull(i)?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
+                if (size < SPOTLIGHT_MIN) shows.getOrNull(i)?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
+                i++
+            }
+        }.distinctBy { it.title.id }.take(SPOTLIGHT_MAX)
     }
     val wanted = remember(picks, continuing, savedShows) { (picks.map { it.title } + continuing + savedShows).distinctBy { it.id } }
     LaunchedEffect(wanted.map { it.id }) {
@@ -193,8 +205,15 @@ fun HomeScreen(
                     picks, details, library, open, openResume,
                     onToggleWatchlist = { app.library.toggle(it) },
                     primary = nextRow,
-                    // After the TV's own scroll to the focused button, so this one wins and the whole Spotlight shows.
-                    onFocused = { scope.launch { withFrameNanos { }; listState.animateScrollToItem(0) } },
+                    // The TV scrolls a focused button to its pivot, which cuts off the top line. Once
+                    // that scroll has ended, go back to the very top so the whole Spotlight shows.
+                    onFocused = {
+                        scope.launch {
+                            withFrameNanos { }
+                            snapshotFlow { listState.isScrollInProgress }.first { !it }
+                            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) listState.animateScrollToItem(0)
+                        }
+                    },
                 )
             }
         }
@@ -219,28 +238,28 @@ fun HomeScreen(
         if (fresh.isNotEmpty()) {
             item(key = "fresh", contentType = SHELF) { Shelf("New episodes", fresh, open, info = { watchlistInfo(library, it, details[it.id], now) }) }
         }
-        trendingShows?.take(10)?.takeIf { it.isNotEmpty() }?.let { top ->
-            item(key = "top-shows", contentType = RANKED) { Shelf("Top 10 shows this week", top, open, info = { resumeInfo(library, it) }, ranked = true) }
+        trendingMovies?.take(10)?.takeIf { it.isNotEmpty() }?.let { top ->
+            item(key = "top-movies", contentType = RANKED) { Shelf("Top 10 movies this week", top, open, info = { resumeInfo(library, it) }, ranked = true) }
         }
         if (lastWatched != null && extras) {
             item(key = "because-${lastWatched.id}", contentType = SHELF) { SimilarShelf(app, lastWatched, open) }
         }
         if (savedRest.isNotEmpty()) item(key = "library", contentType = SHELF) { Shelf("Watchlist", savedRest, open, info = { watchlistInfo(library, it, details[it.id], now) }) }
-        trendingMovies?.take(10)?.takeIf { it.isNotEmpty() }?.let { top ->
-            item(key = "top-movies", contentType = RANKED) { Shelf("Top 10 movies this week", top, open, info = { resumeInfo(library, it) }, ranked = true) }
+        trendingShows?.take(10)?.takeIf { it.isNotEmpty() }?.let { top ->
+            item(key = "top-shows", contentType = RANKED) { Shelf("Top 10 shows this week", top, open, info = { resumeInfo(library, it) }, ranked = true) }
         }
         genreRows.getOrNull(0)?.let { row -> item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
         if (categories.isNotEmpty()) {
             item(key = "categories") { CategoryRow(categories, openCategory, null) }
         }
+        item(key = "movies", contentType = SHELF) { CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }) }
+        genreRows.getOrNull(1)?.let { row -> item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
         item(key = "series", contentType = SHELF) {
             CatalogShelf(app, "Popular shows", Kind.Series, null, open, onLoaded = { l -> popularShows = l.map { it.id }.toSet() })
         }
-        genreRows.getOrNull(1)?.let { row -> item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
-        item(key = "movies", contentType = SHELF) { CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }) }
         if (topRated) {
-            item(key = "top-series", contentType = SHELF) { CatalogShelf(app, "Top rated shows", Kind.Series, null, open, listing = Listing.TopRated) }
             item(key = "top-movies-rated", contentType = SHELF) { CatalogShelf(app, "Top rated movies", Kind.Movie, null, open, listing = Listing.TopRated) }
+            item(key = "top-series", contentType = SHELF) { CatalogShelf(app, "Top rated shows", Kind.Series, null, open, listing = Listing.TopRated) }
         }
         item(key = "credit") { CatalogCredit(app) }
     }
@@ -716,6 +735,8 @@ private const val HISTORY_LIST = "history"
 private const val SHELF = "shelf"
 private const val WIDE = "wide"
 private const val RANKED = "ranked"
+private const val SPOTLIGHT_MIN = 5
+private const val SPOTLIGHT_MAX = 6
 
 /** A catalog list for Home, from the cache on the first frame when it can; null until loaded or when [active] is false. */
 @Composable
