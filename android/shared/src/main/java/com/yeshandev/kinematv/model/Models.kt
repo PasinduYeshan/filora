@@ -160,6 +160,8 @@ data class TitleDetail(
     val countryLanguage: String? = null,
     /** The YouTube video ID of the title's trailer (TMDB). */
     val trailer: String? = null,
+    /** The film series this film is part of (TMDB), such as "Doctor Strange Collection". */
+    val collection: FilmCollection? = null,
 ) {
     /** The film's own audio language: stated if known, else guessed from its country. */
     val ownLanguage: String? get() = originalLanguage ?: countryLanguage
@@ -178,6 +180,12 @@ data class TitleDetail(
             .sortedWith(compareBy({ it.season }, { it.episode }))
             .firstOrNull { it.season > season || (it.season == season && it.episode > episode) }
     }
+}
+
+/** A film series on TMDB: its ID and name, and which of its films the page is for (its TMDB ID). */
+data class FilmCollection(val id: Long, val name: String, val film: Long) {
+    /** Whether [ref], one of the collection's films, is the film the page is for. */
+    fun isThisFilm(ref: TitleRef) = ref.id == "tmdb:movie:$film"
 }
 
 /** Someone in a title's cast: their name, who they play, and a photo when there is one. */

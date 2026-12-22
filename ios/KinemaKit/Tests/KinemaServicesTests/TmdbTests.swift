@@ -327,6 +327,34 @@ private struct Pair: Hashable {
         #expect(Tmdb.scoreOf(json(#"{"vote_average":0,"vote_count":1200}"#)) == nil)
     }
 
+    @Test func aFilmKnowsItsCollectionAndAShowHasNone() async throws {
+        let tmdb = Tmdb(token: { "token" }, base: server.url())
+        server.reply(#"{"id":284052,"title":"Doctor Strange","original_language":"en","belongs_to_collection":{"id":618529,"name":"Doctor Strange Collection"}}"#)
+        let d = try #require(try await tmdb.detail(TitleRef(id: "tmdb:movie:284052", kind: .movie, name: "Doctor Strange"), episodes: false))
+        #expect(d.collection == FilmCollection(id: 618529, name: "Doctor Strange Collection", film: 284052))
+        #expect(d.collection?.isThisFilm(TitleRef(id: "tmdb:movie:284052", kind: .movie, name: "Doctor Strange")) == true)
+        server.reply(#"{"id":7,"name":"Show","belongs_to_collection":{"id":1,"name":"Odd"}}"#)
+        #expect(try await tmdb.detail(TitleRef(id: "tmdb:tv:7", kind: .series, name: "Show"), episodes: false)?.collection == nil)
+        server.reply(#"{"id":9,"title":"Alone","original_language":"en","belongs_to_collection":null}"#)
+        #expect(try await tmdb.detail(TitleRef(id: "tmdb:movie:9", kind: .movie, name: "Alone"), episodes: false)?.collection == nil)
+    }
+
+    @Test func aCollectionsFilmsComeInTheOrderTheyCameOutUndatedLast() async throws {
+        let tmdb = Tmdb(token: { "token" }, base: server.url())
+        server.reply(
+            #"""
+            {"id":618529,"name":"Doctor Strange Collection","parts":[
+              {"id":3,"title":"Third","release_date":""},
+              {"id":2,"title":"Multiverse of Madness","release_date":"2022-05-04"},
+              {"id":1,"title":"Doctor Strange","release_date":"2016-10-25"},
+              {"id":1,"title":"Doctor Strange","release_date":"2016-10-25"}]}
+            """#
+        )
+        let films = try await tmdb.collection(618529)
+        #expect(films.map(\.id) == ["tmdb:movie:1", "tmdb:movie:2", "tmdb:movie:3"])
+        #expect(server.takeRequest().path == "/collection/618529")
+    }
+
     @Test func theTokenTravelsAsABearerHeader() async throws {
         let tmdb = Tmdb(token: { "abc" }, base: server.url())
         server.reply(#"{"success":true}"#)

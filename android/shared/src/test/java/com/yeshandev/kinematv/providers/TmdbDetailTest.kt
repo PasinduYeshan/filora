@@ -188,4 +188,33 @@ class TmdbDetailTest {
         assertEquals(7.5, Tmdb.scoreOf(json("""{"vote_average":7.5,"vote_count":1200}""")))
         assertEquals(null, Tmdb.scoreOf(json("""{"vote_average":0,"vote_count":1200}""")))
     }
+
+    @Test
+    fun aFilmKnowsItsCollectionAndAShowHasNone() = runBlocking {
+        val tmdb = Tmdb({ "token" }, server.url("/"))
+        reply("""{"id":284052,"title":"Doctor Strange","original_language":"en","belongs_to_collection":{"id":618529,"name":"Doctor Strange Collection"}}""")
+        val d = tmdb.detail(TitleRef("tmdb:movie:284052", Kind.Movie, "Doctor Strange"), episodes = false)!!
+        assertEquals(618529L, d.collection?.id)
+        assertEquals("Doctor Strange Collection", d.collection?.name)
+        assertTrue(d.collection!!.isThisFilm(TitleRef("tmdb:movie:284052", Kind.Movie, "Doctor Strange")))
+        reply("""{"id":7,"name":"Show","belongs_to_collection":{"id":1,"name":"Odd"}}""")
+        assertEquals(null, tmdb.detail(TitleRef("tmdb:tv:7", Kind.Series, "Show"), episodes = false)!!.collection)
+        reply("""{"id":9,"title":"Alone","original_language":"en","belongs_to_collection":null}""")
+        assertEquals(null, tmdb.detail(TitleRef("tmdb:movie:9", Kind.Movie, "Alone"), episodes = false)!!.collection)
+    }
+
+    @Test
+    fun aCollectionsFilmsComeInTheOrderTheyCameOutUndatedLast() = runBlocking {
+        val tmdb = Tmdb({ "token" }, server.url("/"))
+        reply(
+            """{"id":618529,"name":"Doctor Strange Collection","parts":[
+              {"id":3,"title":"Third","release_date":""},
+              {"id":2,"title":"Multiverse of Madness","release_date":"2022-05-04"},
+              {"id":1,"title":"Doctor Strange","release_date":"2016-10-25"},
+              {"id":1,"title":"Doctor Strange","release_date":"2016-10-25"}]}""",
+        )
+        val films = tmdb.collection(618529)
+        assertEquals(listOf("tmdb:movie:1", "tmdb:movie:2", "tmdb:movie:3"), films.map { it.id })
+        assertEquals("/collection/618529", server.takeRequest().url.encodedPath)
+    }
 }

@@ -49,6 +49,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         val partial = BoundedCache<String, Partial>(TITLES_KEPT)
         val casts = BoundedCache<String, List<CastMember>>(TITLES_KEPT)
         val similars = BoundedCache<String, List<TitleRef>>(TITLES_KEPT)
+        val collections = BoundedCache<Long, List<TitleRef>>(TITLES_KEPT)
     }
 
     @Volatile private var kept = Kept(emptyList())
@@ -67,6 +68,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     private val partial get() = kept().partial
     private val casts get() = kept().casts
     private val similars get() = kept().similars
+    private val collections get() = kept().collections
 
     private fun source(p: MetadataProvider): MetadataSource = when (p) {
         MetadataProvider.Cinemeta -> cinemeta
@@ -358,6 +360,10 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     /** Titles like this one, loaded the first time they are asked for and kept for recent titles. */
     suspend fun similar(ref: TitleRef): List<TitleRef> = similars[ref.id] ?: tmdb.similar(ref).also { similars[ref.id] = it }
 
+    /** A collection's films in release order, loaded the first time they are asked for. */
+    suspend fun collection(c: com.yeshandev.kinematv.model.FilmCollection): List<TitleRef> =
+        collections[c.id] ?: tmdb.collection(c.id).also { collections[c.id] = it }
+
     companion object {
         const val ROW_TTL_MS = 30 * 60 * 1000L
         const val SEARCH_TTL_MS = 10 * 60 * 1000L
@@ -431,6 +437,7 @@ internal suspend fun mergeDetail(
             originalLanguage = merged.originalLanguage ?: extra.originalLanguage,
             countryLanguage = merged.countryLanguage ?: extra.countryLanguage,
             trailer = merged.trailer ?: extra.trailer,
+            collection = merged.collection ?: extra.collection,
         )
     }
     var episodes = ownEpisodes.await().ifEmpty { merged.episodes }

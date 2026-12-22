@@ -358,8 +358,36 @@ public final class Tmdb: MetadataSource, Observable {
             episodes: list,
             sources: [name],
             originalLanguage: language,
-            trailer: trailer
+            trailer: trailer,
+            collection: ref.kind == .movie ? Self.collectionOf(body, film: tmdbId) : nil
         )
+    }
+
+    /** The films of a collection in the order they came out; those with no date yet last. */
+    public func collection(_ id: Int) async throws -> [TitleRef] {
+        if !active { return [] }
+        let parts = try await call("collection/\(id)")["parts"].arr() ?? []
+        var seen = Set<String>()
+        let films = parts
+            .filter { p in p["media_type"].text().map { $0 == "movie" } ?? true }
+            .compactMap { ref($0, .movie) }
+            .filter { seen.insert($0.id).inserted }
+        let ordered = films.enumerated().sorted { a, b in
+            switch (a.element.released, b.element.released) {
+            case let (x?, y?) where x != y: return x < y
+            case (nil, _?): return false
+            case (_?, nil): return true
+            default: return a.offset < b.offset
+            }
+        }.map(\.element)
+        return Array(ordered.prefix(40))
+    }
+
+    /** The collection a film belongs to, from its details; nil when it is in none. */
+    static func collectionOf(_ body: JSON, film: Int) -> FilmCollection? {
+        let c = body["belongs_to_collection"]
+        guard let id = c["id"].long(), id > 0, let name = c["name"].text() else { return nil }
+        return FilmCollection(id: id, name: name, film: film)
     }
 
     /**

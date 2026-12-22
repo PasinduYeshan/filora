@@ -299,11 +299,14 @@ public struct TitleDetail: Sendable, Hashable {
     public var countryLanguage: String?
     /// The YouTube video ID of the title's trailer (TMDB).
     public var trailer: String?
+    /// The film series this film is part of (TMDB), such as "Doctor Strange Collection".
+    public var collection: FilmCollection?
 
     public init(
         ref: TitleRef, description: String? = nil, background: String? = nil, genres: [String] = [],
         runtime: String? = nil, rating: String? = nil, episodes: [EpisodeInfo] = [], sources: [String] = [],
-        originalLanguage: String? = nil, countryLanguage: String? = nil, trailer: String? = nil
+        originalLanguage: String? = nil, countryLanguage: String? = nil, trailer: String? = nil,
+        collection: FilmCollection? = nil
     ) {
         self.ref = ref
         self.description = description
@@ -316,6 +319,7 @@ public struct TitleDetail: Sendable, Hashable {
         self.originalLanguage = originalLanguage
         self.countryLanguage = countryLanguage
         self.trailer = trailer
+        self.collection = collection
     }
 
     /// The film's own audio language: stated if known, else guessed from its country.
@@ -342,6 +346,22 @@ public struct TitleDetail: Sendable, Hashable {
 }
 
 /// Someone in a title's cast: their name, who they play, and a photo when there is one.
+/// A film series on TMDB: its ID and name, and which of its films the page is for (its TMDB ID).
+public struct FilmCollection: Sendable, Hashable {
+    public var id: Int
+    public var name: String
+    public var film: Int
+
+    public init(id: Int, name: String, film: Int) {
+        self.id = id
+        self.name = name
+        self.film = film
+    }
+
+    /// Whether `ref`, one of the collection's films, is the film the page is for.
+    public func isThisFilm(_ ref: TitleRef) -> Bool { ref.id == "tmdb:movie:\(film)" }
+}
+
 public struct CastMember: Sendable, Hashable {
     public var name: String
     public var role: String?

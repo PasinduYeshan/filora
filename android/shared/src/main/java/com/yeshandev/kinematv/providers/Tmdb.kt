@@ -11,6 +11,7 @@ import com.yeshandev.kinematv.data.text
 import com.yeshandev.kinematv.model.CastMember
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.EpisodeInfo
+import com.yeshandev.kinematv.model.FilmCollection
 import com.yeshandev.kinematv.model.Filters
 import com.yeshandev.kinematv.model.Genre
 import com.yeshandev.kinematv.model.Kind
@@ -317,8 +318,22 @@ class Tmdb(
             sources = listOf(name),
             originalLanguage = language,
             trailer = trailer(body["videos"]["results"].arr().orEmpty()) ?: ownTrailer(kind, tmdbId, language),
+            collection = if (ref.kind == Kind.Movie) collectionOf(body, tmdbId) else null,
         )
     }
+
+    /** The films of a collection in the order they came out; those with no date yet last. */
+    suspend fun collection(id: Long): List<TitleRef> {
+        if (!active) return emptyList()
+        return collectionFilms(call("collection/$id"))
+    }
+
+    private fun collectionFilms(body: JsonElement): List<TitleRef> = body["parts"].arr().orEmpty()
+        .filter { it["media_type"].text().let { t -> t == null || t == "movie" } }
+        .mapNotNull { ref(it, Kind.Movie) }
+        .distinctBy { it.id }
+        .sortedWith(compareBy({ it.released == null }, { it.released }))
+        .take(40)
 
     /**
      * A film in another language often has its trailer only in that language. Asked for only
@@ -386,6 +401,13 @@ class Tmdb(
     }
 
     companion object {
+        /** The collection a film belongs to, from its details; null when it is in none. */
+        fun collectionOf(body: JsonElement, film: Long): FilmCollection? {
+            val c = body["belongs_to_collection"]
+            val id = c["id"].long()?.takeIf { it > 0 } ?: return null
+            return FilmCollection(id, c["name"].text() ?: return null, film)
+        }
+
         /** A film's cast in billing order. */
         fun filmCast(body: JsonElement): List<CastMember> = body["cast"].arr().orEmpty()
             .sortedBy { it["order"].long() ?: Long.MAX_VALUE }

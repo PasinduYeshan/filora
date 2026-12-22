@@ -65,7 +65,7 @@ private struct DetailPlaceholder: View {
 
 /// What a round button opens over the page.
 private enum Extra: String, Identifiable {
-    case cast = "Cast", similar = "More like this", about = "About"
+    case cast = "Cast", similar = "More like this", collection = "Collection", about = "About"
     var id: String { rawValue }
 }
 
@@ -200,6 +200,9 @@ private struct DetailBody: View {
                 if app.catalog.extrasActive {
                     RoundAction(icon: "person.2", label: "Cast") { extra = .cast }
                     RoundAction(icon: "square.stack", label: "More like this") { extra = .similar }
+                    if d.collection != nil {
+                        RoundAction(icon: "square.stack.3d.up", label: "Collection") { extra = .collection }
+                    }
                 }
                 RoundAction(icon: "info.circle", label: "About") { extra = .about }
             }
@@ -456,7 +459,8 @@ private struct EpisodeRow: View {
     }
 }
 
-/// Cast, titles like this one, or the whole story, in a sheet. Cast and More like this load when opened.
+/// Cast, titles like this one, the films of its collection, or the whole story, in a sheet.
+/// Cast, More like this and Collection load when opened.
 private struct ExtraSheet: View {
     let d: TitleDetail
     let extra: Extra
@@ -465,6 +469,7 @@ private struct ExtraSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var cast: [CastMember]?
     @State private var similar: [TitleRef]?
+    @State private var films: [TitleRef]?
 
     var body: some View {
         NavigationStack {
@@ -474,13 +479,14 @@ private struct ExtraSheet: View {
                     case .about: about
                     case .cast: castGrid
                     case .similar: similarGrid
+                    case .collection: collectionGrid
                     }
                 }
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(Palette.background)
-            .navigationTitle(extra.rawValue)
+            .navigationTitle(extra == .collection ? d.collection?.name ?? extra.rawValue : extra.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Text(d.ref.name).font(.headline).foregroundStyle(Palette.muted) }
@@ -492,6 +498,8 @@ private struct ExtraSheet: View {
             switch extra {
             case .cast: cast = (try? await app.catalog.cast(d.ref)) ?? []
             case .similar: similar = (try? await app.catalog.similar(d.ref)) ?? []
+            case .collection:
+                if let c = d.collection { films = (try? await app.catalog.collection(c)) ?? [] } else { films = [] }
             case .about: break
             }
         }
@@ -549,6 +557,26 @@ private struct ExtraSheet: View {
             }
         } else {
             Loading(label: "Loading titles like this…")
+        }
+    }
+
+    @ViewBuilder private var collectionGrid: some View {
+        if let films {
+            if films.isEmpty {
+                note("No films are listed in this collection.")
+            } else {
+                PosterGrid(
+                    items: films,
+                    open: { t in
+                        dismiss()
+                        // This film's page is the one underneath.
+                        if d.collection?.isThisFilm(t) != true { app.openTitle(t) }
+                    },
+                    info: { t in d.collection?.isThisFilm(t) == true ? PosterInfo(badge: "This film") : PosterInfo() }
+                )
+            }
+        } else {
+            Loading(label: "Loading the collection…")
         }
     }
 
