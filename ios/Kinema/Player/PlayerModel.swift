@@ -100,6 +100,8 @@ final class PlayerModel {
     private(set) var startup: Double?
     private(set) var tracks: [Track] = []
     private(set) var cues: [SubtitleCue] = []
+    /// The picture's shape as shown, so text subtitles sit on it and not in the bars; nil when unknown.
+    private(set) var videoSize: CGSize?
     private(set) var error: String?
     private(set) var ended = false
     /// How the picture meets the screen: Fit for every new title.
@@ -132,6 +134,8 @@ final class PlayerModel {
 
     /// Choices to restore once the tracks are known, carried from the previous episode.
     @ObservationIgnored private var restore: [Track]?
+    /// Whether this load has had its chance at a forced subtitle, with auto subtitles off.
+    @ObservationIgnored private var forcedChecked = false
     @ObservationIgnored private var startAt: Double = 0
     @ObservationIgnored private var leaving = false
     @ObservationIgnored private var closed = false
@@ -218,6 +222,7 @@ final class PlayerModel {
     }
 
     private func load(_ link: URL, at start: Double) async {
+        forcedChecked = false
         var options = LoadOptions()
         if let audio = prefs.audioLanguage { options.preferredAudioLanguages = [audio] }
         if prefs.autoSubtitles { options.preferredSubtitleLanguages = prefs.subtitleLanguages }
@@ -247,6 +252,7 @@ final class PlayerModel {
         engine.clock.$currentTime.receive(on: RunLoop.main).sink { [weak self] time in self?.tick(time) }.store(in: &bag)
         engine.clock.$sourceTime.receive(on: RunLoop.main).sink { [weak self] in self?.sourceTime = $0 }.store(in: &bag)
         engine.$subtitleCues.receive(on: RunLoop.main).sink { [weak self] in self?.cues = $0 }.store(in: &bag)
+        engine.$softwareDisplaySize.receive(on: RunLoop.main).sink { [weak self] in self?.videoSize = $0 }.store(in: &bag)
         Publishers.MergeMany(
             engine.$audioTracks.map { _ in () }.eraseToAnyPublisher(),
             engine.$subtitleTracks.map { _ in () }.eraseToAnyPublisher(),
@@ -681,11 +687,25 @@ final class PlayerModel {
     private func tracksChanged() {
         let list = playerTracks(engine, added: added)
         tracks = list
-        guard !list.isEmpty, let previous = restore else { return }
-        restore = nil
-        let plan = carryTracks(previous, list)
-        if let audio = plan.audio, audio != engine.activeAudioTrackIndex { engine.selectAudioTrack(index: audio) }
-        if let subtitle = plan.subtitle { engine.selectSubtitleTrack(index: subtitle) }
+        guard !list.isEmpty else { return }
+        var audioChanging = false
+        if let previous = restore {
+            restore = nil
+            let plan = carryTracks(previous, list)
+            if let audio = plan.audio, audio != engine.activeAudioTrackIndex {
+                engine.selectAudioTrack(index: audio)
+                audioChanging = true
+            }
+            if let subtitle = plan.subtitle {
+                engine.selectSubtitleTrack(index: subtitle)
+                forcedChecked = true
+            }
+        }
+        // Auto subtitles off still shows a forced track for dialogue in another language, as on Android.
+        if !forcedChecked, !audioChanging, !prefs.autoSubtitles, list.contains(where: { $0.role == .audio && $0.selected }) {
+            forcedChecked = true
+            if let id = forcedSubtitle(list) { engine.selectSubtitleTrack(index: id) }
+        }
     }
 
     func selectAudio(_ id: Int) {

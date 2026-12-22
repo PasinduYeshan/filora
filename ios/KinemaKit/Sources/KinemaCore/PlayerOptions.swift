@@ -1,5 +1,6 @@
 // Ported from android/shared/.../core/PlayerOptions.kt.
 
+import CoreGraphics
 import Foundation
 
 /// The two values the player's Sync panel moves, each later (positive) or earlier (negative)
@@ -72,6 +73,19 @@ public enum PictureFit: String, CaseIterable, Sendable {
         case .fill: "Fills the screen, crops the edges"
         case .zoom: "Also crops black bars inside the video"
         }
+    }
+
+    /// Where the picture sits on a screen of [screen], for placing text subtitles on it rather than
+    /// in the black bars. Fill and Zoom cover the whole screen, as does a picture of unknown size.
+    public func pictureArea(screen: CGSize, video: CGSize?) -> CGRect {
+        let whole = CGRect(origin: .zero, size: screen)
+        guard self == .fit, let video, video.width > 0, video.height > 0, screen.width > 0, screen.height > 0 else {
+            return whole
+        }
+        let scale: CGFloat = min(screen.width / video.width, screen.height / video.height)
+        let size = CGSize(width: video.width * scale, height: video.height * scale)
+        let origin = CGPoint(x: (screen.width - size.width) / 2, y: (screen.height - size.height) / 2)
+        return CGRect(origin: origin, size: size)
     }
 
     /// The picture's size on a `screenW` × `screenH` screen for a picture `aspect` wide

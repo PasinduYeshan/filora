@@ -80,4 +80,30 @@ final class PlayerOptionsTest: XCTestCase {
         XCTAssertEqual(a.width, 1920 * PictureFit.zoomFactor, accuracy: 0.5)
         XCTAssertGreaterThanOrEqual(a.height * (16.0 / 9) / 2.39, 1080)
     }
+
+    func testFitPlacesAWideFilmBetweenBarsOnAnIPadScreen() {
+        // 2.39:1 on a 4:3 screen: full width, centred, with bars above and below.
+        let area = PictureFit.fit.pictureArea(screen: CGSize(width: 1024, height: 768), video: CGSize(width: 1920, height: 803))
+        XCTAssertEqual(1024, area.width, accuracy: 0.5)
+        XCTAssertEqual(428.3, area.height, accuracy: 0.5)
+        XCTAssertEqual((768 - area.height) / 2, area.minY, accuracy: 0.01)
+        XCTAssertEqual(0, area.minX, accuracy: 0.01)
+    }
+
+    func testFitPlacesANarrowPictureBetweenSideBars() {
+        let area = PictureFit.fit.pictureArea(screen: CGSize(width: 1194, height: 834), video: CGSize(width: 640, height: 480))
+        XCTAssertEqual(834, area.height, accuracy: 0.01)
+        XCTAssertEqual(1112, area.width, accuracy: 0.01)
+        XCTAssertEqual(41, area.minX, accuracy: 0.01)
+    }
+
+    func testFillZoomAndAnUnknownSizeUseTheWholeScreen() {
+        let screen = CGSize(width: 1024, height: 768)
+        let whole = CGRect(origin: .zero, size: screen)
+        let video = CGSize(width: 1920, height: 803)
+        XCTAssertEqual(whole, PictureFit.fill.pictureArea(screen: screen, video: video))
+        XCTAssertEqual(whole, PictureFit.zoom.pictureArea(screen: screen, video: video))
+        XCTAssertEqual(whole, PictureFit.fit.pictureArea(screen: screen, video: nil))
+        XCTAssertEqual(whole, PictureFit.fit.pictureArea(screen: screen, video: .zero))
+    }
 }

@@ -220,7 +220,9 @@ private struct PlayerSubtitles: View {
             time: model.sourceTime - Double(model.subtitleOffsetMs) / 1000,
             style: model.prefs.subtitleStyle,
             size: model.prefs.subtitleSize,
-            lift: lift
+            lift: lift,
+            fit: model.fit,
+            video: model.videoSize
         )
     }
 }
