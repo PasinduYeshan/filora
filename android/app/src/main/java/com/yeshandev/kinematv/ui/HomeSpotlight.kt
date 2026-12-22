@@ -86,6 +86,8 @@ fun Spotlight(
     onToggleWatchlist: (TitleRef) -> Unit,
     primary: FocusRequester,
     onFocused: () -> Unit,
+    /** Whether focus is in the Spotlight, for Home's scrolling. */
+    onInside: (Boolean) -> Unit,
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     val pick = picks[index % picks.size]
@@ -93,7 +95,7 @@ fun Spotlight(
     val detail = details[title.id]
     // Each button keeps the whole Spotlight in view: moving along them would otherwise nudge the list.
     val keepInView = Modifier.onFocusChanged { if (it.isFocused) onFocused() }
-    Box(Modifier.fillMaxWidth().height(SPOTLIGHT_HEIGHT)) {
+    Box(Modifier.fillMaxWidth().height(SPOTLIGHT_HEIGHT).onFocusChanged { onInside(it.hasFocus) }) {
         detail?.background?.let { backdrop ->
             // One layer for the image and both fades, as on the title page.
             Box(

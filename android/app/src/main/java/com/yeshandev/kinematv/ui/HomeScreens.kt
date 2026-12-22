@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.yeshandev.kinematv.ui
 
 import com.yeshandev.kinematv.data.continuePoint
@@ -5,6 +7,8 @@ import com.yeshandev.kinematv.data.continuePoint
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.lazy.items
@@ -193,6 +197,18 @@ fun HomeScreen(
     }
     // Saved titles already in Up next are left out of Watchlist, so a title shows once.
     val savedRest = remember(saved, continuingIds) { saved.filter { it.id !in continuingIds } }
+    // While focus is in the Spotlight, Home stays at the very top instead of moving the focused
+    // button to the TV's pivot, so moving along its buttons doesn't scroll the page up and down.
+    val inSpotlight = remember { booleanArrayOf(false) }
+    val rowSpec = LocalBringIntoViewSpec.current
+    val pageSpec = remember(rowSpec) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                if (inSpotlight[0] && listState.firstVisibleItemIndex == 0) -listState.firstVisibleItemScrollOffset.toFloat()
+                else rowSpec.calculateScrollDistance(offset, size, containerSize)
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides pageSpec) {
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(bottom = 16.dp),
@@ -205,8 +221,9 @@ fun HomeScreen(
                     picks, details, library, open, openResume,
                     onToggleWatchlist = { app.library.toggle(it) },
                     primary = nextRow,
-                    // The TV scrolls a focused button to its pivot, which cuts off the top line. Once
-                    // that scroll has ended, go back to the very top so the whole Spotlight shows.
+                    onInside = { inSpotlight[0] = it },
+                    // Coming up from further down, the list may not be at its first item yet: once
+                    // that scroll has ended, go to the very top so the whole Spotlight shows.
                     onFocused = {
                         scope.launch {
                             withFrameNanos { }
@@ -262,6 +279,7 @@ fun HomeScreen(
             item(key = "top-series", contentType = SHELF) { CatalogShelf(app, "Top rated shows", Kind.Series, null, open, listing = Listing.TopRated) }
         }
         item(key = "credit") { CatalogCredit(app) }
+    }
     }
     removing?.let { title ->
         val index = continuing.indexOfFirst { it.id == title.id }.coerceAtLeast(0)
