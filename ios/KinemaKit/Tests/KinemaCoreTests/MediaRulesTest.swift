@@ -436,4 +436,33 @@ final class MediaRulesTest: XCTestCase {
         // Scalar-exact: a precomposed é is not e + combining accent.
         XCTAssertNotEqual(j("\u{E9}"), j("e\u{301}"))
     }
+
+    func testForcedSubtitleFollowsTheAudioLanguage() {
+        let tracks = [
+            track(1, role: .audio, lang: "eng", selected: true),
+            track(2, role: .audio, lang: "fre"),
+            track(3, lang: "en"),
+            track(4, lang: "fr", forced: true),
+            track(5, lang: "en", forced: true),
+        ]
+        XCTAssertEqual(5, forcedSubtitle(tracks))
+    }
+
+    func testForcedSubtitlePrefersTextFromTheFile() {
+        let tracks = [
+            track(1, role: .audio, lang: "en", selected: true),
+            track(2, lang: "eng", codec: "hdmv_pgs_subtitle", forced: true),
+            track(3, lang: "eng", codec: "subrip", external: true, forced: true),
+            track(4, lang: "eng", codec: "subrip", forced: true),
+        ]
+        XCTAssertEqual(4, forcedSubtitle(tracks))
+    }
+
+    func testNoForcedSubtitleWithoutAMatchOrWhenOneIsOn() {
+        // A default full track stays off: only forced ones count.
+        XCTAssertNil(forcedSubtitle([track(1, role: .audio, lang: "en", selected: true), track(2, lang: "en")]))
+        XCTAssertNil(forcedSubtitle([track(1, role: .audio, lang: "ja", selected: true), track(2, lang: "en", forced: true)]))
+        XCTAssertNil(forcedSubtitle([track(1, role: .audio, lang: "und", selected: true), track(2, lang: "en", forced: true)]))
+        XCTAssertNil(forcedSubtitle([track(1, role: .audio, lang: "en", selected: true), track(2, lang: "en", forced: true), track(3, lang: "fr", selected: true)]))
+    }
 }

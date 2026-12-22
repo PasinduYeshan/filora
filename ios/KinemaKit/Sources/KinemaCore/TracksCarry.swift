@@ -64,3 +64,22 @@ private func canonicalLanguage(_ code: String) -> Scalars? {
     if primary.isEmpty || ["und", "mul", "zxx", "mis"].contains(where: { primary.equals($0) }) { return nil }
     return normalizeLanguageCode(primary.string)?.scalars ?? primary
 }
+
+/// The forced subtitle track to turn on when auto subtitles are off: one in the language of the
+/// selected audio, so lines in another language are still translated. Nil when a subtitle is
+/// already on, the audio names no language, or no forced track matches. Plain text is preferred
+/// over a picture track, and a track from the file over an added one.
+public func forcedSubtitle(_ tracks: [Track]) -> Int? {
+    if tracks.contains(where: { $0.role == .subtitle && $0.selected }) { return nil }
+    guard let audio = tracks.first(where: { $0.role == .audio && $0.selected }),
+          let lang = audio.lang, let language = canonicalLanguage(lang) else { return nil }
+    let matching = tracks.filter { track in
+        track.role == .subtitle && track.forced && track.lang.flatMap(canonicalLanguage) == language
+    }
+    let picture = ["pgs", "hdmv", "dvd", "dvb", "vobsub", "xsub"]
+    func rank(_ track: Track) -> Int {
+        let codec = track.codec?.lowercased() ?? ""
+        return (picture.contains { codec.contains($0) } ? 2 : 0) + (track.external ? 1 : 0)
+    }
+    return matching.min { rank($0) < rank($1) }?.id
+}

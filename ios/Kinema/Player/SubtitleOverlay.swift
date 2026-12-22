@@ -1,11 +1,13 @@
 import AetherEngine
+import KinemaCore
 import KinemaServices
 import SwiftUI
 
 /**
  * Draws the subtitles in the chosen style, ignoring the file's own fonts and
- * sizes so every video looks the same (italics and colours stay). `lift` raises
- * them above whatever sits along the bottom, such as the controls.
+ * sizes so every video looks the same (italics and colours stay). Text lines sit
+ * on the picture, not in the bars of a letterboxed film. `lift` raises them above
+ * whatever sits along the bottom of the screen, such as the controls.
  */
 struct SubtitleOverlay: View {
     let cues: [SubtitleCue]
@@ -13,20 +15,24 @@ struct SubtitleOverlay: View {
     let style: SubtitleStyle
     let size: SubtitleSize
     var lift: CGFloat = 0
+    var fit: PictureFit = .fit
+    /// The picture's shape, nil when unknown: then the whole screen counts as picture.
+    var video: CGSize?
 
     var body: some View {
         GeometryReader { geo in
             let showing = cues.filter { $0.startTime <= time && time < $0.endTime }
             let base = max(18, min(geo.size.width, geo.size.height * 16 / 9) * 0.032) * size.scale
+            let area = fit.pictureArea(screen: geo.size, video: video)
             ZStack {
                 ForEach(showing) { cue in
                     switch cue.body {
                     case .image(let image):
                         picture(image, in: geo.size)
                     case .text(let text):
-                        line(Text(text), base: base, placement: cue.placement, in: geo.size)
+                        line(Text(text), base: base, placement: cue.placement, area: area, in: geo.size)
                     case .richText(let runs):
-                        line(runs.reduce(Text("")) { $0 + styled($1) }, base: base, placement: cue.placement, in: geo.size)
+                        line(runs.reduce(Text("")) { $0 + styled($1) }, base: base, placement: cue.placement, area: area, in: geo.size)
                     }
                 }
             }
@@ -48,7 +54,7 @@ struct SubtitleOverlay: View {
     }
 
     @ViewBuilder
-    private func line(_ text: Text, base: CGFloat, placement: SubtitleTextPlacement?, in size: CGSize) -> some View {
+    private func line(_ text: Text, base: CGFloat, placement: SubtitleTextPlacement?, area: CGRect, in size: CGSize) -> some View {
         let top = placement?.alignment.map { $0 >= 7 } ?? false
         let styledText = text
             .font(.system(size: base, weight: style == .shadow ? .bold : .medium))
@@ -70,11 +76,12 @@ struct SubtitleOverlay: View {
                         .background(Color.black, in: RoundedRectangle(cornerRadius: 3))
                 }
             }
-            .frame(maxWidth: size.width * 0.86)
+            .frame(maxWidth: area.width * 0.86)
             if top { Spacer(minLength: 0) }
         }
-        .padding(.bottom, top ? 0 : max(lift, size.height * 0.06))
-        .padding(.top, top ? size.height * 0.06 : 0)
+        // A margin inside the picture's edge, or above the controls when they reach higher.
+        .padding(.bottom, top ? 0 : max(lift, size.height - area.maxY + area.height * 0.06))
+        .padding(.top, top ? area.minY + area.height * 0.06 : 0)
         .frame(width: size.width, height: size.height)
     }
 
