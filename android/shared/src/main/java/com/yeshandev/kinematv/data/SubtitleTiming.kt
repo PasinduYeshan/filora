@@ -21,7 +21,7 @@ import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.text.CueDecoder
 import androidx.media3.extractor.text.CuesWithTiming
-import com.yeshandev.kinematv.core.SubtitleOffset
+import com.yeshandev.kinematv.core.SyncKind
 
 /**
  * Subtitle timing for one player: how much later (positive) or earlier (negative) its
@@ -196,7 +196,7 @@ private class TimedTextRenderer(private val output: TextOutput, outputLooper: Lo
         }
         dirty = false
         shownForUs = at
-        prune(positionUs - (SubtitleOffset.MAX_MS + KEEP_EXTRA_MS) * 1_000)
+        prune(positionUs - (SyncKind.Subtitles.maxMs + KEEP_EXTRA_MS) * 1_000)
         var next = C.TIME_END_OF_SOURCE
         val now = ArrayList<CuesWithTiming>()
         if (replacing) {

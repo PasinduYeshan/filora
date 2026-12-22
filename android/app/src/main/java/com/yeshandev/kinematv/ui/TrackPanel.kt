@@ -36,6 +36,7 @@ import androidx.tv.material3.Text
 import com.yeshandev.kinematv.R
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,7 +57,8 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.FilterChip
 import com.yeshandev.kinematv.core.PictureFit
 import com.yeshandev.kinematv.core.Subtitle
-import com.yeshandev.kinematv.core.SubtitleOffset
+import com.yeshandev.kinematv.core.SyncKind
+import com.yeshandev.kinematv.core.SyncOffset
 import com.yeshandev.kinematv.core.languageName
 
 /** A row in the track panel. `key` is the player track's ID, or null for "Off". */
@@ -83,12 +85,12 @@ private fun RightShade(content: @Composable () -> Unit) {
 }
 
 /** Where focus starts in the track panel: the chosen subtitle, or the row a side panel was opened from. */
-enum class TracksFocus { Subtitle, Picture, Timing }
+enum class TracksFocus { Subtitle, Picture, Sync }
 
 /**
- * Audio and subtitles in two centred columns over the dimmed picture, with a Picture
- * row under the audio and subtitle timing under the subtitles; those two open their own
- * panels at the side. OK picks a track and the panel stays open; Back closes it.
+ * Audio and subtitles in two centred columns over the dimmed picture, with a Picture row
+ * under the audio and a Sync row under both; those two open their own panels at the side.
+ * OK picks a track and the panel stays open; Back closes it.
  */
 @Composable
 fun TracksPanel(
@@ -96,7 +98,7 @@ fun TracksPanel(
     subtitles: List<TrackRow>,
     audio: List<TrackRow>,
     styleLabel: String,
-    timingLabel: String,
+    syncLabel: String,
     pictureLabel: String,
     focus: TracksFocus,
     firstFocus: FocusRequester,
@@ -104,10 +106,9 @@ fun TracksPanel(
     onAudio: (Long) -> Unit,
     onSearch: () -> Unit,
     onStyle: () -> Unit,
-    onTiming: () -> Unit,
+    onSync: () -> Unit,
     onPicture: () -> Unit,
 ) {
-    val focusTiming = focus == TracksFocus.Timing
     Box(Modifier.fillMaxSize().background(Color(0xDB08090C))) {
         Column(
             Modifier.fillMaxSize().padding(top = 40.dp, bottom = 24.dp),
@@ -115,7 +116,7 @@ fun TracksPanel(
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Text(header, style = MaterialTheme.typography.bodyMedium, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(56.dp)) {
+            Row(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
                 Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Audio", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 16.dp))
                     if (audio.isEmpty()) {
@@ -139,9 +140,7 @@ fun TracksPanel(
                 }
                 Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Subtitles", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 16.dp))
-                    // The Timing row comes after the tracks, the divider, Find more online and Style.
-                    val timingAt = subtitles.size + 3
-                    val focusAt = if (focusTiming) timingAt else if (focus == TracksFocus.Picture) -1 else subtitles.indexOfFirst { it.selected }.coerceAtLeast(0)
+                    val focusAt = if (focus != TracksFocus.Subtitle) -1 else subtitles.indexOfFirst { it.selected }.coerceAtLeast(0)
                     // Start scrolled to the row taking focus, so it is composed and can take it.
                     val list = rememberLazyListState(initialFirstVisibleItemIndex = focusAt.coerceAtLeast(0))
                     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
@@ -153,9 +152,12 @@ fun TracksPanel(
                         }
                         item { PanelRow(R.drawable.ic_search, "Find more online", "OpenSubtitles", Modifier, onSearch) }
                         item { PanelRow(R.drawable.ic_captions, "Style", styleLabel, Modifier, onStyle) }
-                        item { PanelRow(R.drawable.ic_timing, "Timing", timingLabel, if (focusTiming) Modifier.focusRequester(firstFocus) else Modifier, onTiming) }
                     }
                 }
+            }
+            // Subtitle and audio timing together, under both columns.
+            Box(Modifier.width(696.dp)) {
+                PanelRow(R.drawable.ic_timing, "Sync", syncLabel, if (focus == TracksFocus.Sync) Modifier.focusRequester(firstFocus) else Modifier, onSync)
             }
         }
     }
@@ -190,47 +192,118 @@ internal fun PanelRow(icon: Int?, primary: String, detail: String?, modifier: Mo
     )
 }
 
+/** One row of the Sync panel: what it moves, its track, and its value. */
+class SyncLine(val kind: SyncKind, val title: String, val track: String, val offsetMs: Long, val hint: String)
+
 /**
- * Subtitle timing on the right, like Speed, so the picture and its subtitles stay in view
- * on the left while they move. On the value, Left and Right move them earlier or later by
- * 0.25 s and OK closes; Down reaches Back to 0. Back returns to the track panel.
+ * Subtitle and audio timing on the right, so the picture and its subtitles stay in view on the
+ * left while they move. On a row, Left and Right move it earlier or later (held, faster) and OK
+ * closes; Up and Down move between the rows and the buttons. Back returns to the track panel.
  */
 @Composable
-fun TimingPanel(offsetMs: Long, subtitlesOn: Boolean, firstFocus: FocusRequester, onStep: (Int) -> Unit, onReset: () -> Unit, onDone: () -> Unit) {
+fun SyncPanel(lines: List<SyncLine>, focusRow: Int, firstFocus: FocusRequester, onStep: (SyncKind, Int) -> Unit, onReset: () -> Unit, onDone: () -> Unit) {
+    var focused by remember { mutableIntStateOf(focusRow) }
     RightShade {
         Column(
             Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH).padding(top = 40.dp, bottom = 32.dp, end = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Subtitle timing", style = MaterialTheme.typography.titleLarge, color = Palette.text)
-            if (!subtitlesOn) Text("Subtitles are off. Pick a track to see them move.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-            ValueStepper(
-                value = SubtitleOffset.label(offsetMs),
-                less = "Earlier" to (offsetMs > -SubtitleOffset.MAX_MS),
-                more = "Later" to (offsetMs < SubtitleOffset.MAX_MS),
-                modifier = Modifier.focusRequester(firstFocus),
-                onStep = onStep,
-                onDone = onDone,
-            )
-            Text(
-                SubtitleOffset.describe(offsetMs),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Palette.text,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text("◀ earlier  ·  ▶ later, by 0.25 s  ·  ▼ back to 0", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Sync", style = MaterialTheme.typography.titleLarge, color = Palette.text)
+                Text("Match the subtitles and sound to the picture.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+            }
+            lines.forEachIndexed { i, line ->
+                SyncRow(
+                    line,
+                    (if (i == focusRow) Modifier.focusRequester(firstFocus) else Modifier).onFocusChanged { if (it.isFocused) focused = i },
+                    onStep = { onStep(line.kind, it) },
+                    onDone = onDone,
+                )
+            }
+            lines.getOrNull(focused)?.let { Text(it.hint, style = MaterialTheme.typography.bodyMedium, color = Palette.text) }
             Spacer(Modifier.weight(1f))
-            OutlinedButton(
-                onClick = {
-                    onReset()
-                    // The button turns off at 0: focus goes back to the value first.
-                    firstFocus.requestFocus()
-                },
-                enabled = offsetMs != 0L,
-            ) { Text("Back to 0.00 s") }
-            Text("For this title only.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
+                OutlinedButton(
+                    onClick = {
+                        onReset()
+                        // The button turns off at 0: focus goes back to the first row.
+                        firstFocus.requestFocus()
+                    },
+                    enabled = lines.any { it.offsetMs != 0L },
+                ) { Text("Reset both") }
+                OutlinedButton(onClick = onDone) { Text("Done") }
+            }
+            Text("Kept for this title  ·  ◀ ▶ change  ·  ▲ ▼ move", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
         }
+    }
+}
+
+/** A Sync row: large with its stepper and scale when focused, one line otherwise. */
+@Composable
+private fun SyncRow(line: SyncLine, modifier: Modifier, onStep: (Int) -> Unit, onDone: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val content = if (focused) Palette.onFocus else Palette.text
+    val muted = if (focused) Palette.onFocus.copy(alpha = 0.7f) else Palette.muted
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(if (focused) Palette.focus else Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val steps = SyncOffset.stepsFor(event.nativeKeyEvent.repeatCount)
+                when (event.key) {
+                    Key.DirectionLeft -> { onStep(-steps); true }
+                    Key.DirectionRight -> { onStep(steps); true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onDone(); true }
+                    else -> false
+                }
+            }
+            .focusable()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(line.title, style = MaterialTheme.typography.titleMedium, color = content, modifier = Modifier.weight(1f))
+            if (focused) {
+                Text(line.track, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(SyncOffset.label(line.offsetMs), style = MaterialTheme.typography.titleMedium, color = content)
+            }
+        }
+        if (focused) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StepMark(R.drawable.ic_remove, "Earlier", content, enabled = line.offsetMs > -line.kind.maxMs)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(SyncOffset.label(line.offsetMs), style = MaterialTheme.typography.headlineMedium, color = content)
+                    Text(SyncOffset.describe(line.kind, line.offsetMs), style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+                StepMark(R.drawable.ic_add, "Later", content, enabled = line.offsetMs < line.kind.maxMs)
+            }
+            SyncScale(line.offsetMs.toFloat() / line.kind.maxMs, content)
+        } else {
+            Text(
+                listOf(line.track, SyncOffset.describe(line.kind, line.offsetMs)).joinToString("  ·  "),
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Where a value sits between earliest (-1) and latest (1), drawn out from 0 in the middle. */
+@Composable
+private fun SyncScale(at: Float, tint: Color) {
+    Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+        val mid = size.height / 2
+        val x0 = size.width / 2
+        val x = x0 + x0 * at.coerceIn(-1f, 1f)
+        drawLine(tint.copy(alpha = 0.2f), Offset(0f, mid), Offset(size.width, mid), 2.dp.toPx())
+        drawLine(tint.copy(alpha = 0.5f), Offset(x0, mid - 6.dp.toPx()), Offset(x0, mid + 6.dp.toPx()), 2.dp.toPx())
+        drawLine(Palette.accent, Offset(x0, mid), Offset(x, mid), 4.dp.toPx(), StrokeCap.Round)
+        drawCircle(Palette.accent, 7.dp.toPx(), Offset(x, mid))
     }
 }
 

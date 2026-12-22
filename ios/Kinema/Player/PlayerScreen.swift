@@ -109,8 +109,8 @@ struct PlayerScreen: View {
                     }
                 }
                 .exclusively(before: TapGesture().onEnded {
-                    if model.showTiming {
-                        model.showTiming = false
+                    if model.showSync {
+                        model.showSync = false
                         return
                     }
                     switch model.overlay {
@@ -180,10 +180,10 @@ struct PlayerScreen: View {
                 EmptyView()
             }
 
-            if model.showTiming {
-                PlayerTimingCard(model: model)
-                    .padding(.top, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            if model.showSync {
+                PlayerSyncCard(model: model)
+                    .padding(.trailing, 24).padding(.bottom, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .transition(.opacity)
             }
 

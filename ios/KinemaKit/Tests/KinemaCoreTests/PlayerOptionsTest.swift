@@ -4,34 +4,57 @@ import XCTest
 @testable import KinemaCore
 
 final class PlayerOptionsTest: XCTestCase {
-    func testOffsetStepsByQuarterSeconds() {
-        XCTAssertEqual(SubtitleOffset.step(0, 1), 250)
-        XCTAssertEqual(SubtitleOffset.step(0, -1), -250)
-        XCTAssertEqual(SubtitleOffset.step(750, 1), 1_000)
+    func testSubtitlesStepByQuarterSeconds() {
+        XCTAssertEqual(SyncOffset.step(.subtitles, 0, 1), 250)
+        XCTAssertEqual(SyncOffset.step(.subtitles, 0, -1), -250)
+        XCTAssertEqual(SyncOffset.step(.subtitles, 750, 1), 1_000)
         // Off the grid (never set by the app, but kept safe): back onto it.
-        XCTAssertEqual(SubtitleOffset.step(260, 1), 500)
+        XCTAssertEqual(SyncOffset.step(.subtitles, 260, 1), 500)
     }
 
-    func testOffsetStaysInRange() {
-        XCTAssertEqual(SubtitleOffset.step(SubtitleOffset.maxMs, 1), SubtitleOffset.maxMs)
-        XCTAssertEqual(SubtitleOffset.step(-SubtitleOffset.maxMs, -1), -SubtitleOffset.maxMs)
+    func testAudioStepsByTwentiethsOfASecond() {
+        XCTAssertEqual(SyncOffset.step(.audio, 0, 1), 50)
+        XCTAssertEqual(SyncOffset.step(.audio, -100, -1), -150)
+        XCTAssertEqual(SyncOffset.step(.audio, 0, SyncOffset.fastSteps), 200)
+    }
+
+    func testEachStaysInItsRange() {
+        XCTAssertEqual(SyncOffset.step(.subtitles, 10_000, 1), 10_000)
+        XCTAssertEqual(SyncOffset.step(.subtitles, -10_000, -1), -10_000)
         var o = 0
-        for _ in 0..<100 { o = SubtitleOffset.step(o, 1) }
+        for _ in 0..<100 { o = SyncOffset.step(.subtitles, o, 1) }
         XCTAssertEqual(o, 10_000)
+        XCTAssertEqual(SyncOffset.step(.audio, 1_990, 4), 2_000)
+        XCTAssertEqual(SyncOffset.step(.audio, -2_000, -1), -2_000)
+    }
+
+    func testHoldingMovesFaster() {
+        XCTAssertEqual(SyncOffset.stepsFor(0), 1)
+        XCTAssertEqual(SyncOffset.stepsFor(SyncOffset.fastAfter - 1), 1)
+        XCTAssertEqual(SyncOffset.stepsFor(SyncOffset.fastAfter), SyncOffset.fastSteps)
     }
 
     func testOffsetLabels() {
-        XCTAssertEqual(SubtitleOffset.label(0), "0.00 s")
-        XCTAssertEqual(SubtitleOffset.label(500), "+0.50 s")
-        XCTAssertEqual(SubtitleOffset.label(-1_250), "\u{2212}1.25 s")
-        XCTAssertEqual(SubtitleOffset.label(10_000), "+10.00 s")
-        XCTAssertEqual(SubtitleOffset.label(250), "+0.25 s")
+        XCTAssertEqual(SyncOffset.label(0), "0.00 s")
+        XCTAssertEqual(SyncOffset.label(500), "+0.50 s")
+        XCTAssertEqual(SyncOffset.label(-1_250), "\u{2212}1.25 s")
+        XCTAssertEqual(SyncOffset.label(10_000), "+10.00 s")
+        XCTAssertEqual(SyncOffset.label(50), "+0.05 s")
     }
 
     func testOffsetInWords() {
-        XCTAssertEqual(SubtitleOffset.describe(0), "As in the file")
-        XCTAssertEqual(SubtitleOffset.describe(500), "0.50 s later")
-        XCTAssertEqual(SubtitleOffset.describe(-1_250), "1.25 s earlier")
+        XCTAssertEqual(SyncOffset.describe(.subtitles, 0), "As in the file")
+        XCTAssertEqual(SyncOffset.describe(.subtitles, 500), "Shown 0.50 s later")
+        XCTAssertEqual(SyncOffset.describe(.subtitles, -1_250), "Shown 1.25 s earlier")
+        XCTAssertEqual(SyncOffset.describe(.audio, 0), "As in the file")
+        XCTAssertEqual(SyncOffset.describe(.audio, -150), "Heard 0.15 s sooner")
+        XCTAssertEqual(SyncOffset.describe(.audio, 200), "Heard 0.20 s later")
+    }
+
+    func testBadgeShowsOnlyWhenMoved() {
+        XCTAssertNil(SyncOffset.badge(0, 0))
+        XCTAssertEqual(SyncOffset.badge(500, -150), "Sync +0.50 s")
+        XCTAssertEqual(SyncOffset.badge(0, -150), "Sync \u{2212}0.15 s")
     }
 
     func testFitKeepsTheWholePicture() {

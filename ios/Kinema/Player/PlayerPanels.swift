@@ -248,42 +248,67 @@ struct PlayerErrorScreen: View {
 }
 
 /**
- * Subtitle timing in a card at the top, over the video, so the subtitles along the
- * bottom can be watched as they move. Each tap moves them 0.25 s; Back to 0 undoes it all.
+ * Subtitle and audio timing in a card at the side, over the video, so the picture and the
+ * lines can be watched as they move. A tap moves one step; held, it repeats, faster.
  */
-struct PlayerTimingCard: View {
+struct PlayerSyncCard: View {
     let model: PlayerModel
 
     var body: some View {
-        let offset = model.subtitleOffsetMs
         let subtitlesOn = model.labels(.subtitle).contains { $0.track.selected }
-        VStack(spacing: 12) {
-            Text("Subtitle timing").font(.headline).foregroundStyle(Palette.text)
-            HStack(spacing: Spacing.buttons) {
-                Button("Earlier") { model.stepSubtitleOffset(-1) }
-                    .buttonStyle(.bordered).tint(.white)
-                    .disabled(offset <= -SubtitleOffset.maxMs)
-                Text(SubtitleOffset.label(offset))
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Palette.text)
-                    .frame(minWidth: 104)
-                    .contentTransition(.numericText())
-                Button("Later") { model.stepSubtitleOffset(1) }
-                    .buttonStyle(.bordered).tint(.white)
-                    .disabled(offset >= SubtitleOffset.maxMs)
-            }
-            Text(subtitlesOn ? "\(SubtitleOffset.describe(offset)) · 0.25 s a tap" : "Subtitles are off. Pick a track to see them move.")
-                .font(.footnote).foregroundStyle(Palette.muted)
-            HStack(spacing: Spacing.buttons) {
-                Button("Back to 0") { model.setSubtitleOffset(0) }
-                    .disabled(offset == 0)
-                Button("Done") { model.showTiming = false }
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text("Sync").font(.title3.weight(.bold)).foregroundStyle(Palette.text)
+                Spacer()
+                Button("Reset both") { model.resetSync() }
+                    .disabled(model.subtitleOffsetMs == 0 && model.audioOffsetMs == 0)
+                Button("Done") { model.showSync = false }
                     .buttonStyle(.borderedProminent).tint(Palette.accent)
             }
+            stepper(.subtitles, "Subtitles", model.subtitleOffsetMs, detail: subtitlesOn ? nil : "Off")
+            stepper(.audio, "Audio", model.audioOffsetMs, detail: nil)
+            Text("Subtitles move by 0.25 s, audio by 0.05 s. Hold − or + to move faster. Kept for this title.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
-        .background(Palette.panel.opacity(0.94), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.hairline))
+        .padding(20)
+        .frame(width: 380)
+        .background(Palette.panel.opacity(0.97), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Palette.hairline))
         .accessibilityElement(children: .contain)
+    }
+
+    private func stepper(_ kind: SyncKind, _ title: String, _ offset: Int, detail: String?) -> some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text(title).font(.headline).foregroundStyle(Palette.text)
+                Spacer()
+                Text(detail ?? SyncOffset.describe(kind, offset)).font(.subheadline).foregroundStyle(Palette.muted)
+            }
+            HStack(spacing: 10) {
+                stepButton("minus", kind == .audio ? "Audio sooner" : "Subtitles earlier", enabled: offset > -kind.maxMs) { model.stepSync(kind, -1) }
+                Text(SyncOffset.label(offset))
+                    .font(.title2.weight(.heavy).monospacedDigit())
+                    .foregroundStyle(Palette.text)
+                    .contentTransition(.numericText())
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+                stepButton("plus", kind == .audio ? "Audio later" : "Subtitles later", enabled: offset < kind.maxMs) { model.stepSync(kind, 1) }
+            }
+        }
+    }
+
+    private func stepButton(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.title3.weight(.bold))
+                .frame(width: 56, height: 48)
+                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                .foregroundStyle(Palette.text)
+        }
+        .buttonStyle(.plain)
+        .buttonRepeatBehavior(.enabled)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 }

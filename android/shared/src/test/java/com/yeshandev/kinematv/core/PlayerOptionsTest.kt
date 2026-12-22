@@ -4,34 +4,60 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PlayerOptionsTest {
-    @Test fun offsetStepsByQuarterSeconds() {
-        assertEquals(250L, SubtitleOffset.step(0, 1))
-        assertEquals(-250L, SubtitleOffset.step(0, -1))
-        assertEquals(1_000L, SubtitleOffset.step(750, 1))
+    private val subs = SyncKind.Subtitles
+    private val audio = SyncKind.Audio
+
+    @Test fun subtitlesStepByQuarterSeconds() {
+        assertEquals(250L, SyncOffset.step(subs, 0, 1))
+        assertEquals(-250L, SyncOffset.step(subs, 0, -1))
+        assertEquals(1_000L, SyncOffset.step(subs, 750, 1))
         // Off the grid (never set by the app, but kept safe): back onto it.
-        assertEquals(500L, SubtitleOffset.step(260, 1))
+        assertEquals(500L, SyncOffset.step(subs, 260, 1))
     }
 
-    @Test fun offsetStaysInRange() {
-        assertEquals(SubtitleOffset.MAX_MS, SubtitleOffset.step(SubtitleOffset.MAX_MS, 1))
-        assertEquals(-SubtitleOffset.MAX_MS, SubtitleOffset.step(-SubtitleOffset.MAX_MS, -1))
+    @Test fun audioStepsByTwentiethsOfASecond() {
+        assertEquals(50L, SyncOffset.step(audio, 0, 1))
+        assertEquals(-150L, SyncOffset.step(audio, -100, -1))
+        assertEquals(200L, SyncOffset.step(audio, 0, SyncOffset.FAST_STEPS))
+    }
+
+    @Test fun eachStaysInItsRange() {
+        assertEquals(subs.maxMs, SyncOffset.step(subs, subs.maxMs, 1))
+        assertEquals(-subs.maxMs, SyncOffset.step(subs, -subs.maxMs, -1))
         var o = 0L
-        repeat(100) { o = SubtitleOffset.step(o, 1) }
+        repeat(100) { o = SyncOffset.step(subs, o, 1) }
         assertEquals(10_000L, o)
+        assertEquals(2_000L, SyncOffset.step(audio, 1_990, 4))
+        assertEquals(-2_000L, SyncOffset.step(audio, -2_000, -1))
+    }
+
+    @Test fun holdingMovesFaster() {
+        assertEquals(1, SyncOffset.stepsFor(0))
+        assertEquals(1, SyncOffset.stepsFor(SyncOffset.FAST_AFTER - 1))
+        assertEquals(SyncOffset.FAST_STEPS, SyncOffset.stepsFor(SyncOffset.FAST_AFTER))
     }
 
     @Test fun offsetLabels() {
-        assertEquals("0.00 s", SubtitleOffset.label(0))
-        assertEquals("+0.50 s", SubtitleOffset.label(500))
-        assertEquals("−1.25 s", SubtitleOffset.label(-1_250))
-        assertEquals("+10.00 s", SubtitleOffset.label(10_000))
-        assertEquals("+0.25 s", SubtitleOffset.label(250))
+        assertEquals("0.00 s", SyncOffset.label(0))
+        assertEquals("+0.50 s", SyncOffset.label(500))
+        assertEquals("−1.25 s", SyncOffset.label(-1_250))
+        assertEquals("+10.00 s", SyncOffset.label(10_000))
+        assertEquals("+0.05 s", SyncOffset.label(50))
     }
 
     @Test fun offsetInWords() {
-        assertEquals("As in the file", SubtitleOffset.describe(0))
-        assertEquals("0.50 s later", SubtitleOffset.describe(500))
-        assertEquals("1.25 s earlier", SubtitleOffset.describe(-1_250))
+        assertEquals("As in the file", SyncOffset.describe(subs, 0))
+        assertEquals("Shown 0.50 s later", SyncOffset.describe(subs, 500))
+        assertEquals("Shown 1.25 s earlier", SyncOffset.describe(subs, -1_250))
+        assertEquals("As in the file", SyncOffset.describe(audio, 0))
+        assertEquals("Heard 0.15 s sooner", SyncOffset.describe(audio, -150))
+        assertEquals("Heard 0.20 s later", SyncOffset.describe(audio, 200))
+    }
+
+    @Test fun badgeShowsOnlyWhenMoved() {
+        assertEquals(null, SyncOffset.badge(0, 0))
+        assertEquals("Sync +0.50 s", SyncOffset.badge(500, -150))
+        assertEquals("Sync −0.15 s", SyncOffset.badge(0, -150))
     }
 
     @Test fun fitKeepsTheWholePicture() {

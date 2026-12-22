@@ -88,10 +88,10 @@ struct PlayerTrackPanel: View {
                 if case .found = model.search {} else { model.runSearch() }
             }
             row("captions.bubble", "Style", prefs.subtitleStyle.label) { model.toggleSubtitleStyle() }
-            // Closes the panel: the timing card sits over the video, so the lines can be watched as they move.
-            row("timer", "Timing", SubtitleOffset.label(model.subtitleOffsetMs)) {
+            // Closes the panel: the Sync card sits over the video, so the picture and lines can be watched as they move.
+            row("timer", "Sync", "Subtitles \(SyncOffset.label(model.subtitleOffsetMs)) · Audio \(SyncOffset.label(model.audioOffsetMs))") {
                 dismiss()
-                model.openTiming()
+                model.openSync()
             }
             HStack {
                 Text("Size").foregroundStyle(Palette.text)

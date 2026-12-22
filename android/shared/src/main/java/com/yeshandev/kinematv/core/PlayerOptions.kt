@@ -4,17 +4,27 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * How much later (positive) or earlier (negative) subtitles show than the file says, in
- * steps of 0.25 s up to 10 s either way. Kept in milliseconds so steps add up exactly.
+ * The two values the player's Sync panel moves, each later (positive) or earlier (negative)
+ * than the file says, in its own steps: subtitles by 0.25 s up to 10 s, and audio by 0.05 s up
+ * to 2 s, since lip sync needs finer steps and a file is rarely off by more.
  */
-object SubtitleOffset {
-    const val STEP_MS = 250L
-    const val MAX_MS = 10_000L
+enum class SyncKind(val stepMs: Long, val maxMs: Long) {
+    Subtitles(250, 10_000),
+    Audio(50, 2_000),
+}
 
-    /** [offsetMs] moved by [steps] of 0.25 s, kept in range and on the 0.25 s grid. */
-    fun step(offsetMs: Long, steps: Int): Long {
-        val at = (offsetMs.toDouble() / STEP_MS).roundToInt() + steps
-        return (at * STEP_MS).coerceIn(-MAX_MS, MAX_MS)
+object SyncOffset {
+    /** Held this many repeats, a remote's arrow (or a held button) moves [FAST_STEPS] steps at a time. */
+    const val FAST_AFTER = 5
+    const val FAST_STEPS = 4
+
+    /** Steps for one press, or one repeat of a held one ([repeat] counts from 0). */
+    fun stepsFor(repeat: Int): Int = if (repeat >= FAST_AFTER) FAST_STEPS else 1
+
+    /** [offsetMs] moved by [steps] of [kind]'s step, kept in range and on its grid. */
+    fun step(kind: SyncKind, offsetMs: Long, steps: Int): Long {
+        val at = (offsetMs.toDouble() / kind.stepMs).roundToInt() + steps
+        return (at * kind.stepMs).coerceIn(-kind.maxMs, kind.maxMs)
     }
 
     /** "+0.50 s", "−1.25 s" (a real minus sign), or "0.00 s". */
@@ -28,11 +38,21 @@ object SubtitleOffset {
         return "$sign${hundredths / 100}.${(hundredths % 100).toString().padStart(2, '0')} s"
     }
 
-    /** What the offset does, in words: "As in the file", "0.50 s later", "1.25 s earlier". */
-    fun describe(offsetMs: Long): String = when {
-        label(offsetMs) == "0.00 s" -> "As in the file"
-        offsetMs > 0 -> label(offsetMs).removePrefix("+") + " later"
-        else -> label(offsetMs).removePrefix("−") + " earlier"
+    /** What the offset does, in words: "As in the file", "Shown 0.50 s later", "Heard 0.15 s sooner". */
+    fun describe(kind: SyncKind, offsetMs: Long): String {
+        val amount = label(offsetMs).removePrefix("+").removePrefix("−")
+        return when {
+            amount == "0.00 s" -> "As in the file"
+            kind == SyncKind.Subtitles -> if (offsetMs > 0) "Shown $amount later" else "Shown $amount earlier"
+            else -> if (offsetMs > 0) "Heard $amount later" else "Heard $amount sooner"
+        }
+    }
+
+    /** "Sync +0.50 s" for the player bar while anything is moved, the subtitles' value first; null when nothing is. */
+    fun badge(subtitleMs: Long, audioMs: Long): String? = when {
+        subtitleMs != 0L -> "Sync ${label(subtitleMs)}"
+        audioMs != 0L -> "Sync ${label(audioMs)}"
+        else -> null
     }
 }
 

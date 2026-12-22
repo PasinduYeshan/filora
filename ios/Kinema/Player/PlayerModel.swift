@@ -104,10 +104,14 @@ final class PlayerModel {
     private(set) var ended = false
     /// How the picture meets the screen: Fit for every new title.
     var fit: PictureFit = .fit { didSet { if fit != oldValue { applyFit() } } }
-    /// How much later (positive) or earlier subtitles show, for this video only.
+    /// How much later (positive) or earlier subtitles show, and the sound is heard; kept for the
+    /// title, so every episode of a show has them.
     private(set) var subtitleOffsetMs = 0
-    /// The subtitle timing card over the video.
-    var showTiming = false
+    private(set) var audioOffsetMs = 0
+    /// The Sync card over the video.
+    var showSync = false
+    /// The last step, so a held button moves faster.
+    @ObservationIgnored private var lastStep: (kind: SyncKind, up: Bool, at: Date, count: Int)?
 
     // Skip times from IntroDB, the one playing now, and what was done with them.
     private(set) var segments: [Segment] = []
@@ -168,10 +172,14 @@ final class PlayerModel {
         engine.ownsVideoNowPlayingSession = true
         engine.ownsVideoNowPlayingCommands = true
         engine.ownsSoftwareNowPlaying = true
-        // The engine outlives a session: a new title starts with the whole picture and subtitles as the file has them.
+        // The engine outlives a session: a new title starts with the whole picture, and its own timing.
         engine.videoGravity = .resizeAspect
         engine.setFillPictureArea(nil)
-        engine.setSoftwareSubtitleDelay(0)
+        let sync = app.library.state.sync[target.title.id] ?? SyncOffsets()
+        subtitleOffsetMs = sync.subtitleMs
+        audioOffsetMs = sync.audioMs
+        engine.setSoftwareSubtitleDelay(Double(sync.subtitleMs) / 1000)
+        engine.setAudioDelay(Double(sync.audioMs) / 1000)
         engine.setNowPlayingInfo([
             MPMediaItemPropertyTitle: [target.title.name, playerEpisodeLabel(target.season, target.episode)].compactMap { $0 }.joined(separator: " · "),
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
@@ -195,6 +203,7 @@ final class PlayerModel {
         guard !closed else { return }
         closed = true
         save()
+        app.library.setSync(target.title.id, SyncOffsets(subtitleMs: subtitleOffsetMs, audioMs: audioOffsetMs))
         for task in tasks.values { task.cancel() }
         tasks.removeAll()
         bag.removeAll()
@@ -203,6 +212,7 @@ final class PlayerModel {
         engine.videoGravity = .resizeAspect
         engine.setFillPictureArea(nil)
         engine.setSoftwareSubtitleDelay(0)
+        engine.setAudioDelay(0)
         UIApplication.shared.isIdleTimerDisabled = false
         SubtitleFiles.clear()
     }
@@ -723,22 +733,60 @@ final class PlayerModel {
         }
     }
 
-    /// Moves subtitles later (+1) or earlier (−1) by 0.25 s. The overlay applies it to the clock;
-    /// the engine applies it to what it draws for Picture in Picture.
-    func stepSubtitleOffset(_ steps: Int) {
-        setSubtitleOffset(SubtitleOffset.step(subtitleOffsetMs, steps))
+    /// Moves subtitles or the sound later (+1) or earlier (−1) by one step; presses in quick
+    /// succession (a held button repeats) move several steps at a time.
+    func stepSync(_ kind: SyncKind, _ direction: Int) {
+        let now = Date()
+        let up = direction > 0
+        var count = 0
+        if let last = lastStep, last.kind == kind, last.up == up, now.timeIntervalSince(last.at) < 0.25 { count = last.count + 1 }
+        lastStep = (kind, up, now, count)
+        let steps = SyncOffset.stepsFor(count) * (up ? 1 : -1)
+        switch kind {
+        case .subtitles: setSubtitleOffset(SyncOffset.step(.subtitles, subtitleOffsetMs, steps))
+        case .audio: setAudioOffset(SyncOffset.step(.audio, audioOffsetMs, steps))
+        }
     }
 
-    /// The timing card takes the top of the screen, so the controls step aside for it.
-    func openTiming() {
-        showTiming = true
+    /// The Sync card takes the side of the screen, so the controls step aside for it.
+    func openSync() {
+        showSync = true
         if overlay == .controls { overlay = .none }
     }
 
+    func resetSync() {
+        setSubtitleOffset(0)
+        setAudioOffset(0)
+    }
+
+    /// The overlay applies it to the clock; the engine applies it to what it draws for Picture in Picture.
     func setSubtitleOffset(_ ms: Int) {
         subtitleOffsetMs = ms
         engine.setSoftwareSubtitleDelay(Double(ms) / 1000)
+        saveSync()
         touch()
+    }
+
+    /// The engine re-anchors playback for each change, so a run of steps is applied once, when it stops.
+    func setAudioOffset(_ ms: Int) {
+        audioOffsetMs = ms
+        tasks["audioDelay"]?.cancel()
+        tasks["audioDelay"] = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, !Task.isCancelled else { return }
+            self.engine.setAudioDelay(Double(self.audioOffsetMs) / 1000)
+        }
+        saveSync()
+        touch()
+    }
+
+    private func saveSync() {
+        tasks["syncSave"]?.cancel()
+        tasks["syncSave"] = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard let self, !Task.isCancelled else { return }
+            self.app.library.setSync(self.target.title.id, SyncOffsets(subtitleMs: self.subtitleOffsetMs, audioMs: self.audioOffsetMs))
+        }
     }
 
     func setSubtitleSize(_ size: SubtitleSize) {

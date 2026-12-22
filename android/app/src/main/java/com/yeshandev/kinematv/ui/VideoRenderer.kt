@@ -8,6 +8,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioSink
+import com.yeshandev.kinematv.data.AudioDelay
+import com.yeshandev.kinematv.data.AudioDelaySink
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -23,13 +25,13 @@ private const val SURFACE_WAIT_MS = 3_000L
  * renderers are used, as before.
  */
 @UnstableApi
-internal class KinemaRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+internal class KinemaRenderersFactory(context: Context, private val audioDelay: AudioDelay) : DefaultRenderersFactory(context) {
     /** Set when the player is built: decodes Dolby and DTS sound while the speed isn't Normal. */
     lateinit var audioSink: SpeedAudioSink
         private set
 
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-        SpeedAudioSink(checkNotNull(super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams))).also { audioSink = it }
+        AudioDelaySink(SpeedAudioSink(checkNotNull(super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams))).also { audioSink = it }, audioDelay)
 
     override fun buildVideoRenderers(
         context: Context,

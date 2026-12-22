@@ -173,10 +173,10 @@ language. No account with us, no ads, no tracking.
   [guide](https://filora.yeshandev.com/guide/#watching).
 - **Subtitle style**: a soft shadow or a black box, in three sizes, lifted
   above the player controls.
-- **Subtitle timing and picture fit**: subtitles out of sync move earlier or
-  later in 0.25 s steps, and *Fit*, *Fill* or *Zoom* lets a wide film fill
-  the screen. Both are in the subtitles and audio panel and last for the
-  video you're watching.
+- **Sync and picture fit**: *Sync* moves subtitles (0.25 s steps) and the
+  sound (0.05 s steps) earlier or later when they don't match the picture,
+  and is kept for the title, every episode of a show included. *Fit*, *Fill*
+  or *Zoom* lets a wide film fill the screen for the video you're watching.
 - **External player**: hand a stream to VLC or Kodi for formats your TV can't
   play.
 - **Your tokens stay on the TV**, encrypted with an Android Keystore key.
