@@ -67,7 +67,7 @@ fun PhoneRoot(app: PhoneApp) {
     CompositionLocalProvider(LocalOpenSettings provides { page -> nav.navigate(Routes.settings(page)) }) {
         NavHost(nav, startDestination = Routes.TABS, modifier = Modifier.fillMaxSize().background(Palette.background)) {
             composable(Routes.TABS) {
-                Tabs(app, ::openTitle, ::openCategory, onSettings = { nav.navigate(Routes.SETTINGS) })
+                Tabs(app, ::openTitle, { openSources(it, fromStart = false) }, ::openCategory, onSettings = { nav.navigate(Routes.SETTINGS) })
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen(app, onBack = { nav.popBackStack() })
@@ -182,7 +182,7 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category, Kind?) -> Unit, onSettings: () -> Unit) {
+private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Unit, openCategory: (Category, Kind?) -> Unit, onSettings: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val homeList = rememberLazyListState()
     val movieList = rememberLazyListState()
@@ -221,7 +221,7 @@ private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                Tab.Home -> HomeScreen(app, open, openCategory, homeList)
+                Tab.Home -> HomeScreen(app, open, play, openCategory, homeList)
                 Tab.Movies -> BrowseScreen(app, Kind.Movie, open, movieList)
                 Tab.Shows -> BrowseScreen(app, Kind.Series, open, showList)
                 Tab.Watchlist -> WatchlistScreen(app, open, onBrowse = { tab = Tab.Movies })

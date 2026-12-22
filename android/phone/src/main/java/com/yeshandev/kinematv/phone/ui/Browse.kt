@@ -1,5 +1,10 @@
 package com.yeshandev.kinematv.phone.ui
 
+import androidx.compose.foundation.layout.aspectRatio
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,6 +80,7 @@ import com.yeshandev.kinematv.model.Origin
 import com.yeshandev.kinematv.model.Sort
 import com.yeshandev.kinematv.model.TitleDetail
 import com.yeshandev.kinematv.model.TitleRef
+import com.yeshandev.kinematv.model.PlayTarget
 import com.yeshandev.kinematv.model.Years
 import com.yeshandev.kinematv.phone.PhoneApp
 import com.yeshandev.kinematv.phone.R
@@ -82,7 +88,7 @@ import java.text.NumberFormat
 
 /** Home: what you were watching, the categories, then rows from the catalog and from your taste. */
 @Composable
-fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category, Kind?) -> Unit, listState: LazyListState) {
+fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Unit, openCategory: (Category, Kind?) -> Unit, listState: LazyListState) {
     val library by app.library.state.collectAsState()
     val continuing = remember(library) { app.library.continueWatching(library) }
     val prefs by app.settings.state.collectAsState()
@@ -131,9 +137,9 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category,
     }
 
     // Movies come before shows on Home.
-    LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
         if (picks.isNotEmpty()) {
-            item(key = "spotlight") { Spotlight(picks, details, library, open, onToggleWatchlist = { app.library.toggle(it) }) }
+            item(key = "spotlight") { Spotlight(picks, details, library, open, play, onToggleWatchlist = { app.library.toggle(it) }) }
         }
         if (continuing.isNotEmpty()) {
             item(key = "continue") { UpNextShelf(continuing, details, library, open, onLongPress = { removing = it }) }
@@ -142,7 +148,7 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category,
             item(key = "fresh") { Shelf("New episodes", fresh, open, info = { watchlistInfo(library, it, details[it.id], now) }) }
         }
         trendingMovies?.takeIf { trending && it.isNotEmpty() }?.let { top -> item(key = "top-movies") { RankedShelf("Top 10 movies this week", top, library, open) } }
-        if (categories.isNotEmpty()) item(key = "categories") { CategoryChips(categories) { openCategory(it, null) } }
+        if (categories.isNotEmpty()) item(key = "categories") { CategoryRow(app, categories) { openCategory(it, null) } }
         if (lastWatched != null && extras) item(key = "because-${lastWatched.id}") { SimilarShelf(app, lastWatched, open) }
         trendingShows?.takeIf { trending && it.isNotEmpty() }?.let { top -> item(key = "top-shows") { RankedShelf("Top 10 shows this week", top, library, open) } }
         item(key = "movies") { CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }) }
@@ -166,44 +172,49 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category,
     }
 }
 
-/** Every category as a chip in one sideways row. */
+/** Every category as a picture tile in one sideways row. */
 @Composable
-private fun CategoryChips(categories: List<Category>, open: (Category) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.page), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-        items(categories, key = { it.key }) { c ->
-            Box(
-                Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(tint(c))
-                    .clickable { open(c) }
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(c.label, style = MaterialTheme.typography.labelLarge, color = Palette.text)
-            }
+private fun CategoryRow(app: PhoneApp, categories: List<Category>, open: (Category) -> Unit) {
+    val art = rememberCategoryArt(app, categories)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Browse by category")
+        LazyRow(contentPadding = PaddingValues(horizontal = Spacing.page), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(categories, key = { it.key }) { c -> CategoryTile(c, art[c.key], onClick = { open(c) }, modifier = Modifier.width(168.dp)) }
         }
     }
 }
 
-/** A category to open: its name on a tinted tile, for Search before anything is typed. */
+/** A still for each category's tile, from the top of its own list, never the same one twice. Loaded one at a time, in order. */
 @Composable
-internal fun CategoryTile(category: Category, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tint(category))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(category.label, style = MaterialTheme.typography.titleSmall, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+internal fun rememberCategoryArt(app: PhoneApp, categories: List<Category>): Map<String, String> {
+    val art = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(categories) {
+        for (c in categories) {
+            if (c.key in art) continue
+            app.catalog.categoryArt(c, art.values.toSet())?.let { art[c.key] = it }
+        }
     }
+    return art
 }
 
-private val TILE_TINTS = listOf(Color(0xFF3A2C2F), Color(0xFF2B3345), Color(0xFF3A3526), Color(0xFF283A33), Color(0xFF332B45))
-private fun tint(category: Category): Color = TILE_TINTS[Math.floorMod(category.key.hashCode(), TILE_TINTS.size)]
+/** A category to open: a still from its most popular title with its name over a dark foot, or its name on a grey tile until then. */
+@Composable
+internal fun CategoryTile(category: Category, art: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Palette.surface).clickable(onClick = onClick)) {
+        if (art != null) {
+            AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Palette.background.copy(alpha = 0.88f))))
+        }
+        Text(
+            category.label,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = Palette.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+    }
+}
 
 @Composable
 private fun SimilarShelf(app: PhoneApp, title: TitleRef, open: (TitleRef) -> Unit) {
@@ -252,7 +263,7 @@ fun BrowseScreen(app: PhoneApp, kind: Kind, open: (TitleRef) -> Unit, listState:
         FilterBar(app, kind, filters, sorts, sort, onFilters = ::change, onSort = { chosenSort = it; total = null }, clearable = filtering, onClear = ::clear)
     }
     if (!filtering) {
-        LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
             item(key = "filters") { bar() }
             item(key = "popular") { CatalogShelf(app, "Popular $noun", kind, null, open, onLoaded = { list -> popularIds = list.map { it.id }.toSet() }) }
             if (trending) item(key = "trending") { CatalogShelf(app, "Trending $noun", kind, null, open, listing = Listing.Trending) }
