@@ -23,6 +23,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.rememberCoroutineScope
@@ -227,6 +229,13 @@ private fun DetailBody(
         if (panel != null) lastPanel = panel else if (was != null) runCatching { panelFocus.getValue(was).requestFocus() }
     }
 
+    // The films of this film's collection, shown under its buttons once loaded.
+    var collectionFilms by remember(d.collection) { mutableStateOf<List<TitleRef>?>(null) }
+    LaunchedEffect(d.collection, extras) {
+        val c = d.collection ?: return@LaunchedEffect
+        if (extras) collectionFilms = runCatching { app.catalog.collection(c) }.getOrNull()
+    }
+
     val episodes = remember(d, season) { season?.let { d.episodesIn(it) }.orEmpty() }
     // The episode the details under the row describe: the focused card, else where you'd continue.
     var focusedEpisode by remember(episodes) {
@@ -356,9 +365,6 @@ private fun DetailBody(
                         if (extras) {
                             RoundAction(R.drawable.ic_cast, "Cast", Modifier.focusRequester(panelFocus.getValue(Extra.Cast))) { panel = Extra.Cast }
                             RoundAction(R.drawable.ic_similar, "More like this", Modifier.focusRequester(panelFocus.getValue(Extra.Similar))) { panel = Extra.Similar }
-                            if (d.collection != null) {
-                                RoundAction(R.drawable.ic_collection, "Collection", Modifier.focusRequester(panelFocus.getValue(Extra.Collection))) { panel = Extra.Collection }
-                            }
                         }
                         if (storyCut) {
                             RoundAction(R.drawable.ic_info, "About", Modifier.focusRequester(panelFocus.getValue(Extra.About))) { panel = Extra.About }
@@ -408,6 +414,19 @@ private fun DetailBody(
                     }
                 }
             }
+            // A film's page has nothing below its buttons: the films of its collection go there.
+            val films = collectionFilms
+            val collection = d.collection
+            if (title.kind == Kind.Movie && collection != null && films != null && films.size > 1) {
+                item {
+                    CollectionRow(
+                        collection,
+                        films,
+                        onOpenTitle,
+                        Modifier.padding(top = 28.dp),
+                    )
+                }
+            }
             item {
                 Text(
                     "Data from " + d.sources.joinToString(" and "),
@@ -419,6 +438,39 @@ private fun DetailBody(
         }
         }
         panel?.let { ExtraPanel(app, d, it, onOpenTitle) { panel = null } }
+    }
+}
+
+/**
+ * The films of this film's collection in the order they came out, under the collection's
+ * name, this one marked. OK on this film does nothing: its page is the one open.
+ */
+@Composable
+private fun CollectionRow(
+    collection: com.yeshandev.kinematv.model.FilmCollection,
+    films: List<TitleRef>,
+    onOpenTitle: (TitleRef) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Moving onto a poster shows the whole row, names under the posters included: the
+    // poster alone would stop the page with its name below the screen's edge.
+    val whole = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    Column(
+        modifier.bringIntoViewRequester(whole).onFocusChanged { if (it.hasFocus) scope.launch { whole.bringIntoView() } },
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(collection.name, style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.padding(start = 48.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 8.dp)) {
+            items(films, key = { it.id }) { t ->
+                val here = collection.isThisFilm(t)
+                PosterCard(
+                    t,
+                    onClick = { if (!here) onOpenTitle(t) },
+                    info = if (here) PosterInfo(badge = "This film") else PosterInfo(),
+                )
+            }
+        }
     }
 }
 
@@ -543,7 +595,7 @@ internal fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, square
 }
 
 /** What a round button opens over the page. */
-private enum class Extra(val heading: String) { Cast("Cast"), Similar("More like this"), Collection("Collection"), About("About") }
+private enum class Extra(val heading: String) { Cast("Cast"), Similar("More like this"), About("About") }
 
 /**
  * A round button: an icon, with its name under it while it has focus. The name
@@ -584,8 +636,8 @@ private fun RoundAction(icon: Int, label: String, modifier: Modifier = Modifier,
 }
 
 /**
- * Cast, titles like this one, the films of its collection, or the whole story, over the
- * page; Back returns. Cast, More like this and Collection load the first time they are opened.
+ * Cast, titles like this one, or the whole story, over the page; Back returns.
+ * Cast and More like this load the first time they are opened.
  */
 @Composable
 private fun ExtraPanel(app: KinemaApp, d: TitleDetail, extra: Extra, onOpenTitle: (TitleRef) -> Unit, onClose: () -> Unit) {
@@ -593,19 +645,16 @@ private fun ExtraPanel(app: KinemaApp, d: TitleDetail, extra: Extra, onOpenTitle
     val firstPoster = remember { FocusRequester() }
     var cast by remember { mutableStateOf<List<CastMember>?>(null) }
     var similar by remember { mutableStateOf<List<TitleRef>?>(null) }
-    var films by remember { mutableStateOf<List<TitleRef>?>(null) }
-    val collection = d.collection
     LaunchedEffect(extra) {
         when (extra) {
             Extra.Cast -> cast = runCatching { app.catalog.cast(d.ref) }.getOrElse { emptyList() }
             Extra.Similar -> similar = runCatching { app.catalog.similar(d.ref) }.getOrElse { emptyList() }
-            Extra.Collection -> films = collection?.let { c -> runCatching { app.catalog.collection(c) }.getOrElse { emptyList() } }.orEmpty()
             Extra.About -> Unit
         }
     }
-    // Focus starts on the first poster when there are posters (in a collection, this film's),
-    // else on the panel itself, which has nothing to press; it never moves to the page underneath.
-    val posters = (extra == Extra.Similar && !similar.isNullOrEmpty()) || (extra == Extra.Collection && !films.isNullOrEmpty())
+    // Focus starts on the first poster when there are posters, else on the panel itself,
+    // which has nothing to press; it never moves to the page underneath.
+    val posters = extra == Extra.Similar && !similar.isNullOrEmpty()
     LaunchedEffect(posters) { runCatching { if (posters) firstPoster.requestFocus() else hold.requestFocus() } }
     Box(
         Modifier.fillMaxSize().background(Palette.background)
@@ -625,7 +674,7 @@ private fun ExtraPanel(app: KinemaApp, d: TitleDetail, extra: Extra, onOpenTitle
         ) {
             Column(Modifier.padding(horizontal = 64.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(d.ref.name, style = MaterialTheme.typography.headlineMedium, color = Palette.text)
-                Text(if (extra == Extra.Collection) collection?.name ?: extra.heading else extra.heading, style = MaterialTheme.typography.titleMedium, color = Palette.muted)
+                Text(extra.heading, style = MaterialTheme.typography.titleMedium, color = Palette.muted)
             }
             when (extra) {
                 Extra.About -> Column(Modifier.padding(horizontal = 64.dp).fillMaxWidth(0.75f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -640,33 +689,6 @@ private fun ExtraPanel(app: KinemaApp, d: TitleDetail, extra: Extra, onOpenTitle
                         list == null -> PanelNote("Loading the cast…")
                         list.isEmpty() -> PanelNote("No cast is listed for this title.")
                         else -> CastGrid(list)
-                    }
-                }
-                Extra.Collection -> {
-                    val list = films
-                    when {
-                        list == null -> PanelNote("Loading the collection…")
-                        list.isEmpty() -> PanelNote("No films are listed in this collection.")
-                        else -> {
-                            val start = list.firstOrNull { collection?.isThisFilm(it) == true } ?: list.first()
-                            val row = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, list.indexOf(start) - 2))
-                            LazyRow(
-                                state = row,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                contentPadding = PaddingValues(horizontal = 64.dp, vertical = 8.dp),
-                            ) {
-                                items(list, key = { it.id }) { t ->
-                                    val here = collection?.isThisFilm(t) == true
-                                    PosterCard(
-                                        t,
-                                        // This film's page is the one underneath: OK goes back to it.
-                                        onClick = { if (here) onClose() else onOpenTitle(t) },
-                                        modifier = if (t == start) Modifier.focusRequester(firstPoster) else Modifier,
-                                        info = if (here) PosterInfo(badge = "This film") else PosterInfo(),
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
                 Extra.Similar -> {
