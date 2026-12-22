@@ -133,4 +133,41 @@ class SourceRulesTest {
         assertEquals(listOf("c", "dts"), next(list, list[0], skip = { it.name == "b" }))
         assertEquals(emptyList<String>(), next(listOf(Src("a", 3)), Src("a", 3)))
     }
+
+    @Test
+    fun sourceTierReadsTheSource() {
+        listOf(
+            "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD-FGT",
+            "Dune Part Two 2024 1080p Blu-ray x264",
+            "The.Wire.S01E02.1080p.WEB-DL.DDP5.1.H.264",
+            "Show.S01E01.1080p.AMZN.WEB.H264-GRP",
+            "Film 2024 1080p WEBDL",
+        ).forEach { assertEquals(it, 0, SourceRules.sourceTier(it)) }
+        listOf(
+            "Film.2024.1080p.WEBRip.x265",
+            "Film 2024 720p Web-Rip",
+            "Show.S02E03.720p.HDTV.x264",
+            "Film.2010.1080p.BDRip.x264",
+            "Film 2010 BRRip 720p",
+        ).forEach { assertEquals(it, 1, SourceRules.sourceTier(it)) }
+        listOf(
+            "Film (2024) 1080p x264 AAC",
+            "Film 2024 Webcast Edition",
+        ).forEach { assertEquals(it, SourceRules.UNKNOWN_SOURCE, SourceRules.sourceTier(it)) }
+        listOf(
+            "Om (2026) Telugu 1080p HDRip x264",
+            "Film 2024 720p HD-Rip",
+            "Film.2005.DVDRip.XviD",
+            "Film (2026) Hindi PreDVD 720p",
+            "Film 2026 S-Print 1080p",
+            "Film (2026) 1080p HQ WEB-DL",
+            "Film 2026 1080p HC WEB-DL Korean subs",
+        ).forEach { assertEquals(it, SourceRules.LOW_SOURCE_TIER, SourceRules.sourceTier(it)) }
+    }
+
+    @Test
+    fun sourceTierReadsTheFileNameAndOnlyTheFirstLine() {
+        assertEquals(0, SourceRules.sourceTier("Film 2024", "Film.2024.1080p.WEB-DL.mkv"))
+        assertEquals(SourceRules.UNKNOWN_SOURCE, SourceRules.sourceTier("Film 2024 1080p\n👤 12 HQ"))
+    }
 }

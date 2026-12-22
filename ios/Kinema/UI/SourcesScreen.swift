@@ -435,14 +435,21 @@ struct SourcesScreen: View {
                 let kept = result.streams.filter { !$0.cinema }
                 let infos = Dictionary(kept.map { (streamKey($0), playback.info($0)) }, uniquingKeysWith: { a, _ in a })
                 func info(_ s: StreamCandidate) -> ReleaseInfo { infos[streamKey(s)]! }
-                // Best quality first; within a quality the film's own audio, then yours, then seeders.
+                // Best quality first. Within a quality, lower-quality rips (HDRip, HQ) go last; then
+                // the film's own audio, then yours; then the better source, then seeders.
+                let tiers = Dictionary(kept.map { (streamKey($0), SourceRules.sourceTier($0.name, $0.filename)) }, uniquingKeysWith: { a, _ in a })
+                func tier(_ s: StreamCandidate) -> Int { tiers[streamKey(s)]! }
                 let sorted = kept.enumerated().sorted { a, b in
                     let qa = SourceRules.qualityRank(a.element.quality ?? info(a.element).resolution)
                     let qb = SourceRules.qualityRank(b.element.quality ?? info(b.element).resolution)
                     if qa != qb { return qa > qb }
+                    let la = tier(a.element) == SourceRules.LOW_SOURCE_TIER, lb = tier(b.element) == SourceRules.LOW_SOURCE_TIER
+                    if la != lb { return lb }
                     let ga = SourceRules.audioGroup(info(a.element).languages, own, mine)
                     let gb = SourceRules.audioGroup(info(b.element).languages, own, mine)
                     if ga != gb { return ga < gb }
+                    let ta = tier(a.element), tb = tier(b.element)
+                    if ta != tb { return ta < tb }
                     let sa = a.element.seeders ?? -1, sb = b.element.seeders ?? -1
                     if sa != sb { return sa > sb }
                     return a.offset < b.offset

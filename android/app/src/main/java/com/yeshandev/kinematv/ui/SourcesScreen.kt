@@ -202,10 +202,14 @@ fun SourcesScreen(
             val (best, list) = withContext(Dispatchers.Default) {
                 val kept = result.streams.filterNot { it.cinema }
                 val infos = kept.associateWith { app.playback.info(it) }
-                // Best quality first; within a quality the film's own audio, then yours, then seeders.
+                // Best quality first. Within a quality, lower-quality rips (HDRip, HQ) go last; then
+                // the film's own audio, then yours; then the better source, then seeders.
+                val tiers = kept.associateWith { SourceRules.sourceTier(it.name, it.filename) }
                 val sorted = kept.sortedWith(
                     compareByDescending<StreamCandidate> { SourceRules.qualityRank(it.quality ?: infos.getValue(it).resolution) }
+                        .thenBy { tiers.getValue(it) == SourceRules.LOW_SOURCE_TIER }
                         .thenBy { SourceRules.audioGroup(infos.getValue(it).languages, own, mine) }
+                        .thenBy { tiers.getValue(it) }
                         .thenByDescending { it.seeders ?: -1 },
                 )
                 // The source the player just left goes first, so OK on it carries on; one that
