@@ -4,8 +4,10 @@ import KinemaServices
 import SwiftUI
 
 /**
- * Audio and subtitles side by side. A tap picks a track and the panel stays
- * open, so both can be set; Find more online searches OpenSubtitles.
+ * Audio and subtitles side by side, with the picture's fit under the audio and
+ * subtitle timing under the subtitles. A tap picks a track or fit and the panel
+ * stays open, so all can be set; Find more online searches OpenSubtitles, and
+ * Timing closes the panel for a card over the video.
  */
 struct PlayerTrackPanel: View {
     @Bindable var model: PlayerModel
@@ -20,7 +22,7 @@ struct PlayerTrackPanel: View {
                     lists
                 }
             }
-            .navigationTitle(model.showSearch ? "Find subtitles" : "Audio and subtitles")
+            .navigationTitle(model.showSearch ? "Find subtitles" : "Audio, subtitles and picture")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if model.showSearch {
@@ -65,6 +67,10 @@ struct PlayerTrackPanel: View {
             ForEach(audio, id: \.track.id) { row in
                 choice(row.label.primary, row.label.detail, selected: row.track.selected) { model.selectAudio(row.track.id) }
             }
+            header("Picture").padding(.top, 20)
+            ForEach(PictureFit.allCases, id: \.self) { f in
+                choice(f.label, f.detail, selected: model.fit == f) { model.fit = f }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -82,6 +88,11 @@ struct PlayerTrackPanel: View {
                 if case .found = model.search {} else { model.runSearch() }
             }
             row("captions.bubble", "Style", prefs.subtitleStyle.label) { model.toggleSubtitleStyle() }
+            // Closes the panel: the Sync card sits over the video, so the picture and lines can be watched as they move.
+            row("timer", "Sync", "Subtitles \(SyncOffset.label(model.subtitleOffsetMs)) · Audio \(SyncOffset.label(model.audioOffsetMs))") {
+                dismiss()
+                model.openSync()
+            }
             HStack {
                 Text("Size").foregroundStyle(Palette.text)
                 Spacer()

@@ -69,6 +69,23 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     }
 }
 
+/** How far a title's subtitles and audio are moved, in ms (see SyncOffset). */
+public struct SyncOffsets: Codable, Sendable, Equatable {
+    public var subtitleMs: Int
+    public var audioMs: Int
+
+    public init(subtitleMs: Int = 0, audioMs: Int = 0) {
+        self.subtitleMs = subtitleMs
+        self.audioMs = audioMs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        subtitleMs = try c.decodeIfPresent(Int.self, forKey: .subtitleMs) ?? 0
+        audioMs = try c.decodeIfPresent(Int.self, forKey: .audioMs) ?? 0
+    }
+}
+
 public struct LibraryData: Codable, Sendable, Equatable {
     public var titles: [SavedTitle] = [] { didSet { index = TitleIndex() } }
     /** Key: [progressKey]. */
@@ -84,6 +101,8 @@ public struct LibraryData: Codable, Sendable, Equatable {
     public var historyStarted = false
     /** Our genres ([Genre] names) of titles in the history, by title ID, for Home's rows. */
     public var genres: [String: [String]] = [:]
+    /** Subtitle and audio timing set in the player, by title ID, so every episode of a show keeps it. */
+    public var sync: [String: SyncOffsets] = [:]
 
     /** [progress] by title ID, so a poster's lookup doesn't scan every saved episode. Built once per state, when read. */
     private var index = TitleIndex()
@@ -96,7 +115,8 @@ public struct LibraryData: Codable, Sendable, Equatable {
         hiddenFromContinue: Set<String> = [],
         history: [HistoryEntry] = [],
         historyStarted: Bool = false,
-        genres: [String: [String]] = [:]
+        genres: [String: [String]] = [:],
+        sync: [String: SyncOffsets] = [:]
     ) {
         self.titles = titles
         self.progress = progress
@@ -106,10 +126,11 @@ public struct LibraryData: Codable, Sendable, Equatable {
         self.history = history
         self.historyStarted = historyStarted
         self.genres = genres
+        self.sync = sync
     }
 
     enum CodingKeys: String, CodingKey {
-        case titles, progress, recent, lastRelease, hiddenFromContinue, history, historyStarted, genres
+        case titles, progress, recent, lastRelease, hiddenFromContinue, history, historyStarted, genres, sync
     }
 
     public init(from decoder: Decoder) throws {
@@ -122,6 +143,7 @@ public struct LibraryData: Codable, Sendable, Equatable {
         history = try c.decodeIfPresent([HistoryEntry].self, forKey: .history) ?? []
         historyStarted = try c.decodeIfPresent(Bool.self, forKey: .historyStarted) ?? false
         genres = try c.decodeIfPresent([String: [String]].self, forKey: .genres) ?? [:]
+        sync = try c.decodeIfPresent([String: SyncOffsets].self, forKey: .sync) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -134,11 +156,12 @@ public struct LibraryData: Codable, Sendable, Equatable {
         try c.encode(history, forKey: .history)
         try c.encode(historyStarted, forKey: .historyStarted)
         try c.encode(genres, forKey: .genres)
+        if !sync.isEmpty { try c.encode(sync, forKey: .sync) }
     }
 
     public static func == (a: LibraryData, b: LibraryData) -> Bool {
         a.titles == b.titles && a.progress == b.progress && a.recent == b.recent && a.lastRelease == b.lastRelease &&
-            a.hiddenFromContinue == b.hiddenFromContinue && a.history == b.history && a.historyStarted == b.historyStarted && a.genres == b.genres
+            a.hiddenFromContinue == b.hiddenFromContinue && a.history == b.history && a.historyStarted == b.historyStarted && a.genres == b.genres && a.sync == b.sync
     }
 
     /** One saved playback by progress key, for [byTitle]. */
@@ -349,6 +372,12 @@ public final class Library: Observable, @unchecked Sendable {
         change { data in
             data.progress[progressKey(id, season: season, episode: episode)] = WatchProgress(positionMs: 0, durationMs: nil, watched: watched, updatedAt: wallMs())
         }
+    }
+
+    /** Keeps a title's subtitle and audio timing; both at 0 forgets it. */
+    public func setSync(_ titleId: String, _ offsets: SyncOffsets) {
+        guard state.sync[titleId] ?? SyncOffsets() != offsets else { return }
+        change { $0.sync[titleId] = offsets == SyncOffsets() ? nil : offsets }
     }
 
     public func rememberRelease(_ titleId: String, _ release: SavedRelease) {

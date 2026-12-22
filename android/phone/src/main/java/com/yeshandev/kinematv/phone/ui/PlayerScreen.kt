@@ -58,6 +58,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,7 +100,10 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import com.yeshandev.kinematv.core.PictureFit
 import com.yeshandev.kinematv.core.Role
+import com.yeshandev.kinematv.core.SyncKind
+import com.yeshandev.kinematv.core.SyncOffset
 import com.yeshandev.kinematv.core.Speed
 import com.yeshandev.kinematv.core.Subtitle
 import com.yeshandev.kinematv.core.Target
@@ -114,6 +122,11 @@ import com.yeshandev.kinematv.data.Secret
 import com.yeshandev.kinematv.data.SkipMode
 import com.yeshandev.kinematv.data.SubtitleSize
 import com.yeshandev.kinematv.data.SubtitleStyle
+import com.yeshandev.kinematv.data.AudioDelay
+import com.yeshandev.kinematv.data.AudioDelayRenderersFactory
+import com.yeshandev.kinematv.data.SubtitleTiming
+import com.yeshandev.kinematv.data.SyncOffsets
+import com.yeshandev.kinematv.data.SubtitleTimingRenderers
 import com.yeshandev.kinematv.data.episodeLabel
 import com.yeshandev.kinematv.data.playerTracks
 import com.yeshandev.kinematv.data.streamHash
@@ -200,6 +213,20 @@ fun PlayerScreen(
     var restore by remember { mutableStateOf(Handoff.carriedTracks?.takeIf { it.first == target.title.id }?.second) }
     var pendingAdded by remember { mutableStateOf<String?>(null) }
     var speed by remember { mutableFloatStateOf(Handoff.carriedSpeed?.takeIf { it.first == target.title.id }?.second ?: 1f) }
+    // Subtitle and audio timing are kept for the title, so every episode of a show has them;
+    // the picture's fit is for this video only.
+    val savedSync = remember { app.library.state.value.sync[target.title.id] ?: SyncOffsets() }
+    val timing = remember { SubtitleTiming().also { it.offsetMs = savedSync.subtitleMs } }
+    val audioDelay = remember { AudioDelay().also { it.offsetMs = savedSync.audioMs } }
+    var subtitleOffset by remember { mutableLongStateOf(savedSync.subtitleMs) }
+    var audioOffset by remember { mutableLongStateOf(savedSync.audioMs) }
+    LaunchedEffect(subtitleOffset, audioOffset) {
+        delay(800)
+        app.library.setSync(target.title.id, SyncOffsets(subtitleOffset, audioOffset))
+    }
+    var fit by remember { mutableStateOf(PictureFit.Fit) }
+    // The Sync sheet at the side, over the video, so the picture and lines can be watched as they move.
+    var timingOpen by remember { mutableStateOf(false) }
     var firstFrameShown by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var segments by remember { mutableStateOf<List<Segment>>(emptyList()) }
@@ -254,8 +281,8 @@ fun PlayerScreen(
 
     val player = remember {
         val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Http.media))
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context, renderers)
+        val renderers = AudioDelayRenderersFactory(context, audioDelay).setEnableDecoderFallback(true)
+        ExoPlayer.Builder(context, SubtitleTimingRenderers(renderers, timing))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
@@ -677,6 +704,7 @@ fun PlayerScreen(
 
     BackHandler {
         when {
+            timingOpen -> timingOpen = false
             sheet == Sheet.Search -> sheet = Sheet.Tracks
             sheet != null -> sheet = null
             trying != null -> toSources()
@@ -697,7 +725,13 @@ fun PlayerScreen(
             .pointerInput(finished) {
                 if (finished) return@pointerInput
                 detectTapGestures(
-                    onTap = { if (controls) controls = false else showControls() },
+                    onTap = {
+                        when {
+                            timingOpen -> timingOpen = false
+                            controls -> controls = false
+                            else -> showControls()
+                        }
+                    },
                     onDoubleTap = { at ->
                         val back = at.x < size.width / 2
                         seekBy(if (back) -SEEK_STEP_MS else SEEK_STEP_MS)
@@ -716,7 +750,16 @@ fun PlayerScreen(
                     this.player = player
                 }
             },
-            update = { v -> v.subtitleView?.let { styleSubtitles(it, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls) } },
+            update = { v ->
+                v.subtitleView?.let { styleSubtitles(it, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls) }
+                // Fill crops the picture to cover the screen; Zoom enlarges that further.
+                v.resizeMode = if (fit == PictureFit.Fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                val zoom = if (fit == PictureFit.Zoom) PictureFit.ZOOM else 1f
+                v.videoSurfaceView?.apply {
+                    scaleX = zoom
+                    scaleY = zoom
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -753,6 +796,11 @@ fun PlayerScreen(
                 },
                 onTracks = { sheet = Sheet.Tracks },
                 onSpeed = { sheet = Sheet.Speed },
+                sync = SyncOffset.badge(subtitleOffset, audioOffset),
+                onSync = {
+                    controls = false
+                    timingOpen = true
+                },
                 onSources = { toSources() },
                 onNext = { next?.let { goNext(it) } },
             )
@@ -784,6 +832,30 @@ fun PlayerScreen(
                     }
                 s != null && s.kind != SegmentKind.Credits && s !in autoSkipped -> PillButton(s.kind.skipLabel) { skip(s) }
             }
+        }
+
+        if (timingOpen && !finished) {
+            SyncSheet(
+                subtitleMs = subtitleOffset,
+                audioMs = audioOffset,
+                subtitlesOn = tracks.any { it.track.role == Role.SUBTITLE && it.track.selected },
+                onStep = { kind, steps ->
+                    if (kind == SyncKind.Subtitles) {
+                        subtitleOffset = SyncOffset.step(kind, subtitleOffset, steps)
+                        timing.offsetMs = subtitleOffset
+                    } else {
+                        audioOffset = SyncOffset.step(kind, audioOffset, steps)
+                        audioDelay.offsetMs = audioOffset
+                    }
+                },
+                onReset = {
+                    subtitleOffset = 0
+                    audioOffset = 0
+                    timing.offsetMs = 0
+                    audioDelay.offsetMs = 0
+                },
+                onDone = { timingOpen = false },
+            )
         }
 
         // Top: what is happening with the source or the connection.
@@ -853,6 +925,14 @@ fun PlayerScreen(
                     if (search !is SubtitleSearch.Found) runSearch()
                 },
                 onStyle = { app.settings.update { p -> p.copy(subtitleStyle = it) } },
+                timingLabel = "Subtitles ${SyncOffset.label(subtitleOffset)} · Audio ${SyncOffset.label(audioOffset)}",
+                onTiming = {
+                    sheet = null
+                    controls = false
+                    timingOpen = true
+                },
+                fit = fit,
+                onFit = { fit = it },
                 onDismiss = { sheet = null },
             )
         }
@@ -907,6 +987,9 @@ private fun Controls(
     onScrubDone: () -> Unit,
     onTracks: () -> Unit,
     onSpeed: () -> Unit,
+    /** "Sync +0.50 s" while the timing is moved, for a button that opens it; null hides it. */
+    sync: String?,
+    onSync: () -> Unit,
     onSources: () -> Unit,
     onNext: () -> Unit,
 ) {
@@ -940,6 +1023,7 @@ private fun Controls(
                 endsAt?.let { Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
                 ActionButton(R.drawable.ic_captions, "Subtitles", onTracks)
                 ActionButton(R.drawable.ic_speed, Speed.label(speed).let { if (it == "Normal") "Speed" else it }, onSpeed)
+                if (sync != null) ActionButton(R.drawable.ic_timing, sync, onSync)
                 ActionButton(R.drawable.ic_sources, "Sources", onSources)
                 if (hasNext) ActionButton(R.drawable.ic_skip_next, "Next episode", onNext)
             }
@@ -1009,6 +1093,10 @@ private fun TracksSheet(
     onAudio: (Long) -> Unit,
     onSearch: () -> Unit,
     onStyle: (SubtitleStyle) -> Unit,
+    timingLabel: String,
+    onTiming: () -> Unit,
+    fit: PictureFit,
+    onFit: (PictureFit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.surface) {
@@ -1025,6 +1113,18 @@ private fun TracksSheet(
                     SubtitleStyle.entries.forEach { s -> FilterChip(selected = s == style, onClick = { onStyle(s) }, label = { Text(s.label) }) }
                 }
             }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClickLabel = "Change subtitle and audio timing", onClick = onTiming).padding(horizontal = 24.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AppIcon(R.drawable.ic_timing, contentDescription = null, tint = Palette.muted, size = 20.dp)
+                    Text("Sync", color = Palette.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text(timingLabel, color = Palette.muted, style = MaterialTheme.typography.bodyMedium)
+                    AppIcon(R.drawable.ic_chevron_right, contentDescription = null, tint = Palette.muted, size = 18.dp)
+                }
+            }
             if (audio.isNotEmpty()) {
                 item {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.outline)
@@ -1032,6 +1132,11 @@ private fun TracksSheet(
                 }
                 items(audio, key = { "a${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { r.key?.let(onAudio) } }
             }
+            item {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.outline)
+                SheetHeading("Picture")
+            }
+            items(PictureFit.entries, key = { "p${it.name}" }) { f -> ChoiceRow(f.label, f == fit, f.detail) { onFit(f) } }
         }
     }
 }
@@ -1087,6 +1192,82 @@ private fun resultDetail(s: Subtitle): String {
         else -> "${s.downloadCount} downloads"
     }
     return parts.joinToString(" · ")
+}
+
+/**
+ * Subtitle and audio timing in a sheet at the side, over the video, so the picture and the
+ * lines can be watched as they move. A tap moves one step; held, it keeps moving, faster.
+ */
+@Composable
+private fun BoxScope.SyncSheet(subtitleMs: Long, audioMs: Long, subtitlesOn: Boolean, onStep: (SyncKind, Int) -> Unit, onReset: () -> Unit, onDone: () -> Unit) {
+    Column(
+        Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).width(340.dp)
+            .clip(RoundedCornerShape(20.dp)).background(Palette.surface.copy(alpha = 0.94f))
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Sync", color = Palette.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Button(onClick = onDone) { Text("Done") }
+        }
+        SyncStepper(SyncKind.Subtitles, "Subtitles", if (subtitlesOn) SyncOffset.describe(SyncKind.Subtitles, subtitleMs) else "Off", subtitleMs) { onStep(SyncKind.Subtitles, it) }
+        SyncStepper(SyncKind.Audio, "Audio", SyncOffset.describe(SyncKind.Audio, audioMs), audioMs) { onStep(SyncKind.Audio, it) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Hold − or + to move faster", color = Palette.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = onReset, enabled = subtitleMs != 0L || audioMs != 0L) { Text("Reset both") }
+        }
+    }
+}
+
+@Composable
+private fun SyncStepper(kind: SyncKind, title: String, detail: String, offsetMs: Long, onStep: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row {
+            Text(title, color = Palette.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(detail, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HoldButton(if (kind == SyncKind.Audio) "Audio sooner" else "Subtitles earlier", "−", enabled = offsetMs > -kind.maxMs) { onStep(-it) }
+            Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.05f)), contentAlignment = Alignment.Center) {
+                Text(SyncOffset.label(offsetMs), color = Palette.text, style = MaterialTheme.typography.titleLarge)
+            }
+            HoldButton(if (kind == SyncKind.Audio) "Audio later" else "Subtitles later", "+", enabled = offsetMs < kind.maxMs) { onStep(it) }
+        }
+    }
+}
+
+/** A step button: a tap is one step; held, it repeats, then moves several steps at a time. */
+@Composable
+private fun HoldButton(description: String, symbol: String, enabled: Boolean, onSteps: (Int) -> Unit) {
+    val step by rememberUpdatedState(onSteps)
+    val on by rememberUpdatedState(enabled)
+    Box(
+        Modifier.size(width = 52.dp, height = 44.dp).clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = if (enabled) 0.1f else 0.04f))
+            .semantics { contentDescription = description; role = androidx.compose.ui.semantics.Role.Button }
+            .pointerInput(Unit) {
+                coroutineScope {
+                    detectTapGestures(onPress = {
+                        if (!on) return@detectTapGestures
+                        step(1)
+                        val held = launch {
+                            delay(400)
+                            var repeat = 0
+                            while (on) {
+                                step(SyncOffset.stepsFor(repeat++))
+                                delay(110)
+                            }
+                        }
+                        tryAwaitRelease()
+                        held.cancel()
+                    })
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(symbol, color = if (enabled) Palette.text else Palette.muted, style = MaterialTheme.typography.titleLarge)
+    }
 }
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)

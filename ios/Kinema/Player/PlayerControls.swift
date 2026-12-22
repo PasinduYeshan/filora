@@ -79,6 +79,15 @@ struct PlayerControls: View {
         }
     }
 
+    /// Shown only while the timing is moved, so it is seen; opens the Sync card.
+    @ViewBuilder private var syncPill: some View {
+        if let badge = SyncOffset.badge(model.subtitleOffsetMs, model.audioOffsetMs) {
+            PlayerActionPill(symbol: "timer", label: "Sync", value: String(badge.dropFirst(5))) {
+                model.openSync()
+            }
+        }
+    }
+
     /// Speed and how fast it plays now; opens the list of speeds above it.
     private var speedPill: some View {
         PlayerActionPill(symbol: "gauge.with.dots.needle.67percent", label: "Speed", value: speedLabel(model.speed), active: model.showSpeed) {
@@ -133,6 +142,7 @@ struct PlayerControls: View {
                     model.touch()
                 }
                 speedPill
+                syncPill
                 PlayerActionPill(symbol: "list.bullet.rectangle", label: "Sources", value: model.qualityNow) { model.toSources() }
                 if model.target.title.kind == .series {
                     PlayerActionPill(symbol: "list.bullet", label: "Episodes") { model.toTitle() }

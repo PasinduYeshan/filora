@@ -38,6 +38,10 @@ data class SavedRelease(val name: String, val fileName: String? = null, val size
 @Serializable
 data class HistoryEntry(val title: TitleRef, val season: Int? = null, val episode: Int? = null, val at: Long)
 
+/** How far a title's subtitles and audio are moved, in ms (see SyncOffset). */
+@Serializable
+data class SyncOffsets(val subtitleMs: Long = 0, val audioMs: Long = 0)
+
 @Serializable
 data class LibraryData(
     val titles: List<SavedTitle> = emptyList(),
@@ -54,6 +58,8 @@ data class LibraryData(
     val historyStarted: Boolean = false,
     /** Our genres ([Genre] names) of titles in the history, by title ID, for Home's rows. */
     val genres: Map<String, List<String>> = emptyMap(),
+    /** Subtitle and audio timing set in the player, by title ID, so every episode of a show keeps it. */
+    val sync: Map<String, SyncOffsets> = emptyMap(),
 ) {
     /** [progress] by title ID, so a poster's lookup doesn't scan every saved episode. Built once per state, when read. */
     internal val byTitle: Map<String, List<Map.Entry<String, Progress>>> by lazy {
@@ -164,6 +170,12 @@ class Library(dir: File) {
         val key = progressKey(id, season, episode)
         val entry = Progress(positionMs = 0, durationMs = null, watched = watched, updatedAt = System.currentTimeMillis())
         data.copy(progress = data.progress + (key to entry))
+    }
+
+    /** Keeps a title's subtitle and audio timing; both at 0 forgets it. */
+    fun setSync(titleId: String, offsets: SyncOffsets) = change { data ->
+        if (data.sync[titleId] == offsets || (offsets == SyncOffsets() && titleId !in data.sync)) return@change data
+        data.copy(sync = if (offsets == SyncOffsets()) data.sync - titleId else data.sync + (titleId to offsets))
     }
 
     fun rememberRelease(titleId: String, release: SavedRelease) = change { data ->
