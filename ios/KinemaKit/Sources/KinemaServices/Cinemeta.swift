@@ -86,7 +86,8 @@ public final class Cinemeta: MetadataSource {
             rating: meta["imdbRating"].text().flatMap { Double($0) != nil ? "IMDb \($0)" : nil },
             episodes: list,
             sources: [name],
-            countryLanguage: SourceRules.countryLanguage(meta["country"].text())
+            countryLanguage: SourceRules.countryLanguage(meta["country"].text()),
+            logo: imageUrl(meta["logo"].str())
         )
     }
 

@@ -85,8 +85,11 @@ struct HomeScreen: View {
             }
             .padding(.bottom, 16)
         }
+        // The Spotlight runs edge to edge under the tab bar, as on the TV.
+        .ignoresSafeArea(edges: picks.isEmpty ? [] : .top)
         .navigationTitle("Filora")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(picks.isEmpty ? .automatic : .hidden, for: .navigationBar)
         .onAppear { now = Int(Date().timeIntervalSince1970 * 1000) }
         .task(id: "\(providers.map(\.rawValue))|\(trending)") {
             guard trending else { return }

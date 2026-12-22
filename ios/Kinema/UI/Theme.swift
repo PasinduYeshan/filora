@@ -1,29 +1,31 @@
 import SwiftUI
 
-/// Filora's Midnight Violet, shared with the TV app (android/.../ui/Theme.kt).
-/// Surfaces stay dark and neutral; violet marks choices, progress and primary actions.
+/// Filora's Graphite, shared with the TV app (android/.../ui/Theme.kt): neutral near-black and
+/// greys with white text. Violet is kept small: progress, badges, labels and choices.
 enum Palette {
-    static let background = Color(hex: 0x101116)
-    static let surface = Color(hex: 0x1C1D27)
-    static let surfaceHigh = Color(hex: 0x252633)
-    static let text = Color(hex: 0xF2F0F8)
-    static let muted = Color(hex: 0x92929F)
-    static let accent = Color(hex: 0x8175E8)
-    static let onAccent = Color(hex: 0x101116)
-    /// Lavender, for violet text and marks that must stand out on dark surfaces.
-    static let accentHigh = Color(hex: 0xC5BDFB)
-    /// Violet that reads on a white or lavender fill.
+    static let background = Color(hex: 0x0A0A0C)
+    static let surface = Color(hex: 0x1C1C1E)
+    static let surfaceHigh = Color(hex: 0x2C2C2E)
+    static let text = Color(hex: 0xF5F5F7)
+    static let muted = Color(hex: 0xA1A1A6)
+    static let accent = Color(hex: 0x9D93F0)
+    static let onAccent = Color(hex: 0x0A0A0C)
+    /// Light violet, for violet text and marks that must stand out on dark surfaces.
+    static let accentHigh = Color(hex: 0xB3ABF5)
+    /// Dark content on a white fill, such as the Spotlight's Play.
+    static let onFocus = Color(hex: 0x0A0A0C)
+    /// Violet that reads on a white or light fill.
     static let accentOnLight = Color(hex: 0x4A3FB0)
     /// A faint violet wash behind accent text.
-    static let accentWash = Color(hex: 0x26233F)
+    static let accentWash = Color(hex: 0x242230)
     static let error = Color(hex: 0xFF8A80)
     static let ok = Color(hex: 0x7BD88F)
     /// A panel on the background (settings detail).
-    static let panel = Color(hex: 0x16171F)
+    static let panel = Color(hex: 0x141416)
     /// A card inside a panel.
-    static let raised = Color(hex: 0x20212C)
-    static let outline = Color(hex: 0x30313D)
-    static let hairline = Color(hex: 0x282934)
+    static let raised = Color(hex: 0x232325)
+    static let outline = Color(hex: 0x3A3A3C)
+    static let hairline = Color(hex: 0x2A2A2C)
 }
 
 /// Shared gaps: the same kind of thing is spaced the same on every screen.

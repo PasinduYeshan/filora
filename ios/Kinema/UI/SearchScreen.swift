@@ -13,6 +13,7 @@ struct SearchScreen: View {
     @State private var query = ""
     @State private var results: Catalog.SearchResults?
     @State private var people: [Category] = []
+    @State private var categoryArt: [String: String] = [:]
     @State private var error: String?
     @State private var busy = false
     @State private var filter: Kind?
@@ -47,10 +48,11 @@ struct SearchScreen: View {
                         Text("Browse by category").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: Spacing.buttons)], spacing: Spacing.buttons) {
                             ForEach(categories, id: \.key) { c in
-                                CategoryTile(category: c) { app.open(.category(c, nil)) }
+                                CategoryTile(category: c, art: categoryArt[c.key]) { app.open(.category(c, nil)) }
                             }
                         }
                     }
+                    .task(id: categories.map(\.key)) { await loadCategoryArt(app, categories, into: $categoryArt) }
                     .padding(.horizontal, Spacing.page)
                 } else {
                     if !list.isEmpty {
