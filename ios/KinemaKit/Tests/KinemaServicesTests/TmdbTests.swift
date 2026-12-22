@@ -209,7 +209,7 @@ private struct Pair: Hashable {
         // The page goes on under the IMDb ID the detail call learned: no find/ request for it.
         server.reply(#"{"cast":[{"name":"P1","character":"R1","order":0}]}"#)
         #expect(try await tmdb.cast(d.ref).map(\.name) == ["P1"])
-        #expect((0..<2).map { _ in server.takeRequest().path } == ["/tv/7", "/tv/7/credits"])
+        #expect((0..<2).map { _ in server.takeRequest().path } == ["/tv/7", "/tv/7/aggregate_credits"])
     }
 
     @Test func oneSeasonIsOneRequestAndTheWholeShowLaterReusesIt() async throws {
@@ -269,10 +269,62 @@ private struct Pair: Hashable {
     @Test func detailCarriesTheReleaseDayAndOriginalLanguage() async throws {
         let tmdb = Tmdb(token: { "token" }, base: server.url())
         server.reply(#"{"id":8,"title":"Le Bossu","imdb_id":"tt7654321","release_date":"2027-02-03","original_language":"FR"}"#)
+        server.reply(#"{"results":[]}"#)
         let d = try #require(try await tmdb.detail(TitleRef(id: "tmdb:movie:8", kind: .movie, name: "Le Bossu"), episodes: false))
         #expect(d.ref.released == "2027-02-03")
         #expect(d.originalLanguage == "fr")
         #expect(d.ownLanguage == "fr")
+    }
+
+    @Test func aFilmWithNoEnglishTrailerGetsOneInItsOwnLanguage() async throws {
+        let tmdb = Tmdb(token: { "token" }, base: server.url())
+        server.reply(#"{"id":8,"title":"Parasite","original_language":"ko","videos":{"results":[]}}"#)
+        server.reply(#"{"results":[{"site":"YouTube","type":"Trailer","key":"korean00001","official":true}]}"#)
+        let d = try #require(try await tmdb.detail(TitleRef(id: "tmdb:movie:8", kind: .movie, name: "Parasite"), episodes: false))
+        #expect(d.trailer == "korean00001")
+        #expect(server.takeRequest().query("include_video_language") == "en,null")
+        let second = server.takeRequest()
+        #expect(second.path == "/movie/8/videos")
+        #expect(second.query("include_video_language") == "ko,null")
+    }
+
+    @Test func anEnglishFilmWithNoTrailerAsksOnlyOnce() async throws {
+        let tmdb = Tmdb(token: { "token" }, base: server.url())
+        server.reply(#"{"id":8,"title":"Film","original_language":"en","videos":{"results":[]}}"#)
+        let d = try #require(try await tmdb.detail(TitleRef(id: "tmdb:movie:8", kind: .movie, name: "Film"), episodes: false))
+        #expect(d.trailer == nil)
+        #expect(server.requestCount == 1)
+    }
+
+    @Test func aSeriesCastCoversEverySeasonMostEpisodesFirst() async throws {
+        let tmdb = Tmdb(token: { "token" }, base: server.url())
+        server.reply(
+            #"""
+            {"cast":[
+              {"name":"Guest","order":0,"total_episode_count":1,"roles":[{"character":"Cop","episode_count":1}]},
+              {"name":"Lead","order":3,"total_episode_count":86,"roles":[{"character":"Young Tony","episode_count":2},{"character":"Tony","episode_count":84}]},
+              {"name":"Second","order":1,"total_episode_count":86,"roles":[{"character":"Carmela","episode_count":86}]}]}
+            """#
+        )
+        let cast = try await tmdb.cast(TitleRef(id: "tmdb:tv:7", kind: .series, name: "Show"))
+        #expect(cast.map(\.name) == ["Second", "Lead", "Guest"])
+        #expect(cast[1].role == "Tony")
+        #expect(server.takeRequest().path == "/tv/7/aggregate_credits")
+    }
+
+    @Test func aSeriesRuntimeFallsBackToItsLatestEpisode() {
+        #expect(Tmdb.runtimeOf(json(#"{"episode_run_time":[],"last_episode_to_air":{"runtime":52}}"#)) == 52)
+        #expect(Tmdb.runtimeOf(json(#"{"episode_run_time":[0,45],"last_episode_to_air":{"runtime":52}}"#)) == 45)
+        #expect(Tmdb.runtimeOf(json(#"{"episode_run_time":[],"last_episode_to_air":null,"next_episode_to_air":{"runtime":30}}"#)) == 30)
+        #expect(Tmdb.runtimeOf(json(#"{"runtime":118}"#)) == 118)
+        #expect(Tmdb.runtimeOf(json(#"{"runtime":0,"episode_run_time":[]}"#)) == nil)
+    }
+
+    @Test func aScoreNeedsEnoughVotes() {
+        #expect(Tmdb.scoreOf(json(#"{"vote_average":10,"vote_count":2}"#)) == nil)
+        #expect(Tmdb.scoreOf(json(#"{"vote_average":7.5}"#)) == nil)
+        #expect(Tmdb.scoreOf(json(#"{"vote_average":7.5,"vote_count":1200}"#)) == 7.5)
+        #expect(Tmdb.scoreOf(json(#"{"vote_average":0,"vote_count":1200}"#)) == nil)
     }
 
     @Test func theTokenTravelsAsABearerHeader() async throws {

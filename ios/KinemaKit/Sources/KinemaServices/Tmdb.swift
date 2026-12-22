@@ -320,7 +320,8 @@ public final class Tmdb: MetadataSource, Observable {
         guard let tmdbId = try await tmdbId(ref) else { return nil }
         let kind = kindPath(ref.kind)
         // The video list is small, and says whether there is a trailer before the page draws its buttons.
-        let body = try await call("\(kind)/\(tmdbId)", ("append_to_response", "external_ids,videos"))
+        // Videos with no language set come too: many trailers aren't tagged.
+        let body = try await call("\(kind)/\(tmdbId)", ("append_to_response", "external_ids,videos"), ("include_video_language", "en,null"))
         let top = body["imdb_id"].text()
         let external = body["external_ids"]["imdb_id"].text()
         if let top, let external, top != external { throw ProviderException.malformed(service: name) }
@@ -331,8 +332,7 @@ public final class Tmdb: MetadataSource, Observable {
         if let imdb { ids.withLock { $0["\(ref.kind)|\(imdb)"] = tmdbId } }
         let title = (ref.kind == .movie ? body["title"] : body["name"]).text() ?? ref.name
         let date = (ref.kind == .movie ? body["release_date"] : body["first_air_date"]).text()
-        let minutes = body["runtime"].long() ?? body["episode_run_time"].arr()?.lazy.compactMap { $0.long() }.first { $0 > 0 }
-        let runtime = minutes.flatMap { $0 > 0 ? "\($0) min" : nil }
+        let runtime = Self.runtimeOf(body).map { "\($0) min" }
         var list: [EpisodeInfo] = []
         if ref.kind == .series {
             let numbers = seasonList(body)
@@ -345,26 +345,47 @@ public final class Tmdb: MetadataSource, Observable {
         r.poster = Self.image(body["poster_path"].str()) ?? ref.poster
         r.year = date.map { String($0.prefix(4)) } ?? ref.year
         r.released = date ?? ref.released
-        let language = body["original_language"].text()?.lowercased()
+        let language = body["original_language"].text().map { $0.lowercased() }.flatMap { Self.isLanguage($0) ? $0 : nil }
+        var trailer = Self.trailer(body["videos"]["results"].arr() ?? [])
+        if trailer == nil { trailer = await ownTrailer(kind, tmdbId, language) }
         return TitleDetail(
             ref: r,
             description: body["overview"].text(),
             background: Self.image(body["backdrop_path"].str(), size: "w1280"),
             genres: Array((body["genres"].arr() ?? []).compactMap { $0["name"].text() }.prefix(8)),
             runtime: runtime,
-            rating: body["vote_average"].double().flatMap { $0 > 0 ? "TMDB " + String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), $0) : nil },
+            rating: Self.scoreOf(body).map { "TMDB " + String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), $0) },
             episodes: list,
             sources: [name],
-            originalLanguage: language.flatMap { Self.isLanguage($0) ? $0 : nil },
-            trailer: Self.trailer(body["videos"]["results"].arr() ?? [])
+            originalLanguage: language,
+            trailer: trailer
         )
     }
 
-    /** The main cast in billing order, up to twelve. Empty when TMDB has none. */
+    /**
+     * A film in another language often has its trailer only in that language. Asked for only
+     * when the English list had none; the page shows without a trailer if this fails.
+     */
+    private func ownTrailer(_ kind: String, _ id: Int, _ language: String?) async -> String? {
+        guard let language, language != "en" else { return nil }
+        guard let body = try? await call("\(kind)/\(id)/videos", ("include_video_language", "\(language),null")) else { return nil }
+        return Self.trailer(body["results"].arr() ?? [])
+    }
+
+    /**
+     * The main cast, up to twelve. Empty when TMDB has none. A film's cast comes in billing
+     * order; a series' covers every season, those in the most episodes first.
+     */
     public func cast(_ ref: TitleRef) async throws -> [CastMember] {
         if !active { return [] }
         guard let id = try await tmdbId(ref) else { return [] }
-        let rows = try await call("\(kindPath(ref.kind))/\(id)/credits")["cast"].arr() ?? []
+        if ref.kind == .series { return Self.seriesCast(try await call("tv/\(id)/aggregate_credits")) }
+        return Self.filmCast(try await call("movie/\(id)/credits"))
+    }
+
+    /** A film's cast in billing order. */
+    static func filmCast(_ body: JSON) -> [CastMember] {
+        let rows = body["cast"].arr() ?? []
         let ordered = rows.enumerated().sorted { a, b in
             let oa = a.element["order"].long() ?? Int.max
             let ob = b.element["order"].long() ?? Int.max
@@ -376,6 +397,55 @@ public final class Tmdb: MetadataSource, Observable {
             return CastMember(name: name, role: c["character"].text(), photo: Self.image(c["profile_path"].str(), size: "w185"))
         }.filter { seen.insert($0.name).inserted }
         return Array(members.prefix(12))
+    }
+
+    /**
+     * A series' cast across all its seasons: those in the most episodes first, then by
+     * billing. Each actor's role is the one they played in the most episodes.
+     */
+    static func seriesCast(_ body: JSON) -> [CastMember] {
+        let rows = body["cast"].arr() ?? []
+        let ordered = rows.enumerated().sorted { a, b in
+            let ea = a.element["total_episode_count"].long() ?? 0
+            let eb = b.element["total_episode_count"].long() ?? 0
+            if ea != eb { return ea > eb }
+            let oa = a.element["order"].long() ?? Int.max
+            let ob = b.element["order"].long() ?? Int.max
+            return oa != ob ? oa < ob : a.offset < b.offset
+        }.map(\.element)
+        var seen = Set<String>()
+        let members = ordered.compactMap { c -> CastMember? in
+            guard let name = c["name"].text() else { return nil }
+            let role = (c["roles"].arr() ?? [])
+                .filter { $0["character"].text() != nil }
+                .enumerated()
+                .max { a, b in
+                    let ea = a.element["episode_count"].long() ?? 0
+                    let eb = b.element["episode_count"].long() ?? 0
+                    return ea != eb ? ea < eb : a.offset > b.offset
+                }?.element["character"].text()
+            return CastMember(name: name, role: role, photo: Self.image(c["profile_path"].str(), size: "w185"))
+        }.filter { seen.insert($0.name).inserted }
+        return Array(members.prefix(12))
+    }
+
+    /**
+     * Minutes: a film's runtime, or a series' episode length. TMDB leaves the series
+     * field empty for many shows, so the latest or next episode's length is used then.
+     */
+    static func runtimeOf(_ body: JSON) -> Int? {
+        if let m = body["runtime"].long(), m > 0 { return m }
+        if let m = body["episode_run_time"].arr()?.lazy.compactMap({ $0.long() }).first(where: { $0 > 0 }) { return m }
+        if let m = body["last_episode_to_air"]["runtime"].long(), m > 0 { return m }
+        if let m = body["next_episode_to_air"]["runtime"].long(), m > 0 { return m }
+        return nil
+    }
+
+    /** TMDB's score, when enough people voted for it to mean something. */
+    static func scoreOf(_ body: JSON) -> Double? {
+        guard (body["vote_count"].long() ?? 0) >= FEWEST_VOTES else { return nil }
+        guard let v = body["vote_average"].double(), v > 0, v <= 10 else { return nil }
+        return v
     }
 
     /** TMDB's recommendations for the title, else its similar titles. */

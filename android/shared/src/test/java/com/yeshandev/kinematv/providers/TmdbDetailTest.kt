@@ -126,9 +126,66 @@ class TmdbDetailTest {
     fun detailCarriesTheReleaseDayAndOriginalLanguage() = runBlocking {
         val tmdb = Tmdb({ "token" }, server.url("/"))
         reply("""{"id":8,"title":"Le Bossu","imdb_id":"tt7654321","release_date":"2027-02-03","original_language":"FR"}""")
+        reply("""{"results":[]}""")
         val d = tmdb.detail(TitleRef("tmdb:movie:8", Kind.Movie, "Le Bossu"), episodes = false)!!
         assertEquals("2027-02-03", d.ref.released)
         assertEquals("fr", d.originalLanguage)
         assertEquals("fr", d.ownLanguage)
+    }
+
+    @Test
+    fun aFilmWithNoEnglishTrailerGetsOneInItsOwnLanguage() = runBlocking {
+        val tmdb = Tmdb({ "token" }, server.url("/"))
+        reply("""{"id":8,"title":"Parasite","original_language":"ko","videos":{"results":[]}}""")
+        reply("""{"results":[{"site":"YouTube","type":"Trailer","key":"korean00001","official":true}]}""")
+        val d = tmdb.detail(TitleRef("tmdb:movie:8", Kind.Movie, "Parasite"), episodes = false)!!
+        assertEquals("korean00001", d.trailer)
+        val first = server.takeRequest().url
+        assertEquals("en,null", first.queryParameter("include_video_language"))
+        val second = server.takeRequest().url
+        assertEquals("/movie/8/videos", second.encodedPath)
+        assertEquals("ko,null", second.queryParameter("include_video_language"))
+    }
+
+    @Test
+    fun anEnglishFilmWithNoTrailerAsksOnlyOnce() = runBlocking {
+        val tmdb = Tmdb({ "token" }, server.url("/"))
+        reply("""{"id":8,"title":"Film","original_language":"en","videos":{"results":[]}}""")
+        assertEquals(null, tmdb.detail(TitleRef("tmdb:movie:8", Kind.Movie, "Film"), episodes = false)!!.trailer)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aSeriesCastCoversEverySeasonMostEpisodesFirst() = runBlocking {
+        val tmdb = Tmdb({ "token" }, server.url("/"))
+        reply(
+            """{"cast":[
+              {"name":"Guest","order":0,"total_episode_count":1,"roles":[{"character":"Cop","episode_count":1}]},
+              {"name":"Lead","order":3,"total_episode_count":86,"roles":[{"character":"Young Tony","episode_count":2},{"character":"Tony","episode_count":84}]},
+              {"name":"Second","order":1,"total_episode_count":86,"roles":[{"character":"Carmela","episode_count":86}]}]}""",
+        )
+        val cast = tmdb.cast(TitleRef("tmdb:tv:7", Kind.Series, "Show"))
+        assertEquals(listOf("Second", "Lead", "Guest"), cast.map { it.name })
+        assertEquals("Tony", cast[1].role)
+        assertEquals("/tv/7/aggregate_credits", server.takeRequest().url.encodedPath)
+    }
+
+    @Test
+    fun aSeriesRuntimeFallsBackToItsLatestEpisode() {
+        fun json(s: String) = kotlinx.serialization.json.Json.parseToJsonElement(s)
+        assertEquals(52L, Tmdb.runtimeOf(json("""{"episode_run_time":[],"last_episode_to_air":{"runtime":52}}""")))
+        assertEquals(45L, Tmdb.runtimeOf(json("""{"episode_run_time":[0,45],"last_episode_to_air":{"runtime":52}}""")))
+        assertEquals(30L, Tmdb.runtimeOf(json("""{"episode_run_time":[],"last_episode_to_air":null,"next_episode_to_air":{"runtime":30}}""")))
+        assertEquals(118L, Tmdb.runtimeOf(json("""{"runtime":118}""")))
+        assertEquals(null, Tmdb.runtimeOf(json("""{"runtime":0,"episode_run_time":[]}""")))
+    }
+
+    @Test
+    fun aScoreNeedsEnoughVotes() {
+        fun json(s: String) = kotlinx.serialization.json.Json.parseToJsonElement(s)
+        assertEquals(null, Tmdb.scoreOf(json("""{"vote_average":10,"vote_count":2}""")))
+        assertEquals(null, Tmdb.scoreOf(json("""{"vote_average":7.5}""")))
+        assertEquals(7.5, Tmdb.scoreOf(json("""{"vote_average":7.5,"vote_count":1200}""")))
+        assertEquals(null, Tmdb.scoreOf(json("""{"vote_average":0,"vote_count":1200}""")))
     }
 }
