@@ -94,7 +94,7 @@ fun ConfirmDialog(
 
 private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
-/** A full-width pill: outlined at rest, filled with the focus lavender when focused. */
+/** A full-width pill: outlined at rest, filled with the focus white when focused. */
 @Composable
 private fun DialogButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(

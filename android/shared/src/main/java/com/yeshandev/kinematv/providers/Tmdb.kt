@@ -132,6 +132,7 @@ class Tmdb(
             kind = kind,
             name = title,
             poster = image(r["poster_path"].str()),
+            backdrop = image(r["backdrop_path"].str(), size = "w780"),
             year = date?.take(4),
             released = date,
             // TMDB lists a score of 0 for a title nobody has voted on.
@@ -281,8 +282,13 @@ class Tmdb(
         val tmdbId = tmdbId(ref) ?: return null
         val kind = kindPath(ref.kind)
         // The video list is small, and says whether there is a trailer before the page draws its buttons.
-        // Videos with no language set come too: many trailers aren't tagged.
-        val body = call("$kind/$tmdbId", "append_to_response" to "external_ids,videos", "include_video_language" to "en,null")
+        // Videos with no language set come too: many trailers aren't tagged. Logos likewise.
+        val body = call(
+            "$kind/$tmdbId",
+            "append_to_response" to "external_ids,videos,images",
+            "include_video_language" to "en,null",
+            "include_image_language" to "en,null",
+        )
         val top = body["imdb_id"].text()
         val external = body["external_ids"]["imdb_id"].text()
         if (top != null && external != null && top != external) throw ProviderException.Malformed(name)
@@ -310,7 +316,9 @@ class Tmdb(
                 released = date ?: ref.released,
             ),
             description = body["overview"].text(),
-            background = image(body["backdrop_path"].str(), size = "w1280"),
+            // Full size: w1280 looks soft across a 1080p screen. The image loader scales it to the screen.
+            background = image(body["backdrop_path"].str(), size = "original"),
+            logo = logoOf(body["images"]["logos"].arr().orEmpty()),
             genres = body["genres"].arr().orEmpty().mapNotNull { it["name"].text() }.take(8),
             runtime = runtime,
             rating = scoreOf(body)?.let { "TMDB %.1f".format(java.util.Locale.ROOT, it) },
@@ -321,6 +329,13 @@ class Tmdb(
             collection = if (ref.kind == Kind.Movie) collectionOf(body, tmdbId) else null,
         )
     }
+
+    /** The English logo, else one without words; the best voted of those. Only PNGs keep their see-through edges. */
+    private fun logoOf(logos: List<JsonElement>): String? =
+        logos.filter { it["file_path"].str()?.endsWith(".png") == true }
+            .sortedWith(compareBy<JsonElement> { if (it["iso_639_1"].str() == "en") 0 else 1 }.thenByDescending { it["vote_average"].toString().toDoubleOrNull() ?: 0.0 })
+            .firstOrNull { it["iso_639_1"].str() == "en" || it["iso_639_1"].str() == null }
+            ?.let { image(it["file_path"].str(), size = "w500") }
 
     /** The films of a collection in the order they came out; those with no date yet last. */
     suspend fun collection(id: Long): List<TitleRef> {
@@ -485,7 +500,7 @@ class Tmdb(
 
         /**
          * Only plain `.jpg`/`.png` paths. w500 suits posters and episode stills;
-         * a backdrop shown full screen takes w1280, sharp on a 1080p TV.
+         * a backdrop shown full screen takes the original, the only size wider than 1280.
          */
         fun image(path: String?, size: String = "w500"): String? {
             if (path == null || !PATH.matches(path) || ".." in path) return null

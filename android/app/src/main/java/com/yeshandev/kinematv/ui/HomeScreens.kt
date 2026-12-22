@@ -89,6 +89,7 @@ import com.yeshandev.kinematv.model.Sort
 import com.yeshandev.kinematv.model.Filters
 import com.yeshandev.kinematv.model.Listing
 import com.yeshandev.kinematv.model.TitleRef
+import com.yeshandev.kinematv.model.PlayTarget
 import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.res.painterResource
 import androidx.tv.material3.Icon
@@ -109,6 +110,10 @@ fun HomeScreen(
     prefetchResume: (TitleRef) -> Unit,
     openCategory: (Category, Kind?) -> Unit,
     listState: LazyListState,
+    /** Straight to a film's or episode's sources, for the Spotlight's Play. */
+    play: (PlayTarget) -> Unit,
+    /** The Spotlight's backdrop, which Root draws behind the top bar; null for none. */
+    onArt: (String?) -> Unit,
     /** Focus the first Continue watching card once it is there. */
     focusContinue: Boolean = false,
     onContinueFocused: () -> Unit = {},
@@ -171,7 +176,7 @@ fun HomeScreen(
     val fresh = savedShows.filter { it.id !in continuingIds && watchlistInfo(library, it, details[it.id], now).highlight }
     val picks = remember(continuing, fresh, trendingShows, trendingMovies, library.titles) {
         val inLibrary = library.titles.map { it.title.id }.toSet() + continuingIds
-        // Movies first, then shows. At least five when there are enough titles, six at most.
+        // Up to two to carry on, one new episode, then trending movies and shows in turn: ten in all.
         val movies = trendingMovies.orEmpty().filter { it.id !in inLibrary }
         val shows = trendingShows.orEmpty().filter { it.id !in inLibrary }
         buildList {
@@ -181,13 +186,14 @@ fun HomeScreen(
             shows.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
             continuing.getOrNull(1)?.let { add(SpotlightPick(it, SpotlightReason.Continue)) }
             var i = 1
-            while (size < SPOTLIGHT_MIN && (i < movies.size || i < shows.size)) {
+            while (size < SPOTLIGHT_MAX && (i < movies.size || i < shows.size)) {
                 movies.getOrNull(i)?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
-                if (size < SPOTLIGHT_MIN) shows.getOrNull(i)?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
+                if (size < SPOTLIGHT_MAX) shows.getOrNull(i)?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
                 i++
             }
         }.distinctBy { it.title.id }.take(SPOTLIGHT_MAX)
     }
+    LaunchedEffect(picks.isEmpty()) { if (picks.isEmpty()) onArt(null) }
     val wanted = remember(picks, continuing, savedShows) { (picks.map { it.title } + continuing + savedShows).distinctBy { it.id } }
     LaunchedEffect(wanted.map { it.id }) {
         for (t in wanted) {
@@ -218,7 +224,8 @@ fun HomeScreen(
         if (picks.isNotEmpty()) {
             item(key = "spotlight") {
                 Spotlight(
-                    picks, details, library, open, openResume,
+                    picks, details, library, open, openResume, play,
+                    onArt = onArt,
                     onToggleWatchlist = { app.library.toggle(it) },
                     primary = nextRow,
                     onInside = { inSpotlight[0] = it },
@@ -267,7 +274,7 @@ fun HomeScreen(
         }
         genreRows.getOrNull(0)?.let { row -> item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
         if (categories.isNotEmpty()) {
-            item(key = "categories") { CategoryRow(categories, openCategory, null) }
+            item(key = "categories") { CategoryRow(app, categories, openCategory, null) }
         }
         item(key = "movies", contentType = SHELF) { CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }) }
         genreRows.getOrNull(1)?.let { row -> item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
@@ -304,7 +311,8 @@ fun HomeScreen(
 
 /** Every category as a row of tiles; each opens its page. */
 @Composable
-private fun CategoryRow(categories: List<Category>, openCategory: (Category, Kind?) -> Unit, firstFocus: FocusRequester?) {
+private fun CategoryRow(app: KinemaApp, categories: List<Category>, openCategory: (Category, Kind?) -> Unit, firstFocus: FocusRequester?) {
+    val art = rememberCategoryArt(app, categories)
     Column(Modifier.fillMaxWidth()) {
         Text(
             "Browse by category",
@@ -325,7 +333,8 @@ private fun CategoryRow(categories: List<Category>, openCategory: (Category, Kin
                 CategoryTile(
                     c,
                     onClick = { target?.note(CATEGORY_ROW, c.key); openCategory(c, null) },
-                    modifier = Modifier.width(148.dp).then(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier).backFocus(back, c.key),
+                    art = art[c.key],
+                    modifier = Modifier.width(CATEGORY_TILE_WIDTH).then(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier).backFocus(back, c.key),
                 )
             }
         }
@@ -753,8 +762,7 @@ private const val HISTORY_LIST = "history"
 private const val SHELF = "shelf"
 private const val WIDE = "wide"
 private const val RANKED = "ranked"
-private const val SPOTLIGHT_MIN = 5
-private const val SPOTLIGHT_MAX = 6
+private const val SPOTLIGHT_MAX = 10
 
 /** A catalog list for Home, from the cache on the first frame when it can; null until loaded or when [active] is false. */
 @Composable

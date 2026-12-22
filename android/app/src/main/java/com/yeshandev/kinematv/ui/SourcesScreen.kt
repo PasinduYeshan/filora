@@ -824,7 +824,7 @@ private fun SourceRow(app: KinemaApp, s: StreamCandidate, quality: String, inAcc
         info.tracker,
     )
     var focused by remember { mutableStateOf(false) }
-    // On the lavender focus fill, badges and the accent need darker shades to stay readable.
+    // On the white focus fill, badges and the accent need darker shades to stay readable.
     val tagBg = if (focused) Palette.text else Palette.surfaceHigh
     val tagFg = if (focused) Palette.surfaceHigh else Color(0xFFC9CCD4)
     Surface(

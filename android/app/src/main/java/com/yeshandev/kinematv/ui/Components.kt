@@ -354,9 +354,9 @@ fun formatSize(bytes: Long?): String? {
 /** Selected chips are filled with the accent so the current choice is obvious at a glance. */
 @Composable
 fun chipColors() = androidx.tv.material3.FilterChipDefaults.colors(
-    selectedContainerColor = Palette.accent,
-    selectedContentColor = Palette.onAccent,
-    // Focus looks the same everywhere: a lavender fill, selected or not.
+    selectedContainerColor = Palette.selected,
+    selectedContentColor = Palette.text,
+    // Focus looks the same everywhere: a white fill, selected or not.
     focusedContainerColor = Palette.focus,
     focusedContentColor = Palette.onFocus,
     focusedSelectedContainerColor = Palette.focus,
