@@ -440,6 +440,15 @@ public final class Catalog: Sendable {
 
     private let casts = BoundedCache<String, [CastMember]>(max: Catalog.TITLES_KEPT)
     private let similars = BoundedCache<String, [TitleRef]>(max: Catalog.TITLES_KEPT)
+    private let collections = BoundedCache<Int, [TitleRef]>(max: Catalog.TITLES_KEPT)
+
+    /** A collection's films in release order, loaded the first time they are asked for. */
+    public func collection(_ c: FilmCollection) async throws -> [TitleRef] {
+        if let known = collections[c.id] { return known }
+        let list = try await tmdb.collection(c.id)
+        collections[c.id] = list
+        return list
+    }
 
     /** The main cast, loaded the first time it is asked for and kept for recent titles. */
     public func cast(_ ref: TitleRef) async throws -> [CastMember] {
@@ -534,6 +543,7 @@ func mergeDetail(
         merged.originalLanguage = merged.originalLanguage ?? extra.originalLanguage
         merged.countryLanguage = merged.countryLanguage ?? extra.countryLanguage
         merged.trailer = merged.trailer ?? extra.trailer
+        merged.collection = merged.collection ?? extra.collection
     }
     var episodes = try await own
     if episodes.isEmpty { episodes = merged.episodes }

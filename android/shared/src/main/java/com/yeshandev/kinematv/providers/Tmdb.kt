@@ -11,6 +11,7 @@ import com.yeshandev.kinematv.data.text
 import com.yeshandev.kinematv.model.CastMember
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.EpisodeInfo
+import com.yeshandev.kinematv.model.FilmCollection
 import com.yeshandev.kinematv.model.Filters
 import com.yeshandev.kinematv.model.Genre
 import com.yeshandev.kinematv.model.Kind
@@ -280,7 +281,8 @@ class Tmdb(
         val tmdbId = tmdbId(ref) ?: return null
         val kind = kindPath(ref.kind)
         // The video list is small, and says whether there is a trailer before the page draws its buttons.
-        val body = call("$kind/$tmdbId", "append_to_response" to "external_ids,videos")
+        // Videos with no language set come too: many trailers aren't tagged.
+        val body = call("$kind/$tmdbId", "append_to_response" to "external_ids,videos", "include_video_language" to "en,null")
         val top = body["imdb_id"].text()
         val external = body["external_ids"]["imdb_id"].text()
         if (top != null && external != null && top != external) throw ProviderException.Malformed(name)
@@ -291,8 +293,8 @@ class Tmdb(
         if (ref.imdbId != null && imdb != null && imdb != ref.imdbId) throw ProviderException.Malformed(name)
         val title = (if (ref.kind == Kind.Movie) body["title"] else body["name"]).text() ?: ref.name
         val date = (if (ref.kind == Kind.Movie) body["release_date"] else body["first_air_date"]).text()
-        val runtime = (body["runtime"].long() ?: body["episode_run_time"].arr()?.firstNotNullOfOrNull { it.long()?.takeIf { m -> m > 0 } })
-            ?.takeIf { it > 0 }?.let { "$it min" }
+        val runtime = runtimeOf(body)?.let { "$it min" }
+        val language = body["original_language"].text()?.lowercase()?.takeIf { LANGUAGE.matches(it) }
         val list = if (ref.kind == Kind.Series) {
             val numbers = seasonList(body).also { seasonNumbers[tmdbId] = it }
             if (episodes) seasons(tmdbId, numbers) else emptyList()
@@ -311,26 +313,51 @@ class Tmdb(
             background = image(body["backdrop_path"].str(), size = "w1280"),
             genres = body["genres"].arr().orEmpty().mapNotNull { it["name"].text() }.take(8),
             runtime = runtime,
-            rating = body["vote_average"].toString().toDoubleOrNull()?.takeIf { it > 0 }?.let { "TMDB %.1f".format(it) },
+            rating = scoreOf(body)?.let { "TMDB %.1f".format(java.util.Locale.ROOT, it) },
             episodes = list,
             sources = listOf(name),
-            originalLanguage = body["original_language"].text()?.lowercase()?.takeIf { LANGUAGE.matches(it) },
-            trailer = trailer(body["videos"]["results"].arr().orEmpty()),
+            originalLanguage = language,
+            trailer = trailer(body["videos"]["results"].arr().orEmpty()) ?: ownTrailer(kind, tmdbId, language),
+            collection = if (ref.kind == Kind.Movie) collectionOf(body, tmdbId) else null,
         )
     }
 
-    /** The main cast in billing order, up to twelve. Empty when TMDB has none. */
+    /** The films of a collection in the order they came out; those with no date yet last. */
+    suspend fun collection(id: Long): List<TitleRef> {
+        if (!active) return emptyList()
+        return collectionFilms(call("collection/$id"))
+    }
+
+    private fun collectionFilms(body: JsonElement): List<TitleRef> = body["parts"].arr().orEmpty()
+        .filter { it["media_type"].text().let { t -> t == null || t == "movie" } }
+        .mapNotNull { ref(it, Kind.Movie) }
+        .distinctBy { it.id }
+        .sortedWith(compareBy({ it.released == null }, { it.released }))
+        .take(40)
+
+    /**
+     * A film in another language often has its trailer only in that language. Asked for only
+     * when the English list had none; the page shows without a trailer if this fails.
+     */
+    private suspend fun ownTrailer(kind: String, id: Long, language: String?): String? {
+        if (language == null || language == "en") return null
+        return try {
+            trailer(call("$kind/$id/videos", "include_video_language" to "$language,null")["results"].arr().orEmpty())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * The main cast, up to twelve. Empty when TMDB has none. A film's cast comes in billing
+     * order; a series' covers every season, those in the most episodes first.
+     */
     suspend fun cast(ref: TitleRef): List<CastMember> {
         if (!active) return emptyList()
         val id = tmdbId(ref) ?: return emptyList()
-        return call("${kindPath(ref.kind)}/$id/credits")["cast"].arr().orEmpty()
-            .sortedBy { it["order"].long() ?: Long.MAX_VALUE }
-            .mapNotNull { c ->
-                val name = c["name"].text() ?: return@mapNotNull null
-                CastMember(name, c["character"].text(), image(c["profile_path"].str(), size = "w185"))
-            }
-            .distinctBy { it.name }
-            .take(12)
+        return if (ref.kind == Kind.Series) seriesCast(call("tv/$id/aggregate_credits")) else filmCast(call("movie/$id/credits"))
     }
 
     /** TMDB's recommendations for the title, else its similar titles. */
@@ -374,6 +401,58 @@ class Tmdb(
     }
 
     companion object {
+        /** The collection a film belongs to, from its details; null when it is in none. */
+        fun collectionOf(body: JsonElement, film: Long): FilmCollection? {
+            val c = body["belongs_to_collection"]
+            val id = c["id"].long()?.takeIf { it > 0 } ?: return null
+            return FilmCollection(id, c["name"].text() ?: return null, film)
+        }
+
+        /** A film's cast in billing order. */
+        fun filmCast(body: JsonElement): List<CastMember> = body["cast"].arr().orEmpty()
+            .sortedBy { it["order"].long() ?: Long.MAX_VALUE }
+            .mapNotNull { c ->
+                val name = c["name"].text() ?: return@mapNotNull null
+                CastMember(name, c["character"].text(), image(c["profile_path"].str(), size = "w185"))
+            }
+            .distinctBy { it.name }
+            .take(12)
+
+        /**
+         * A series' cast across all its seasons: those in the most episodes first, then by
+         * billing. Each actor's role is the one they played in the most episodes.
+         */
+        fun seriesCast(body: JsonElement): List<CastMember> = body["cast"].arr().orEmpty()
+            .sortedWith(
+                compareByDescending<JsonElement> { it["total_episode_count"].long() ?: 0 }
+                    .thenBy { it["order"].long() ?: Long.MAX_VALUE },
+            )
+            .mapNotNull { c ->
+                val name = c["name"].text() ?: return@mapNotNull null
+                val role = c["roles"].arr().orEmpty()
+                    .filter { it["character"].text() != null }
+                    .maxByOrNull { it["episode_count"].long() ?: 0 }["character"].text()
+                CastMember(name, role, image(c["profile_path"].str(), size = "w185"))
+            }
+            .distinctBy { it.name }
+            .take(12)
+
+        /**
+         * Minutes: a film's runtime, or a series' episode length. TMDB leaves the series
+         * field empty for many shows, so the latest or next episode's length is used then.
+         */
+        fun runtimeOf(body: JsonElement): Long? =
+            body["runtime"].long()?.takeIf { it > 0 }
+                ?: body["episode_run_time"].arr()?.firstNotNullOfOrNull { it.long()?.takeIf { m -> m > 0 } }
+                ?: body["last_episode_to_air"]["runtime"].long()?.takeIf { it > 0 }
+                ?: body["next_episode_to_air"]["runtime"].long()?.takeIf { it > 0 }
+
+        /** TMDB's score, when enough people voted for it to mean something. */
+        fun scoreOf(body: JsonElement): Double? {
+            if ((body["vote_count"].long() ?: 0) < FEWEST_VOTES) return null
+            return body["vote_average"].toString().toDoubleOrNull()?.takeIf { it > 0 && it <= 10 }
+        }
+
         private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{11}")
 
         /**

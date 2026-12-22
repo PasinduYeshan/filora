@@ -278,6 +278,7 @@ private fun TitleBody(
         }
         if (extras) {
             item(key = "cast") { CastRow(app, title) }
+            d.collection?.let { c -> item(key = "collection") { CollectionRow(app, c, onOpenTitle) } }
             item(key = "similar") { SimilarRow(app, title, onOpenTitle) }
         }
         item(key = "credit") {
@@ -358,6 +359,26 @@ private fun CastRow(app: PhoneApp, title: TitleRef) {
                 }
             }
         }
+    }
+}
+
+/** The films of this film's collection, in the order they came out, this one marked. */
+@Composable
+private fun CollectionRow(app: PhoneApp, collection: com.yeshandev.kinematv.model.FilmCollection, open: (TitleRef) -> Unit) {
+    val library by app.library.state.collectAsState()
+    var items by remember(collection.id) { mutableStateOf<List<TitleRef>?>(null) }
+    LaunchedEffect(collection.id) { items = quietly { app.catalog.collection(collection) }.orEmpty() }
+    val list = items
+    // A collection of one says nothing the page doesn't.
+    if (list == null || list.size < 2) return
+    Column(Modifier.padding(top = Spacing.section)) {
+        Shelf(
+            collection.name,
+            list,
+            // This film's page is the one already open.
+            { t -> if (!collection.isThisFilm(t)) open(t) },
+            info = { t -> if (collection.isThisFilm(t)) resumeInfo(library, t).copy(badge = "This film") else resumeInfo(library, t) },
+        )
     }
 }
 
