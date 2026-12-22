@@ -6,20 +6,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/** Filora's Midnight Violet, as on the TV: dark neutral surfaces, violet for choices and the main action. */
+/** Filora's Graphite, as on the TV: neutral near-black and greys with white text; violet kept small, for progress, labels and choices. */
 object Palette {
-    val background = Color(0xFF101116)
-    val surface = Color(0xFF1C1D27)
-    val surfaceHigh = Color(0xFF252633)
-    val text = Color(0xFFF2F0F8)
-    val muted = Color(0xFF9C9CA9)
-    val accent = Color(0xFF8175E8)
-    val onAccent = Color(0xFF101116)
-    val accentHigh = Color(0xFFC5BDFB)
-    val accentWash = Color(0xFF26233F)
+    val background = Color(0xFF0A0A0C)
+    val surface = Color(0xFF1C1C1E)
+    val surfaceHigh = Color(0xFF2C2C2E)
+    val text = Color(0xFFF5F5F7)
+    val muted = Color(0xFFA1A1A6)
+    val accent = Color(0xFF9D93F0)
+    val onAccent = Color(0xFF0A0A0C)
+    val accentHigh = Color(0xFFB3ABF5)
+    val accentWash = Color(0xFF242230)
     val error = Color(0xFFFF8A80)
     val ok = Color(0xFF7BD88F)
-    val outline = Color(0xFF30313D)
+    val outline = Color(0xFF3A3A3C)
 }
 
 /** One set of gaps for every screen. */

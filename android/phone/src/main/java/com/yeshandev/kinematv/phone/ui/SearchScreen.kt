@@ -68,6 +68,7 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
     val recent by app.recentSearches.state.collectAsState()
     val prefs by app.settings.state.collectAsState()
     val categories = remember(prefs.providers) { app.catalog.categories().filter { it != Category.All } }
+    val categoryArt = rememberCategoryArt(app, categories)
     val kinds = remember(categories) { categories.associateWith { app.catalog.kinds(it) } }
     val keyboard = LocalSoftwareKeyboardController.current
     val box = remember { FocusRequester() }
@@ -171,7 +172,7 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
             categories.chunked(2).forEach { pair ->
                 item(span = { GridItemSpan(maxLineSpan) }, key = "browse-" + pair.first().key) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { c -> CategoryTile(c, onClick = { openCategory(c, null) }, modifier = Modifier.weight(1f)) }
+                        pair.forEach { c -> CategoryTile(c, categoryArt[c.key], onClick = { openCategory(c, null) }, modifier = Modifier.weight(1f)) }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
