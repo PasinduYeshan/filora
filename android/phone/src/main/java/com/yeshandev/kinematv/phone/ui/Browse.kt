@@ -105,26 +105,53 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category,
         }
     }
     var removing by remember { mutableStateOf<TitleRef?>(null) }
+    // Trending lists feed the Spotlight and the Top 10 rows: loaded once here.
+    var trendingMovies by remember(prefs.providers, trending) { mutableStateOf(if (trending) app.catalog.cachedListing(Kind.Movie, Listing.Trending) else null) }
+    var trendingShows by remember(prefs.providers, trending) { mutableStateOf(if (trending) app.catalog.cachedListing(Kind.Series, Listing.Trending) else null) }
+    LaunchedEffect(prefs.providers, trending) {
+        if (!trending) return@LaunchedEffect
+        if (trendingMovies == null) trendingMovies = quietly { app.catalog.listing(Kind.Movie, Listing.Trending) }
+        if (trendingShows == null) trendingShows = quietly { app.catalog.listing(Kind.Series, Listing.Trending) }
+    }
+    // Details give the backdrops, episode names and new episodes; most are cached already.
+    val details = remember { mutableStateMapOf<String, TitleDetail>() }
+    val now = remember { System.currentTimeMillis() }
+    val continuingIds = remember(continuing) { continuing.map { it.id }.toSet() }
+    val savedShows = remember(library.titles) { library.titles.map { it.title }.filter { it.kind == Kind.Series } }
+    val fresh = savedShows.filter { it.id !in continuingIds && watchlistInfo(library, it, details[it.id], now).highlight }
+    val picks = remember(continuing, fresh, trendingMovies, trendingShows, library.titles) {
+        spotlightPicks(continuing, fresh, trendingMovies.orEmpty(), trendingShows.orEmpty(), library.titles.map { it.title.id }.toSet() + continuingIds)
+    }
+    val wanted = remember(picks, continuing, savedShows) { (picks.map { it.title } + continuing + savedShows).distinctBy { it.id } }
+    LaunchedEffect(wanted.map { it.id }) {
+        for (t in wanted) {
+            if (t.id in details) continue
+            quietly { app.catalog.detail(t) }?.let { details[t.id] = it }
+        }
+    }
 
+    // Movies come before shows on Home.
     LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
+        if (picks.isNotEmpty()) {
+            item(key = "spotlight") { Spotlight(picks, details, library, open, onToggleWatchlist = { app.library.toggle(it) }) }
+        }
         if (continuing.isNotEmpty()) {
-            item(key = "continue") {
-                Shelf("Continue watching", continuing, open, info = { resumeInfo(library, it) }, onLongPress = { removing = it })
-            }
+            item(key = "continue") { UpNextShelf(continuing, details, library, open, onLongPress = { removing = it }) }
         }
+        if (fresh.isNotEmpty()) {
+            item(key = "fresh") { Shelf("New episodes", fresh, open, info = { watchlistInfo(library, it, details[it.id], now) }) }
+        }
+        trendingMovies?.takeIf { trending && it.isNotEmpty() }?.let { top -> item(key = "top-movies") { RankedShelf("Top 10 movies this week", top, library, open) } }
         if (categories.isNotEmpty()) item(key = "categories") { CategoryChips(categories) { openCategory(it, null) } }
-        if (trending) {
-            item(key = "trending-series") { CatalogShelf(app, "Trending shows", Kind.Series, null, open, listing = Listing.Trending) }
-            item(key = "trending-movies") { CatalogShelf(app, "Trending movies", Kind.Movie, null, open, listing = Listing.Trending) }
-        }
         if (lastWatched != null && extras) item(key = "because-${lastWatched.id}") { SimilarShelf(app, lastWatched, open) }
-        item(key = "series") { CatalogShelf(app, "Popular shows", Kind.Series, null, open, onLoaded = { l -> popularShows = l.map { it.id }.toSet() }) }
-        genreRows.getOrNull(0)?.let { row -> item(key = "taste-${row.genre}-${row.kind}") { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
+        trendingShows?.takeIf { trending && it.isNotEmpty() }?.let { top -> item(key = "top-shows") { RankedShelf("Top 10 shows this week", top, library, open) } }
         item(key = "movies") { CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }) }
+        genreRows.getOrNull(0)?.let { row -> item(key = "taste-${row.genre}-${row.kind}") { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
+        item(key = "series") { CatalogShelf(app, "Popular shows", Kind.Series, null, open, onLoaded = { l -> popularShows = l.map { it.id }.toSet() }) }
         genreRows.getOrNull(1)?.let { row -> item(key = "taste-${row.genre}-${row.kind}") { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
         if (topRated) {
+            item(key = "top-movies-rated") { CatalogShelf(app, "Top rated movies", Kind.Movie, null, open, listing = Listing.TopRated) }
             item(key = "top-series") { CatalogShelf(app, "Top rated shows", Kind.Series, null, open, listing = Listing.TopRated) }
-            item(key = "top-movies") { CatalogShelf(app, "Top rated movies", Kind.Movie, null, open, listing = Listing.TopRated) }
         }
         item(key = "credit") { CatalogCredit(app) }
     }
@@ -132,7 +159,7 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Category,
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${title.name}?") },
-            text = { Text("It leaves Continue watching but keeps its place and watched episodes. Playing it brings it back.") },
+            text = { Text("It leaves Up next but keeps its place and watched episodes. Playing it brings it back.") },
             confirmButton = { TextButton(onClick = { app.library.hideFromContinue(title.id); removing = null }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep it") } },
         )
