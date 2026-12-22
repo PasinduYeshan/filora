@@ -993,6 +993,16 @@ fun PlayerScreen(
                                 override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
                                 override fun surfaceDestroyed(holder: android.view.SurfaceHolder) = Unit
                             })
+                            // The surface is made in the frame after the view gets its size. Compose
+                            // places the view late in a frame, and while the player starts nothing
+                            // else on screen changes, so no next frame may come before the decoder
+                            // stops waiting. Ask for one each time the size changes.
+                            view.addOnLayoutChangeListener { v, l, t, r, b, oldL, oldT, oldR, oldB ->
+                                val sized = r > l && b > t
+                                if (sized && (r - l != oldR - oldL || b - t != oldB - oldT)) {
+                                    v.post { v.invalidate() }
+                                }
+                            }
                         }
                     },
                     modifier = Modifier.aspectRatio(a),
