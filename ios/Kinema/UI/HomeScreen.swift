@@ -9,69 +9,96 @@ struct HomeScreen: View {
     @State private var popularShows: Set<String> = []
     @State private var popularMovies: Set<String> = []
     @State private var removing: TitleRef?
+    // Trending lists feed the Spotlight and the Top 10 rows: loaded once here.
+    @State private var trendingMovies: [TitleRef] = []
+    @State private var trendingShows: [TitleRef] = []
+    // Details give the backdrops, episode names and new episodes; most are cached already.
+    @State private var details: [String: TitleDetail] = [:]
+    @State private var now = Int(Date().timeIntervalSince1970 * 1000)
 
     var body: some View {
         let library = app.library.state
-        let _ = app.settings.state.providers
+        let providers = app.settings.state.providers
         let continuing = library.continueWatching()
+        let continuingIds = Set(continuing.map(\.id))
         let saved = library.titles.map(\.title)
-        // Trending and Top rated need a provider that has them (TMDB); without one they are left out.
+        let savedShows = saved.filter { $0.kind == .series }
+        // Saved titles already in Up next are left out of Watchlist, so a title shows once.
+        let savedRest = saved.filter { !continuingIds.contains($0.id) }
+        let fresh = savedShows.filter { !continuingIds.contains($0.id) && watchlistInfo(library, $0, details[$0.id], now).highlight }
         let trending = app.catalog.listingSource(.trending) != nil
         let topRated = app.catalog.listingSource(.topRated) != nil
         let categories = app.catalog.categories()
+        let picks = spotlightPicks(
+            continuing: continuing, fresh: fresh,
+            movies: trending ? trendingMovies : [], shows: trending ? trendingShows : [],
+            inLibrary: Set(saved.map(\.id)).union(continuingIds)
+        )
         // Rows from what was watched: titles like the last one, and the genres watched most.
         let watched = library.historyTitles()
         let genreRows = library.genreRows()
         let popular: (Kind) -> Set<String> = { $0 == .movie ? popularMovies : popularShows }
+        let wanted = (picks.map(\.title) + continuing + savedShows).reduce(into: [TitleRef]()) { list, t in
+            if !list.contains(where: { $0.id == t.id }) { list.append(t) }
+        }
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.section) {
+                if !picks.isEmpty {
+                    Spotlight(picks: picks, details: details)
+                }
                 if !continuing.isEmpty {
-                    // A card opens the Resume screen, not the title page.
-                    Shelf(title: "Continue watching", items: continuing, open: { app.open(.resume($0)) }, info: { resumeInfo(library, $0) }) { title in
-                        Button(role: .destructive) {
-                            removing = title
-                        } label: {
-                            Label("Remove from Continue watching", systemImage: "xmark.circle")
-                        }
-                        Button {
-                            app.openTitle(title)
-                        } label: {
-                            Label("Episodes and more", systemImage: "info.circle")
-                        }
-                    }
+                    UpNextShelf(items: continuing, details: details, onRemove: { removing = $0 })
                 }
-                if !saved.isEmpty {
-                    Shelf(title: "Watchlist", items: saved, open: app.openTitle, info: { resumeInfo(library, $0) }) { WatchlistMenu(title: $0) }
+                if !fresh.isEmpty {
+                    Shelf(title: "New episodes", items: fresh, open: app.openTitle, info: { watchlistInfo(library, $0, details[$0.id], now) }) { WatchlistMenu(title: $0) }
                 }
-                if !categories.isEmpty {
-                    CategoryRow(categories: categories)
-                }
-                if trending {
-                    CatalogShelf(title: "Trending shows", kind: .series, listing: .trending)
-                    CatalogShelf(title: "Trending movies", kind: .movie, listing: .trending)
+                if trending, !trendingMovies.isEmpty {
+                    RankedShelf(title: "Top 10 movies this week", items: trendingMovies)
                 }
                 if let last = watched.first, app.catalog.extrasActive {
                     SimilarShelf(title: last).id("because-\(last.id)")
                 }
-                CatalogShelf(title: "Popular shows", kind: .series, onLoaded: { popularShows = Set($0.map(\.id)) })
+                if !savedRest.isEmpty {
+                    Shelf(title: "Watchlist", items: savedRest, open: app.openTitle, info: { watchlistInfo(library, $0, details[$0.id], now) }) { WatchlistMenu(title: $0) }
+                }
+                if trending, !trendingShows.isEmpty {
+                    RankedShelf(title: "Top 10 shows this week", items: trendingShows)
+                }
                 if let row = genreRows.first {
                     CatalogShelf(title: row.title, kind: row.kind, genre: row.genre, exclude: popular(row.kind)).id("taste-\(row.genre)-\(row.kind)")
+                }
+                if !categories.isEmpty {
+                    CategoryRow(categories: categories)
                 }
                 CatalogShelf(title: "Popular movies", kind: .movie, onLoaded: { popularMovies = Set($0.map(\.id)) })
                 if genreRows.count > 1 {
                     let row = genreRows[1]
                     CatalogShelf(title: row.title, kind: row.kind, genre: row.genre, exclude: popular(row.kind)).id("taste-\(row.genre)-\(row.kind)")
                 }
+                CatalogShelf(title: "Popular shows", kind: .series, onLoaded: { popularShows = Set($0.map(\.id)) })
                 if topRated {
-                    CatalogShelf(title: "Top rated shows", kind: .series, listing: .topRated)
                     CatalogShelf(title: "Top rated movies", kind: .movie, listing: .topRated)
+                    CatalogShelf(title: "Top rated shows", kind: .series, listing: .topRated)
                 }
                 CatalogCredit()
             }
-            .padding(.vertical, 16)
+            .padding(.bottom, 16)
         }
         .navigationTitle("Filora")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { now = Int(Date().timeIntervalSince1970 * 1000) }
+        .task(id: "\(providers.map(\.rawValue))|\(trending)") {
+            guard trending else { return }
+            let catalog = app.catalog
+            if let m = try? await catalog.listing(.movie, .trending) { trendingMovies = m }
+            if let s = try? await catalog.listing(.series, .trending) { trendingShows = s }
+        }
+        .task(id: wanted.map(\.id)) {
+            for t in wanted where details[t.id] == nil {
+                if let d = try? await app.catalog.detail(t) { details[t.id] = d }
+            }
+        }
         .task(id: watched.map(\.id)) {
             // Genres of titles played before they were kept: one light request each, once.
             for ref in watched where app.library.state.genres[ref.id] == nil {
@@ -88,7 +115,7 @@ struct HomeScreen: View {
             Button("Remove", role: .destructive) { app.library.hideFromContinue(title.id) }
             Button("Keep it", role: .cancel) {}
         } message: { _ in
-            Text("It leaves Continue watching but keeps its place and watched episodes. Playing it brings it back.")
+            Text("It leaves Up next but keeps its place and watched episodes. Playing it brings it back.")
         }
     }
 }
