@@ -130,7 +130,8 @@ public final class Tmdb: MetadataSource, Observable {
             poster: Self.image(r["poster_path"].str()),
             year: date.map { String($0.prefix(4)) },
             released: date,
-            score: score
+            score: score,
+            backdrop: Self.image(r["backdrop_path"].str(), size: "w780")
         )
     }
 
@@ -320,8 +321,13 @@ public final class Tmdb: MetadataSource, Observable {
         guard let tmdbId = try await tmdbId(ref) else { return nil }
         let kind = kindPath(ref.kind)
         // The video list is small, and says whether there is a trailer before the page draws its buttons.
-        // Videos with no language set come too: many trailers aren't tagged.
-        let body = try await call("\(kind)/\(tmdbId)", ("append_to_response", "external_ids,videos"), ("include_video_language", "en,null"))
+        // Videos with no language set come too: many trailers aren't tagged. Logos likewise.
+        let body = try await call(
+            "\(kind)/\(tmdbId)",
+            ("append_to_response", "external_ids,videos,images"),
+            ("include_video_language", "en,null"),
+            ("include_image_language", "en,null")
+        )
         let top = body["imdb_id"].text()
         let external = body["external_ids"]["imdb_id"].text()
         if let top, let external, top != external { throw ProviderException.malformed(service: name) }
@@ -351,7 +357,8 @@ public final class Tmdb: MetadataSource, Observable {
         return TitleDetail(
             ref: r,
             description: body["overview"].text(),
-            background: Self.image(body["backdrop_path"].str(), size: "w1280"),
+            // Full size: w1280 looks soft across a large screen.
+            background: Self.image(body["backdrop_path"].str(), size: "original"),
             genres: Array((body["genres"].arr() ?? []).compactMap { $0["name"].text() }.prefix(8)),
             runtime: runtime,
             rating: Self.scoreOf(body).map { "TMDB " + String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), $0) },
@@ -359,8 +366,22 @@ public final class Tmdb: MetadataSource, Observable {
             sources: [name],
             originalLanguage: language,
             trailer: trailer,
-            collection: ref.kind == .movie ? Self.collectionOf(body, film: tmdbId) : nil
+            collection: ref.kind == .movie ? Self.collectionOf(body, film: tmdbId) : nil,
+            logo: Self.logoOf(body["images"]["logos"].arr() ?? [])
         )
+    }
+
+    /** The English logo, else one without words; the best voted of those. Only PNGs keep their see-through edges. */
+    static func logoOf(_ logos: [JSON]) -> String? {
+        let usable = logos.filter { l in
+            (l["file_path"].str()?.hasSuffix(".png") ?? false) && (l["iso_639_1"].str() == "en" || l["iso_639_1"].str() == nil)
+        }
+        let best = usable.sorted { a, b in
+            let ea = a["iso_639_1"].str() == "en", eb = b["iso_639_1"].str() == "en"
+            if ea != eb { return ea }
+            return (a["vote_average"].double() ?? 0) > (b["vote_average"].double() ?? 0)
+        }.first
+        return best.flatMap { image($0["file_path"].str(), size: "w500") }
     }
 
     /** The films of a collection in the order they came out; those with no date yet last. */

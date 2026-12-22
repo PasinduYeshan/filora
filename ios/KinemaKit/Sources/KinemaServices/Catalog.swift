@@ -195,6 +195,28 @@ public final class Catalog: Sendable {
         return result
     }
 
+    /**
+     * A wide still for [category]'s tile: the first popular title that has one not in [taken],
+     * from the same list the tile opens. Nil when no list has one (Cinemeta gives none).
+     */
+    public func categoryArt(_ category: KinemaCore.Category, taken: Set<String>) async -> String? {
+        let filters = Filters.of(category)
+        for kind in kinds(category) {
+            let page: Page
+            do {
+                if let filters, finder(kind, filters, .popular) != nil {
+                    page = try await find(kind, filters, .popular, 1)
+                } else {
+                    page = try await browse(category, kind, .popular, 1)
+                }
+            } catch {
+                continue
+            }
+            if let art = page.items.lazy.compactMap({ $0.backdrop }).first(where: { !taken.contains($0) }) { return art }
+        }
+        return nil
+    }
+
     private let peopleFound = BoundedCache<String, [KinemaCore.Category]>(max: 20)
 
     /** People (`Category.person`) whose names match [query], for search suggestions; empty without TMDB. */
@@ -535,6 +557,7 @@ func mergeDetail(
         merged.ref.released = merged.ref.released ?? extra.ref.released
         merged.description = merged.description ?? extra.description
         merged.background = merged.background ?? extra.background
+        merged.logo = merged.logo ?? extra.logo
         if merged.genres.isEmpty { merged.genres = extra.genres }
         merged.runtime = merged.runtime ?? extra.runtime
         merged.rating = joinRatings(merged.rating, extra.rating)

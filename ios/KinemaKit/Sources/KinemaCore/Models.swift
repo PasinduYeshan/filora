@@ -223,10 +223,12 @@ public struct TitleRef: Sendable, Hashable, Codable {
     public var released: String?
     /// The score the list gave (IMDb from Cinemeta, TMDB's own from TMDB). Not saved.
     public var score: Score?
+    /// A wide still from the list (TMDB), for a category's tile. Not saved.
+    public var backdrop: String?
 
     public init(
         id: String, kind: Kind, name: String, poster: String? = nil, year: String? = nil,
-        released: String? = nil, score: Score? = nil
+        released: String? = nil, score: Score? = nil, backdrop: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -235,6 +237,7 @@ public struct TitleRef: Sendable, Hashable, Codable {
         self.year = year
         self.released = released
         self.score = score
+        self.backdrop = backdrop
     }
 
     private enum CodingKeys: String, CodingKey { case id, kind, name, poster, year, released }
@@ -287,6 +290,8 @@ public struct TitleDetail: Sendable, Hashable {
     public var ref: TitleRef
     public var description: String?
     public var background: String?
+    /// The title's name as artwork, a wide transparent picture, English or without words.
+    public var logo: String?
     public var genres: [String]
     public var runtime: String?
     public var rating: String?
@@ -306,9 +311,10 @@ public struct TitleDetail: Sendable, Hashable {
         ref: TitleRef, description: String? = nil, background: String? = nil, genres: [String] = [],
         runtime: String? = nil, rating: String? = nil, episodes: [EpisodeInfo] = [], sources: [String] = [],
         originalLanguage: String? = nil, countryLanguage: String? = nil, trailer: String? = nil,
-        collection: FilmCollection? = nil
+        collection: FilmCollection? = nil, logo: String? = nil
     ) {
         self.ref = ref
+        self.logo = logo
         self.description = description
         self.background = background
         self.genres = genres

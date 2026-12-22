@@ -26,7 +26,7 @@ struct SpotlightPick: Identifiable, Equatable {
 /**
  * The Spotlight's picks, movies before shows: the last title watched, a new episode from the
  * watchlist, the top trending movie and show not in the library, the second Up next title, then
- * more trending titles until there are five. Six at most.
+ * trending movies and shows in turn. Ten at most.
  */
 func spotlightPicks(continuing: [TitleRef], fresh: [TitleRef], movies: [TitleRef], shows: [TitleRef], inLibrary: Set<String>) -> [SpotlightPick] {
     let movies = movies.filter { !inLibrary.contains($0.id) }
@@ -38,52 +38,64 @@ func spotlightPicks(continuing: [TitleRef], fresh: [TitleRef], movies: [TitleRef
     if let t = shows.first { picks.append(SpotlightPick(title: t, reason: .trending)) }
     if continuing.count > 1 { picks.append(SpotlightPick(title: continuing[1], reason: .continuing)) }
     var i = 1
-    while picks.count < spotlightMin, i < movies.count || i < shows.count {
+    while picks.count < spotlightMax, i < movies.count || i < shows.count {
         if i < movies.count { picks.append(SpotlightPick(title: movies[i], reason: .trending)) }
-        if picks.count < spotlightMin, i < shows.count { picks.append(SpotlightPick(title: shows[i], reason: .trending)) }
+        if picks.count < spotlightMax, i < shows.count { picks.append(SpotlightPick(title: shows[i], reason: .trending)) }
         i += 1
     }
     var seen = Set<String>()
     return Array(picks.filter { seen.insert($0.id).inserted }.prefix(spotlightMax))
 }
 
-private let spotlightMin = 5
-private let spotlightMax = 6
+private let spotlightMax = 10
+/// How long a pick stays before the next one shows, unless you swipe first.
+private let spotlightAdvance: Duration = .seconds(8)
 
-/// One title at a time with its backdrop, what it is and a way to play it. Swipe for the next.
+/// The top of Home, edge to edge under the tab bar: one title at a time with its backdrop and logo. Swipe for the next; it also moves on by itself.
 struct Spotlight: View {
     let picks: [SpotlightPick]
     let details: [String: TitleDetail]
 
     @State private var index = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 12) {
+        ZStack(alignment: .bottom) {
             TabView(selection: $index) {
                 ForEach(Array(picks.enumerated()), id: \.element.id) { i, pick in
                     SpotlightPage(pick: pick, detail: details[pick.id]).tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: sizeClass == .compact ? 380 : 430)
             if picks.count > 1 {
-                HStack(spacing: 6) {
+                HStack(spacing: 2) {
                     ForEach(picks.indices, id: \.self) { i in
                         Button { withAnimation { index = i } } label: {
                             Capsule()
-                                .fill(i == index ? Palette.text : Palette.muted.opacity(0.5))
-                                .frame(width: i == index ? 20 : 7, height: 7)
-                                .padding(.vertical, 8)
+                                .fill(i == index ? Palette.text : Palette.text.opacity(0.4))
+                                .frame(width: i == index ? 18 : 6, height: 6)
+                                .padding(.vertical, 8).padding(.horizontal, 3)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Spotlight \(i + 1) of \(picks.count)")
                     }
                 }
+                .padding(.horizontal, 8)
+                .background(Palette.background.opacity(0.45), in: Capsule())
+                .padding(.bottom, 10)
             }
         }
+        .containerRelativeFrame(.vertical) { height, _ in sizeClass == .compact ? min(height * 0.72, 560) : height * 0.78 }
         .onChange(of: picks.map(\.id)) { _, ids in if index >= ids.count { index = 0 } }
+        // The next pick after a while; swiping starts the wait again. Not with Reduce Motion on.
+        .task(id: "\(index)|\(picks.count)|\(reduceMotion)") {
+            guard picks.count > 1, !reduceMotion else { return }
+            try? await Task.sleep(for: spotlightAdvance)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.5)) { index = (index + 1) % picks.count }
+        }
     }
 }
 
@@ -100,79 +112,146 @@ private struct SpotlightPage: View {
         ZStack(alignment: .bottomLeading) {
             Palette.background
             if let backdrop = detail?.background, let url = URL(string: backdrop) {
-                RemoteImage(url: url, points: 1400)
+                RemoteImage(url: url, points: 1600)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
-                LinearGradient(stops: [.init(color: Palette.background, location: 0), .init(color: Palette.background.opacity(0.65), location: 0.45), .init(color: .clear, location: 0.85)], startPoint: .leading, endPoint: .trailing)
-                LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: Palette.background, location: 1)], startPoint: .top, endPoint: .bottom)
             }
-            VStack(alignment: .leading, spacing: 8) {
+            LinearGradient(stops: [.init(color: Palette.background.opacity(0.9), location: 0), .init(color: Palette.background.opacity(0.55), location: 0.38), .init(color: .clear, location: 0.7)], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(stops: [.init(color: Palette.background.opacity(0.5), location: 0), .init(color: .clear, location: 0.18), .init(color: .clear, location: 0.55), .init(color: Palette.background, location: 1)], startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 10) {
                 Text(pick.reason.label.uppercased())
                     .font(.caption.weight(.bold)).tracking(1.2)
                     .foregroundStyle(Palette.accentHigh)
-                Text(title.name)
-                    .font(.largeTitle.weight(.bold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(2)
-                let facts = [title.year, detail.flatMap { $0.genres.prefix(2).joined(separator: ", ").nonEmpty }, detail?.rating ?? title.score?.label].compactMap { $0 }
-                if !facts.isEmpty {
-                    Text(facts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Palette.muted)
-                }
+                TitleLogo(title: title, logo: detail?.logo)
+                let facts = [title.kind == .series ? "Show" : "Movie", title.year, detail.flatMap { $0.genres.prefix(2).joined(separator: ", ").nonEmpty }, detail?.rating ?? title.score?.label].compactMap { $0 }
+                Text(facts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Palette.text)
                 if pick.reason == .continuing, let resume {
                     let name = episodeName(detail, resume.season, resume.episode)
                     let line = [resume.episodeLabel, name].compactMap { $0 }.joined(separator: " · ")
-                    Text(line.isEmpty ? (detail?.description ?? "") : line)
-                        .font(.subheadline)
-                        .foregroundStyle(line.isEmpty ? Palette.muted : Palette.text)
-                        .lineLimit(1)
+                    if let text = line.nonEmpty ?? detail?.description {
+                        Text(text).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
+                    }
                     HStack(spacing: 10) {
                         ProgressBar(fraction: resume.fraction ?? 0).frame(width: 160)
                         if let left = resume.leftMs { Text(timeLeft(left)).font(.caption).foregroundStyle(Palette.muted) }
                     }
                 } else {
                     let line = pick.reason == .newEpisode ? nextLine(title, detail, library) : nil
-                    Text(line ?? detail?.description ?? "")
-                        .font(.subheadline)
-                        .foregroundStyle(line != nil ? Palette.text : Palette.muted)
-                        .lineLimit(2)
+                    if let text = line ?? detail?.description {
+                        Text(text)
+                            .font(.subheadline)
+                            .foregroundStyle(line != nil ? Palette.text : Palette.text.opacity(0.82))
+                            .lineLimit(2)
+                    }
                 }
                 buttons(title, resume: resume, library: library)
                     .padding(.top, 6)
             }
-            .frame(maxWidth: 560, alignment: .leading)
-            .padding(.horizontal, Spacing.page)
-            .padding(.bottom, 20)
+            .frame(maxWidth: 520, alignment: .leading)
+            .padding(.horizontal, Spacing.page + 12)
+            .padding(.bottom, 44)
         }
     }
 
     @ViewBuilder
     private func buttons(_ title: TitleRef, resume: TitleProgress?, library: LibraryData) -> some View {
+        let start = pick.reason == .trending ? startOf(detail, library) : nil
+        let label: String = switch pick.reason {
+        case .continuing: resume?.episodeLabel.map { "Resume \($0)" } ?? "Resume"
+        case .newEpisode: nextLabel(detail, library).map { "Play \($0)" } ?? "Play"
+        case .trending: start.flatMap { s in s.season.map { "Play \(episodeLabel($0, s.episode ?? 1) ?? "")" } } ?? "Play"
+        }
         HStack(spacing: Spacing.buttons) {
-            switch pick.reason {
-            case .continuing, .newEpisode:
-                let label = pick.reason == .newEpisode ? "Play" : resume?.episodeLabel.map { "Resume \($0)" } ?? "Resume"
-                Button { app.open(.resume(title)) } label: {
-                    Label(label, systemImage: "play.fill").fontWeight(.semibold).padding(.horizontal, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Palette.accent)
-                Button(title.kind == .series ? "Episodes" : "Details") { app.openTitle(title) }
-                    .buttonStyle(.bordered)
-                    .tint(Palette.text)
-            case .trending:
-                Button { app.openTitle(title) } label: { Text("Details").fontWeight(.semibold).padding(.horizontal, 6) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Palette.accent)
-                let saved = library.titles.contains { $0.title.id == title.id }
-                Button { app.library.toggle(title) } label: {
-                    Label(saved ? "In watchlist" : "Watchlist", systemImage: saved ? "checkmark" : "plus")
-                }
-                .buttonStyle(.bordered)
-                .tint(Palette.text)
+            // Play: carry on for something started, else straight to the sources of the film or the next episode.
+            Button {
+                if pick.reason != .trending { app.open(.resume(title)) }
+                else if let start { app.open(.sources(start)) }
+                else { app.openTitle(title) }
+            } label: {
+                Label(label, systemImage: "play.fill")
+                    .font(.headline)
+                    .foregroundStyle(Palette.onFocus)
+                    .padding(.horizontal, 26).frame(height: 50)
+                    .background(Palette.text, in: Capsule())
+            }
+            .buttonStyle(PressStyle())
+            let saved = library.titles.contains { $0.title.id == title.id }
+            RoundButton(systemImage: saved ? "checkmark" : "plus", label: saved ? "In watchlist" : "Add to watchlist") { app.library.toggle(title) }
+            RoundButton(systemImage: "info", label: title.kind == .series ? "Episodes and details" : "Details") { app.openTitle(title) }
+        }
+    }
+}
+
+/// The title as its logo, else its name in large type when there is none or it fails to load.
+private struct TitleLogo: View {
+    let title: TitleRef
+    let logo: String?
+
+    @Environment(\.displayScale) private var scale
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: 380, maxHeight: 110, alignment: .bottomLeading)
+                    .accessibilityLabel(title.name)
+            } else if logo == nil || failed {
+                Text(title.name)
+                    .font(.system(size: 44, weight: .bold))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+            } else {
+                Color.clear.frame(height: 110)
             }
         }
-        .controlSize(.large)
+        .task(id: logo) {
+            image = nil
+            failed = false
+            guard let logo, let url = URL(string: logo) else { return }
+            let loaded = await ImagePipeline.shared.image(url, pixels: 380 * scale)
+            guard !Task.isCancelled else { return }
+            if let loaded { image = loaded } else { failed = true }
+        }
     }
+}
+
+/// A round icon button over the backdrop: dark glass with a white mark.
+private struct RoundButton: View {
+    let systemImage: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Palette.text)
+                .frame(width: 50, height: 50)
+                .background(.ultraThinMaterial, in: Circle())
+                .environment(\.colorScheme, .dark)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(label)
+    }
+}
+
+/// Where Play starts a title not begun: the film, or the episode to watch next. Nil until it can be played by IMDb ID.
+private func startOf(_ detail: TitleDetail?, _ library: LibraryData) -> PlayTarget? {
+    guard let detail, detail.ref.imdbId != nil else { return nil }
+    if detail.ref.kind == .movie { return PlayTarget(title: detail.ref) }
+    guard let next = continuePoint(detail, library) else { return nil }
+    return PlayTarget(title: detail.ref, season: next.season, episode: next.episode)
+}
+
+/// "S2 E7" for a show's next episode.
+private func nextLabel(_ detail: TitleDetail?, _ library: LibraryData) -> String? {
+    guard let detail, let at = continuePoint(detail, library) else { return nil }
+    return episodeLabel(at.season, at.episode)
 }
 
 private struct ProgressBar: View {

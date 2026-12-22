@@ -131,34 +131,44 @@ struct CatalogCredit: View {
 
 // MARK: Categories
 
-/// Quiet tints, so a row of tiles reads as separate things without shouting.
-private let tileTints: [UInt32] = [0x3B2A2A, 0x2A3340, 0x3A3526, 0x263A33, 0x33293D, 0x2D3436, 0x3D2B33, 0x2A3A3D]
-
-private func tileTint(_ category: Category) -> Color {
-    let index = Category.tiles.firstIndex(of: category) ?? 0
-    return Color(hex: tileTints[index % tileTints.count])
-}
-
-/// A category to open: its name on a tinted tile.
+/// A category to open: a still from its most popular title with its name over a dark foot,
+/// or its name on a grey tile until the still is there (or when the list has none).
 struct CategoryTile: View {
     let category: Category
-    var height: CGFloat = 72
+    var art: String?
+    var height: CGFloat = 100
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(category.label)
-                .font(.headline)
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .background(tileTint(category), in: RoundedRectangle(cornerRadius: 10))
-                .contentShape(RoundedRectangle(cornerRadius: 10))
+            ZStack(alignment: .bottomLeading) {
+                Palette.surface
+                if let art, let url = URL(string: art) {
+                    RemoteImage(url: url, points: 360)
+                    LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: Palette.background.opacity(0.88), location: 1)], startPoint: .top, endPoint: .bottom)
+                }
+                Text(category.label)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(PressStyle())
-        .frame(height: height)
+    }
+}
+
+/// Loads a still for each category's tile, from the top of its own list, never the same one twice: one at a time, in order.
+@MainActor
+func loadCategoryArt(_ app: AppModel, _ categories: [Category], into art: Binding<[String: String]>) async {
+    for c in categories where art.wrappedValue[c.key] == nil {
+        guard !Task.isCancelled else { return }
+        if let found = await app.catalog.categoryArt(c, taken: Set(art.wrappedValue.values)) { art.wrappedValue[c.key] = found }
     }
 }
 
@@ -166,6 +176,7 @@ struct CategoryTile: View {
 struct CategoryRow: View {
     let categories: [Category]
     @Environment(AppModel.self) private var app
+    @State private var art: [String: String] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -174,12 +185,13 @@ struct CategoryRow: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Spacing.buttons) {
                     ForEach(categories, id: \.key) { c in
-                        CategoryTile(category: c) { app.open(.category(c, nil)) }.frame(width: 160)
+                        CategoryTile(category: c, art: art[c.key], height: 118) { app.open(.category(c, nil)) }.frame(width: 210)
                     }
                 }
                 .padding(.horizontal, Spacing.page)
             }
         }
+        .task(id: categories.map(\.key)) { await loadCategoryArt(app, categories, into: $art) }
     }
 }
 
