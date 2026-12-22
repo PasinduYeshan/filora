@@ -1,6 +1,15 @@
 package com.yeshandev.kinematv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalContext
+import androidx.tv.material3.ButtonDefaults
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import com.yeshandev.kinematv.model.PlayTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,9 +81,10 @@ enum class SpotlightReason(val label: String) {
 data class SpotlightPick(val title: TitleRef, val reason: SpotlightReason)
 
 /**
- * The top of Home: one title at a time, with its backdrop, what it is and a way to
- * play it. The arrow button moves to the next pick. The backdrop changes only then,
- * not as focus moves, so the TV redraws one large image per press at most.
+ * The top of Home: one title at a time over the whole screen. Root draws its backdrop
+ * behind the top bar from [onArt]; this draws the words, the buttons and the dots.
+ * It moves on to the next pick every few seconds while focus is elsewhere, and stays
+ * put while focus is in it.
  */
 @Composable
 fun Spotlight(
@@ -83,119 +93,198 @@ fun Spotlight(
     library: LibraryData,
     open: (TitleRef) -> Unit,
     openResume: (TitleRef) -> Unit,
+    play: (PlayTarget) -> Unit,
     onToggleWatchlist: (TitleRef) -> Unit,
     primary: FocusRequester,
     onFocused: () -> Unit,
     /** Whether focus is in the Spotlight, for Home's scrolling. */
     onInside: (Boolean) -> Unit,
+    /** The backdrop of the pick on show, for Root to draw full screen. */
+    onArt: (String?) -> Unit,
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
-    val pick = picks[index % picks.size]
+    var inside by remember { mutableStateOf(false) }
+    val at = index % picks.size
+    val pick = picks[at]
     val title = pick.title
     val detail = details[title.id]
+    LaunchedEffect(detail?.background) { onArt(detail?.background) }
+    // The next backdrop loads ahead, so moving on doesn't show an empty screen.
+    val context = LocalContext.current
+    val upcoming = details[picks[(at + 1) % picks.size].title.id]?.background
+    LaunchedEffect(upcoming) { upcoming?.let { SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(it).build()) } }
+    LaunchedEffect(at, inside, picks.size) {
+        if (inside || picks.size < 2) return@LaunchedEffect
+        delay(SPOTLIGHT_ADVANCE_MS)
+        index = (at + 1) % picks.size
+    }
     // Each button keeps the whole Spotlight in view: moving along them would otherwise nudge the list.
     val keepInView = Modifier.onFocusChanged { if (it.isFocused) onFocused() }
-    Box(Modifier.fillMaxWidth().height(SPOTLIGHT_HEIGHT).onFocusChanged { onInside(it.hasFocus) }) {
-        detail?.background?.let { backdrop ->
-            // One layer for the image and both fades, as on the title page.
-            Box(
-                Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
-            ) {
-                AsyncImage(
-                    model = backdrop,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Palette.background, 0.4f to Palette.background.copy(alpha = 0.6f), 0.8f to Color.Transparent)))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Palette.background)))
-            }
-        }
+    Box(Modifier.fillMaxWidth().height(SPOTLIGHT_HEIGHT).onFocusChanged { inside = it.hasFocus; onInside(it.hasFocus) }) {
         Column(
-            Modifier.padding(start = 48.dp, top = 8.dp).fillMaxWidth(0.55f),
+            Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 36.dp).fillMaxWidth(0.5f),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(pick.reason.label.uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp), color = Palette.accentHigh)
-            Text(title.name, style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val facts = listOfNotNull(title.year, detail?.genres?.take(2)?.joinToString(", ")?.ifEmpty { null }, detail?.rating ?: title.score?.label)
-            if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+            TitleLogo(title, detail)
+            val facts = listOfNotNull(
+                if (title.kind == Kind.Series) "Show" else "Movie",
+                title.year,
+                detail?.genres?.take(2)?.joinToString(", ")?.ifEmpty { null },
+                detail?.rating ?: title.score?.label,
+            )
+            Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = Palette.text)
             val resume = library.resumePoint(title.id)
             if (pick.reason == SpotlightReason.Continue && resume != null) {
                 val name = resume.season?.let { s -> resume.episode?.let { e -> detail?.episodes?.firstOrNull { it.season == s && it.episode == e }?.title } }
                 // A show names the episode; a film gives its overview, one line.
-                Text(
-                    listOfNotNull(resume.episodeLabel, name).joinToString(" · ").ifEmpty { detail?.description ?: "" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (resume.episodeLabel != null) Palette.text else Palette.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                listOfNotNull(resume.episodeLabel, name).joinToString(" · ").ifEmpty { detail?.description }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Progress(resume.fraction ?: 0f, Modifier.width(160.dp))
                     resume.leftMs?.let { Text(timeLeft(it), style = MaterialTheme.typography.labelMedium, color = Palette.muted) }
                 }
             } else {
                 val line = if (pick.reason == SpotlightReason.NewEpisode) nextLine(title, detail, library) else null
-                Text(
-                    line ?: detail?.description ?: "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (line != null) Palette.text else Palette.muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                (line ?: detail?.description)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (line != null) Palette.text else Palette.text.copy(alpha = 0.82f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Spacer(Modifier.height(2.dp))
-            // Coming in from the tabs or from Up next lands on the main button, not the nearest one.
+            Spacer(Modifier.height(4.dp))
+            // Coming in from the tabs or from Up next lands on Play, not the nearest button.
             Row(
                 Modifier.focusProperties { onEnter = { runCatching { primary.requestFocus() } } }.focusGroup(),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.buttons),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                when (pick.reason) {
-                    SpotlightReason.Continue, SpotlightReason.NewEpisode -> {
-                        val label = when {
-                            pick.reason == SpotlightReason.NewEpisode -> "Play"
-                            resume?.episodeLabel != null -> "Resume ${resume.episodeLabel}"
-                            else -> "Resume"
-                        }
-                        Button(onClick = { openResume(title) }, modifier = keepInView.focusRequester(primary)) {
-                            Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(label)
-                        }
-                        OutlinedButton(onClick = { open(title) }, modifier = keepInView) { Text(if (title.kind == Kind.Series) "Episodes" else "Details") }
-                    }
-                    SpotlightReason.Trending -> {
-                        Button(onClick = { open(title) }, modifier = keepInView.focusRequester(primary)) { Text("Details") }
-                        val saved = library.titles.any { it.title.id == title.id }
-                        OutlinedButton(onClick = { onToggleWatchlist(title) }, modifier = keepInView) {
-                            Icon(painterResource(if (saved) R.drawable.ic_check else R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (saved) "In watchlist" else "Watchlist")
-                        }
-                    }
+                // Play: carry on for something started, else straight to the sources of the film or the next episode.
+                val start = if (pick.reason == SpotlightReason.Trending) startOf(detail, library) else null
+                val label = when {
+                    pick.reason == SpotlightReason.Continue -> resume?.episodeLabel?.let { "Resume $it" } ?: "Resume"
+                    pick.reason == SpotlightReason.NewEpisode -> nextLabel(detail, library)?.let { "Play $it" } ?: "Play"
+                    else -> start?.let { s -> s.season?.let { "Play ${episodeLabel(it, s.episode ?: 1)}" } } ?: "Play"
                 }
-                if (picks.size > 1) {
-                    IconButton(
-                        onClick = { index = (index + 1) % picks.size },
-                        modifier = keepInView,
-                        colors = IconButtonDefaults.colors(focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = "Next in Spotlight")
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(start = 4.dp)) {
-                        picks.indices.forEach { i ->
-                            val on = i == index % picks.size
-                            Box(Modifier.size(width = if (on) 18.dp else 6.dp, height = 4.dp).background(if (on) Palette.text else Palette.muted.copy(alpha = 0.5f), RoundedCornerShape(2.dp)))
+                Button(
+                    onClick = {
+                        when {
+                            pick.reason != SpotlightReason.Trending -> openResume(title)
+                            start != null -> play(start)
+                            else -> open(title)
                         }
-                    }
+                    },
+                    modifier = keepInView.focusRequester(primary),
+                    shape = ButtonDefaults.shape(CircleShape),
+                ) {
+                    Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(label)
+                }
+                val saved = library.titles.any { it.title.id == title.id }
+                RoundButton(
+                    icon = if (saved) R.drawable.ic_check else R.drawable.ic_add,
+                    label = if (saved) "In watchlist" else "Add to watchlist",
+                    onClick = { onToggleWatchlist(title) },
+                    modifier = keepInView,
+                )
+                RoundButton(icon = R.drawable.ic_info, label = if (title.kind == Kind.Series) "Episodes and details" else "Details", onClick = { open(title) }, modifier = keepInView)
+                if (picks.size > 1) {
+                    RoundButton(icon = R.drawable.ic_chevron_right, label = "Next in Spotlight", onClick = { index = (at + 1) % picks.size }, modifier = keepInView, quiet = true)
+                }
+            }
+        }
+        if (picks.size > 1) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+                    .background(Palette.background.copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                picks.indices.forEach { i ->
+                    val on = i == at
+                    Box(Modifier.size(width = if (on) 16.dp else 5.dp, height = 5.dp).background(if (on) Palette.text else Palette.text.copy(alpha = 0.4f), RoundedCornerShape(3.dp)))
                 }
             }
         }
     }
 }
+
+/** The full-screen picture behind Home's top: the Spotlight's backdrop, moving up with the list and fading into the ground. */
+@Composable
+fun HomeBackdrop(art: String?, list: LazyListState?) {
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            val l = list
+            // Only while the Spotlight is the list's first item on screen; it scrolls away with it.
+            if (l == null || l.firstVisibleItemIndex > 0) alpha = 0f
+            else translationY = -l.firstVisibleItemScrollOffset.toFloat()
+            compositingStrategy = CompositingStrategy.Offscreen
+        },
+    ) {
+        Crossfade(targetState = art, animationSpec = tween(500), label = "backdrop") { url ->
+            if (url != null) {
+                AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Palette.background.copy(alpha = 0.9f), 0.38f to Palette.background.copy(alpha = 0.55f), 0.68f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Palette.background.copy(alpha = 0.55f), 0.16f to Color.Transparent, 0.6f to Color.Transparent, 0.84f to Palette.background)))
+    }
+}
+
+/** The title as its logo, else its name in large type when there is none or it fails to load. */
+@Composable
+private fun TitleLogo(title: TitleRef, detail: TitleDetail?) {
+    val logo = detail?.logo
+    var failed by remember(logo) { mutableStateOf(false) }
+    if (logo != null && !failed) {
+        AsyncImage(
+            model = logo,
+            contentDescription = title.name,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomStart,
+            onError = { failed = true },
+            modifier = Modifier.size(width = 340.dp, height = 96.dp),
+        )
+    } else {
+        Text(title.name, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold), color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A round icon button over the backdrop: a dark glass at rest, white when focused. [quiet] has no fill at rest. */
+@Composable
+private fun RoundButton(icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, quiet: Boolean = false) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier,
+        scale = IconButtonDefaults.scale(focusedScale = FOCUS_GROWTH),
+        colors = IconButtonDefaults.colors(
+            containerColor = if (quiet) Color.Transparent else Palette.background.copy(alpha = 0.55f),
+            contentColor = Palette.text,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
+        ),
+    ) {
+        Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Where Play starts a title not begun: the film, or the episode to watch next. Null until it can be played by IMDb ID. */
+private fun startOf(detail: TitleDetail?, library: LibraryData): PlayTarget? {
+    val ref = detail?.ref?.takeIf { it.imdbId != null } ?: return null
+    if (ref.kind == Kind.Movie) return PlayTarget(ref)
+    val next = continuePoint(detail, library) ?: return null
+    return PlayTarget(ref, next.season.toInt(), next.episode.toInt())
+}
+
+/** "S2 E7" for a show's next episode. */
+private fun nextLabel(detail: TitleDetail?, library: LibraryData): String? =
+    detail?.let { continuePoint(it, library) }?.let { episodeLabel(it.season.toInt(), it.episode.toInt()) }
 
 /** "S2 E7 · Episode name" for the next episode of a show, or null when it isn't known yet. */
 private fun nextLine(title: TitleRef, detail: TitleDetail?, library: LibraryData): String? {
@@ -299,7 +388,9 @@ fun RankedPoster(rank: Int, poster: @Composable (Modifier) -> Unit) {
 }
 
 /** The Spotlight's height, so the row under it starts in the same place for every pick. */
-val SPOTLIGHT_HEIGHT = 250.dp
+val SPOTLIGHT_HEIGHT = 372.dp
+
+private const val SPOTLIGHT_ADVANCE_MS = 8_000L
 
 val WIDE_CARD_WIDTH = 216.dp
 

@@ -93,6 +93,7 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
     val prefs by app.settings.state.collectAsState()
     // "All genres" is a tile, not something to search for.
     val categories = remember(prefs.providers) { app.catalog.categories().filter { it != Category.All } }
+    val categoryArt = rememberCategoryArt(app, categories)
     val kinds = remember(categories) { categories.associateWith { app.catalog.kinds(it) } }
 
     // The TV's own keyboard, for letters this one doesn't have; only while it is open can the box take focus.
@@ -310,7 +311,7 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
                             row.forEach { c ->
                                 val id = "c:${c.key}"
                                 key(id) {
-                                    CategoryTile(c, onClick = { returnTo = id; openCategory(c, null) }, modifier = Modifier.weight(1f).focusRequester(requester(id)))
+                                    CategoryTile(c, onClick = { returnTo = id; openCategory(c, null) }, art = categoryArt[c.key], height = 96.dp, modifier = Modifier.weight(1f).focusRequester(requester(id)))
                                 }
                             }
                             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }

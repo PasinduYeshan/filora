@@ -122,6 +122,8 @@ data class TitleRef(
     val released: String? = null,
     /** The score the list gave (IMDb from Cinemeta, TMDB's own from TMDB). Not saved. */
     @Transient val score: Score? = null,
+    /** A wide still from the list (TMDB), for a category's tile. Not saved. */
+    @Transient val backdrop: String? = null,
 ) {
     val imdbId: String? get() = id.takeIf { IMDB.matches(it) }
 
@@ -148,6 +150,8 @@ data class TitleDetail(
     val ref: TitleRef,
     val description: String? = null,
     val background: String? = null,
+    /** The title's name as artwork, a wide transparent picture, English or without words. */
+    val logo: String? = null,
     val genres: List<String> = emptyList(),
     val runtime: String? = null,
     val rating: String? = null,

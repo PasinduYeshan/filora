@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,7 +39,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import coil3.compose.AsyncImage
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,33 +60,55 @@ import com.yeshandev.kinematv.model.Sort
 import com.yeshandev.kinematv.model.TitleRef
 import kotlinx.coroutines.CancellationException
 
-/** Quiet tints, so a row of tiles reads as separate things without shouting. */
-private val TILE_TINTS = listOf(
-    Color(0xFF3B2A2A), Color(0xFF2A3340), Color(0xFF3A3526), Color(0xFF263A33),
-    Color(0xFF33293D), Color(0xFF2D3436), Color(0xFF3D2B33), Color(0xFF2A3A3D),
-)
-
-private fun tint(category: Category): Color =
-    TILE_TINTS[Category.tiles.indexOf(category).coerceAtLeast(0) % TILE_TINTS.size]
-
-/** A category to open: its name on a tinted tile. */
+/**
+ * A category to open: a still from its most popular title with its name over a dark foot,
+ * or its name on a grey tile until the still is there (or when the list has none).
+ */
 @Composable
-fun CategoryTile(category: Category, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 72.dp) {
+fun CategoryTile(category: Category, onClick: () -> Unit, modifier: Modifier = Modifier, art: String? = null, height: Dp = CATEGORY_TILE_HEIGHT) {
     Card(
         onClick = onClick,
         modifier = modifier.height(height),
         shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = CardDefaults.scale(focusedScale = FOCUS_GROWTH),
-        colors = CardDefaults.colors(containerColor = tint(category), focusedContainerColor = tint(category)),
+        scale = CardDefaults.scale(focusedScale = 1.06f),
+        colors = CardDefaults.colors(containerColor = Palette.surface, focusedContainerColor = Palette.surface),
         border = CardDefaults.border(
-            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Palette.focus), shape = RoundedCornerShape(10.dp)),
+            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Palette.focus), shape = RoundedCornerShape(10.dp)),
         ),
     ) {
-        Box(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.BottomStart) {
-            Text(category.label, style = MaterialTheme.typography.titleSmall, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxSize()) {
+            if (art != null) {
+                AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Palette.background.copy(alpha = 0.88f))))
+            }
+            Text(
+                category.label,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = Palette.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 10.dp),
+            )
         }
     }
 }
+
+/** A still for each category's tile, from the top of its own list, never the same one twice. Loaded one at a time, in order. */
+@Composable
+fun rememberCategoryArt(app: KinemaApp, categories: List<Category>): Map<String, String> {
+    val art = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(categories) {
+        for (c in categories) {
+            if (c.key in art) continue
+            app.catalog.categoryArt(c, art.values.toSet())?.let { art[c.key] = it }
+        }
+    }
+    return art
+}
+
+/** A category tile's size on Home: 16:9, like the stills on it. */
+val CATEGORY_TILE_WIDTH = 192.dp
+val CATEGORY_TILE_HEIGHT = 108.dp
 
 /** "Crime shows", "Keanu Reeves movies": what a page or suggestion of a category lists. */
 fun categoryTitle(category: Category, kind: Kind): String = "${category.label} ${if (kind == Kind.Movie) "movies" else "shows"}"

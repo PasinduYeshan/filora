@@ -136,6 +136,8 @@ fun KinemaRoot(
             var confirmExit by remember { mutableStateOf(false) }
             // The current tab's list, so Back can scroll it to the top.
             var tabList by remember { mutableStateOf<LazyListState?>(null) }
+            // The Spotlight's backdrop, drawn behind the top bar while Home is on.
+            var homeArt by remember { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
             val activity = LocalActivity.current
 
@@ -152,6 +154,7 @@ fun KinemaRoot(
                 ExitDialog(onExit = { activity?.finish() }, onStay = { confirmExit = false })
             }
 
+            if (tabs[tab] == TopTab.Home) HomeBackdrop(homeArt, tabList)
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
@@ -183,7 +186,7 @@ fun KinemaRoot(
                     }
                     TabRow(
                         selectedTabIndex = tab,
-                        // The focused tab takes the same lavender fill as every other focused control.
+                        // The focused tab takes the same white fill as every other focused control.
                         indicator = { positions, rowFocused ->
                             positions.getOrNull(tab)?.let {
                                 TabRowDefaults.PillIndicator(currentTabPosition = it, doesTabRowHaveFocus = rowFocused, activeColor = Palette.focus)
@@ -220,7 +223,7 @@ fun KinemaRoot(
                     }
                     CompositionLocalProvider(LocalBackTarget provides back) {
                         when (tabs[tab]) {
-                            TopTab.Home -> HomeScreen(app, openTitle, openResume, prefetchResume, openCategory, list, focusContinue = continueFocus, onContinueFocused = { continueFocus = false })
+                            TopTab.Home -> HomeScreen(app, openTitle, openResume, prefetchResume, openCategory, list, openSources, onArt = { homeArt = it }, focusContinue = continueFocus, onContinueFocused = { continueFocus = false })
                             TopTab.Shows -> BrowseScreen(app, Kind.Series, openTitle, list)
                             TopTab.Movies -> BrowseScreen(app, Kind.Movie, openTitle, list)
                             TopTab.Library -> LibraryScreen(app, openTitle, onBrowse = { pendingTab = TopTab.Home.ordinal }, list)

@@ -98,6 +98,7 @@ class Cinemeta(private val base: HttpUrl = "https://v3-cinemeta.strem.io/".toHtt
             ),
             description = meta["description"].text(),
             background = imageUrl(meta["background"].str()),
+            logo = imageUrl(meta["logo"].str()),
             genres = meta["genres"].strings().take(8),
             runtime = meta["runtime"].text(),
             rating = meta["imdbRating"].text()?.takeIf { it.toDoubleOrNull() != null }?.let { "IMDb $it" },

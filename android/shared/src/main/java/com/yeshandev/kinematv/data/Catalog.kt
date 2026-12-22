@@ -177,6 +177,26 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         findKey(kind, filters, sort, page)?.let { key -> pages[key]?.takeIf { now() - it.first < ROW_TTL_MS }?.second }
 
     /** One page of [kind] narrowed by [filters]; an empty last page when no provider can list it. */
+    /**
+     * A wide still for [category]'s tile: the first popular title that has one not in [taken],
+     * from the same list the tile opens. Null when no list has one (Cinemeta gives none).
+     */
+    suspend fun categoryArt(category: Category, taken: Set<String>): String? {
+        val filters = Filters.of(category)
+        for (kind in kinds(category)) {
+            val page = try {
+                if (filters != null && finder(kind, filters, Sort.Popular) != null) find(kind, filters, Sort.Popular, 1)
+                else browse(category, kind, Sort.Popular, 1)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                continue
+            }
+            page.items.firstNotNullOfOrNull { it.backdrop?.takeIf { b -> b !in taken } }?.let { return it }
+        }
+        return null
+    }
+
     suspend fun find(kind: Kind, filters: Filters, sort: Sort, page: Int): Page {
         cachedFind(kind, filters, sort, page)?.let { return it }
         val source = finder(kind, filters, sort) ?: return Page(emptyList(), more = false)
@@ -429,6 +449,7 @@ internal suspend fun mergeDetail(
             ),
             description = merged.description ?: extra.description,
             background = merged.background ?: extra.background,
+            logo = merged.logo ?: extra.logo,
             genres = merged.genres.ifEmpty { extra.genres },
             runtime = merged.runtime ?: extra.runtime,
             rating = joinRatings(merged.rating, extra.rating),
