@@ -23,6 +23,47 @@ object SourceRules {
      */
     fun isCinemaCopy(text: String): Boolean = CINEMA.containsMatchIn(text)
 
+    // Rips re-encoded from an unnamed or lower source, and the uploader's own "HQ" and "HC"
+    // (subtitles burned into the picture): lower quality than a web or disc release.
+    private val LOW_SOURCE = Regex(
+        "(?<![\\p{L}\\p{N}])(hd[ ._-]?rip|dvd[ ._-]?rip|pre[ ._-]?dvd(rip)?|s[ ._-]?print|hq|hc)(?![\\p{L}\\p{N}])",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Untouched discs and web downloads.
+    private val BEST_SOURCE = Regex(
+        "(?<![\\p{L}\\p{N}])(remux|bdremux|blu[ ._-]?ray|web[ ._-]?dl|web(?![ ._-]?rip)(?![\\p{L}\\p{N}]))(?![\\p{L}\\p{N}])",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Re-encoded web and disc releases, and TV recordings.
+    private val GOOD_SOURCE = Regex(
+        "(?<![\\p{L}\\p{N}])(web[ ._-]?rip|hdtv|bd[ ._-]?rip|br[ ._-]?rip)(?![\\p{L}\\p{N}])",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The tier of a source no word in its name places. */
+    const val UNKNOWN_SOURCE = 2
+
+    /** The tier of a lower-quality rip, listed under the other sources of its resolution. */
+    const val LOW_SOURCE_TIER = 3
+
+    /**
+     * How good a release's source is, from its [name] (first line) and [fileName]: 0 for a
+     * Remux, Blu-ray or WEB-DL, 1 for a WEBRip, BDRip or HDTV, [UNKNOWN_SOURCE] when the name
+     * doesn't say, and [LOW_SOURCE_TIER] for an HDRip, DVDRip, PreDVD, S-Print, "HQ" or "HC".
+     * A low word wins over any other.
+     */
+    fun sourceTier(name: String, fileName: String? = null): Int {
+        val text = name.lineSequence().firstOrNull().orEmpty() + " " + fileName.orEmpty()
+        return when {
+            LOW_SOURCE.containsMatchIn(text) -> LOW_SOURCE_TIER
+            BEST_SOURCE.containsMatchIn(text) -> 0
+            GOOD_SOURCE.containsMatchIn(text) -> 1
+            else -> UNKNOWN_SOURCE
+        }
+    }
+
     /**
      * The same release seeded under several hashes reads the same: the name
      * ignoring case and punctuation, and the size to the nearest 100 MB.

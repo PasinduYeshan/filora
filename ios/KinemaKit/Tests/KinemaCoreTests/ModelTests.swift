@@ -197,6 +197,40 @@ final class SourceRulesTest: XCTestCase {
         }
     }
 
+    func testSourceTierReadsTheSource() {
+        for text in [
+            "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD-FGT",
+            "Dune Part Two 2024 1080p Blu-ray x264",
+            "The.Wire.S01E02.1080p.WEB-DL.DDP5.1.H.264",
+            "Show.S01E01.1080p.AMZN.WEB.H264-GRP",
+            "Film 2024 1080p WEBDL",
+        ] { XCTAssertEqual(SourceRules.sourceTier(text), 0, text) }
+        for text in [
+            "Film.2024.1080p.WEBRip.x265",
+            "Film 2024 720p Web-Rip",
+            "Show.S02E03.720p.HDTV.x264",
+            "Film.2010.1080p.BDRip.x264",
+            "Film 2010 BRRip 720p",
+        ] { XCTAssertEqual(SourceRules.sourceTier(text), 1, text) }
+        for text in ["Film (2024) 1080p x264 AAC", "Film 2024 Webcast Edition"] {
+            XCTAssertEqual(SourceRules.sourceTier(text), SourceRules.UNKNOWN_SOURCE, text)
+        }
+        for text in [
+            "Om (2026) Telugu 1080p HDRip x264",
+            "Film 2024 720p HD-Rip",
+            "Film.2005.DVDRip.XviD",
+            "Film (2026) Hindi PreDVD 720p",
+            "Film 2026 S-Print 1080p",
+            "Film (2026) 1080p HQ WEB-DL",
+            "Film 2026 1080p HC WEB-DL Korean subs",
+        ] { XCTAssertEqual(SourceRules.sourceTier(text), SourceRules.LOW_SOURCE_TIER, text) }
+    }
+
+    func testSourceTierReadsTheFileNameAndOnlyTheFirstLine() {
+        XCTAssertEqual(SourceRules.sourceTier("Film 2024", "Film.2024.1080p.WEB-DL.mkv"), 0)
+        XCTAssertEqual(SourceRules.sourceTier("Film 2024 1080p\n👤 12 HQ"), SourceRules.UNKNOWN_SOURCE)
+    }
+
     func testTheSameReleaseUnderAnotherHashHasTheSameKey() {
         let a = SourceRules.releaseKey("Mutiny.2026.1080p.WEB-DL\n👤 40 💾 1.6 GB", 1_610_000_000)
         let b = SourceRules.releaseKey("Mutiny 2026 1080p WEB DL", 1_630_000_000)

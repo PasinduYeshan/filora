@@ -25,6 +25,44 @@ public enum SourceRules {
     /// line (Torrentio writes "CAM", "TeleSync", "SCR") and the release name.
     public static func isCinemaCopy(_ text: String) -> Bool { containsMatch(CINEMA, text) }
 
+    // Rips re-encoded from an unnamed or lower source, and the uploader's own "HQ" and "HC"
+    // (subtitles burned into the picture): lower quality than a web or disc release.
+    private static let LOW_SOURCE = try! NSRegularExpression(
+        pattern: "(?<![\\p{L}\\p{N}])(hd[ ._-]?rip|dvd[ ._-]?rip|pre[ ._-]?dvd(rip)?|s[ ._-]?print|hq|hc)(?![\\p{L}\\p{N}])",
+        options: [.caseInsensitive]
+    )
+
+    // Untouched discs and web downloads.
+    private static let BEST_SOURCE = try! NSRegularExpression(
+        pattern: "(?<![\\p{L}\\p{N}])(remux|bdremux|blu[ ._-]?ray|web[ ._-]?dl|web(?![ ._-]?rip)(?![\\p{L}\\p{N}]))(?![\\p{L}\\p{N}])",
+        options: [.caseInsensitive]
+    )
+
+    // Re-encoded web and disc releases, and TV recordings.
+    private static let GOOD_SOURCE = try! NSRegularExpression(
+        pattern: "(?<![\\p{L}\\p{N}])(web[ ._-]?rip|hdtv|bd[ ._-]?rip|br[ ._-]?rip)(?![\\p{L}\\p{N}])",
+        options: [.caseInsensitive]
+    )
+
+    /// The tier of a source no word in its name places.
+    public static let UNKNOWN_SOURCE = 2
+
+    /// The tier of a lower-quality rip, listed under the other sources of its resolution.
+    public static let LOW_SOURCE_TIER = 3
+
+    /// How good a release's source is, from its [name] (first line) and [fileName]: 0 for a
+    /// Remux, Blu-ray or WEB-DL, 1 for a WEBRip, BDRip or HDTV, [UNKNOWN_SOURCE] when the name
+    /// doesn't say, and [LOW_SOURCE_TIER] for an HDRip, DVDRip, PreDVD, S-Print, "HQ" or "HC".
+    /// A low word wins over any other.
+    public static func sourceTier(_ name: String, _ fileName: String? = nil) -> Int {
+        let firstLine = name.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }).first ?? ""
+        let text = String(firstLine) + " " + (fileName ?? "")
+        if containsMatch(LOW_SOURCE, text) { return LOW_SOURCE_TIER }
+        if containsMatch(BEST_SOURCE, text) { return 0 }
+        if containsMatch(GOOD_SOURCE, text) { return 1 }
+        return UNKNOWN_SOURCE
+    }
+
     /// The same release seeded under several hashes reads the same: the name
     /// ignoring case and punctuation, and the size to the nearest 100 MB.
     public static func releaseKey(_ name: String, _ size: Int?) -> String {
