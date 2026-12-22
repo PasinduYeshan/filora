@@ -144,58 +144,103 @@ fun HomeScreen(
             onContinueFocused()
         }
     }
+    // When Up next goes, focus goes up to the Spotlight.
     val nextRow = remember { FocusRequester() }
     LaunchedEffect(focusNextRow) {
         if (!focusNextRow) return@LaunchedEffect
         withFrameNanos { }
+        runCatching { listState.scrollToItem(0) }
         runCatching { nextRow.requestFocus() }
         focusNextRow = false
     }
+    val scope = rememberCoroutineScope()
+    // Trending lists feed the Spotlight and the Top 10 rows: loaded once here.
+    val trendingShows = rememberListing(app, Kind.Series, Listing.Trending, trending)
+    val trendingMovies = rememberListing(app, Kind.Movie, Listing.Trending, trending)
+    // Details give the backdrops, episode names and new episodes; most are cached already.
+    val details = remember { mutableStateMapOf<String, TitleDetail>() }
+    val now = remember { System.currentTimeMillis() }
+    val savedShows = remember(saved) { saved.filter { it.kind == Kind.Series } }
+    val continuingIds = remember(continuing) { continuing.map { it.id }.toSet() }
+    val fresh = savedShows.filter { it.id !in continuingIds && watchlistInfo(library, it, details[it.id], now).highlight }
+    val picks = remember(continuing, fresh, trendingShows, trendingMovies, library.titles) {
+        val inLibrary = library.titles.map { it.title.id }.toSet() + continuingIds
+        buildList {
+            continuing.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.Continue)) }
+            fresh.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.NewEpisode)) }
+            trendingShows?.firstOrNull { it.id !in inLibrary }?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
+            trendingMovies?.firstOrNull { it.id !in inLibrary }?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
+        }.distinctBy { it.title.id }
+    }
+    val wanted = remember(picks, continuing, savedShows) { (picks.map { it.title } + continuing + savedShows).distinctBy { it.id } }
+    LaunchedEffect(wanted.map { it.id }) {
+        for (t in wanted) {
+            if (t.id in details) continue
+            try { details[t.id] = app.catalog.detail(t) } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
+        }
+    }
+    // Saved titles already in Up next are left out of Watchlist, so a title shows once.
+    val savedRest = remember(saved, continuingIds) { saved.filter { it.id !in continuingIds } }
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(vertical = 16.dp),
+        contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        if (picks.isNotEmpty()) {
+            item(key = "spotlight") {
+                Spotlight(
+                    picks, details, library, open, openResume,
+                    onToggleWatchlist = { app.library.toggle(it) },
+                    primary = nextRow,
+                    // After the TV's own scroll to the focused button, so this one wins and the whole Spotlight shows.
+                    onFocused = { scope.launch { withFrameNanos { }; listState.animateScrollToItem(0) } },
+                )
+            }
+        }
         if (continuing.isNotEmpty()) {
-            item(key = "continue", contentType = SHELF) {
+            item(key = "continue", contentType = WIDE) {
                 // OK opens the Resume screen, not the title page; resting on a card loads only what it needs.
                 CompositionLocalProvider(LocalPrefetch provides prefetchResume) {
                     Shelf(
-                        "Continue watching",
+                        "Up next",
                         continuing,
                         openResume,
-                        info = { resumeInfo(library, it) },
+                        info = { upNextInfo(library, it, details[it.id]) },
                         onLongPress = { removing = it },
                         focusAt = refocus,
                         onFocused = { refocus = null },
+                        key = "continue",
+                        still = { upNextStill(library, it, details[it.id]) },
                     )
                 }
             }
         }
-        if (saved.isNotEmpty()) item(key = "library", contentType = SHELF) { Shelf("Watchlist", saved, open, info = { resumeInfo(library, it) }, firstFocus = nextRow) }
-        // The row after Continue watching takes focus when that row goes.
-        val tilesFocus = if (saved.isEmpty()) nextRow else null
-        val catalogFocus = tilesFocus.takeIf { categories.isEmpty() }
-        if (categories.isNotEmpty()) {
-            item(key = "categories") { CategoryRow(categories, openCategory, tilesFocus) }
+        if (fresh.isNotEmpty()) {
+            item(key = "fresh", contentType = SHELF) { Shelf("New episodes", fresh, open, info = { watchlistInfo(library, it, details[it.id], now) }) }
         }
-        if (trending) {
-            item(key = "trending-series", contentType = SHELF) { CatalogShelf(app, "Trending shows", Kind.Series, null, open, listing = Listing.Trending, firstFocus = catalogFocus) }
-            item(key = "trending-movies", contentType = SHELF) { CatalogShelf(app, "Trending movies", Kind.Movie, null, open, listing = Listing.Trending) }
+        trendingShows?.take(10)?.takeIf { it.isNotEmpty() }?.let { top ->
+            item(key = "top-shows", contentType = RANKED) { Shelf("Top 10 shows this week", top, open, info = { resumeInfo(library, it) }, ranked = true) }
         }
         if (lastWatched != null && extras) {
             item(key = "because-${lastWatched.id}", contentType = SHELF) { SimilarShelf(app, lastWatched, open) }
         }
-        item(key = "series", contentType = SHELF) {
-            CatalogShelf(app, "Popular shows", Kind.Series, null, open, firstFocus = catalogFocus.takeIf { !trending }, onLoaded = { l -> popularShows = l.map { it.id }.toSet() })
+        if (savedRest.isNotEmpty()) item(key = "library", contentType = SHELF) { Shelf("Watchlist", savedRest, open, info = { watchlistInfo(library, it, details[it.id], now) }) }
+        trendingMovies?.take(10)?.takeIf { it.isNotEmpty() }?.let { top ->
+            item(key = "top-movies", contentType = RANKED) { Shelf("Top 10 movies this week", top, open, info = { resumeInfo(library, it) }, ranked = true) }
         }
         genreRows.getOrNull(0)?.let { row -> item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
-        item(key = "movies", contentType = SHELF) { CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }) }
+        if (categories.isNotEmpty()) {
+            item(key = "categories") { CategoryRow(categories, openCategory, null) }
+        }
+        item(key = "series", contentType = SHELF) {
+            CatalogShelf(app, "Popular shows", Kind.Series, null, open, onLoaded = { l -> popularShows = l.map { it.id }.toSet() })
+        }
         genreRows.getOrNull(1)?.let { row -> item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
+        item(key = "movies", contentType = SHELF) { CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }) }
         if (topRated) {
             item(key = "top-series", contentType = SHELF) { CatalogShelf(app, "Top rated shows", Kind.Series, null, open, listing = Listing.TopRated) }
-            item(key = "top-movies", contentType = SHELF) { CatalogShelf(app, "Top rated movies", Kind.Movie, null, open, listing = Listing.TopRated) }
+            item(key = "top-movies-rated", contentType = SHELF) { CatalogShelf(app, "Top rated movies", Kind.Movie, null, open, listing = Listing.TopRated) }
         }
         item(key = "credit") { CatalogCredit(app) }
     }
@@ -669,3 +714,17 @@ private const val HISTORY_LIST = "history"
 
 /** The lazy content type of a row of posters on Home, Shows and Movies. */
 private const val SHELF = "shelf"
+private const val WIDE = "wide"
+private const val RANKED = "ranked"
+
+/** A catalog list for Home, from the cache on the first frame when it can; null until loaded or when [active] is false. */
+@Composable
+private fun rememberListing(app: KinemaApp, kind: Kind, listing: Listing, active: Boolean): List<TitleRef>? {
+    val prefs by app.settings.state.collectAsState()
+    var items by remember(prefs.providers, active) { mutableStateOf(if (active) app.catalog.cachedListing(kind, listing) else null) }
+    LaunchedEffect(prefs.providers, active) {
+        if (!active || items != null) return@LaunchedEffect
+        items = try { app.catalog.listing(kind, listing) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+    }
+    return items
+}

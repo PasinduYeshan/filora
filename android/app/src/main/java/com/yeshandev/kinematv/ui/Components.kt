@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -243,6 +244,10 @@ fun Shelf(
     focusAt: Int? = null,
     onFocused: () -> Unit = {},
     key: String = title,
+    /** Draws 16:9 cards with this still for each title (null: its poster) instead of posters. */
+    still: ((TitleRef) -> String?)? = null,
+    /** Puts each poster's place, from 1, beside it. */
+    ranked: Boolean = false,
 ) {
     val rowState = rememberLazyListState()
     val requesters = remember { HashMap<String, FocusRequester>() }
@@ -285,16 +290,18 @@ fun Shelf(
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            items(items, key = { it.id }) { item ->
+            itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
                 var modifier = if (firstFocus != null && item == items.first()) Modifier.focusRequester(firstFocus) else Modifier
                 if (onLongPress != null) modifier = modifier.focusRequester(requesters.getOrPut(item.id) { FocusRequester() })
-                PosterCard(
-                    item,
-                    onClick = { target?.note(key, item.id); onOpen(item) },
-                    modifier = modifier.backFocus(back, item.id),
-                    info = info(item),
-                    onLongClick = onLongPress?.let { { it(item) } },
-                )
+                val onClick = { target?.note(key, item.id); onOpen(item) }
+                val onLongClick = onLongPress?.let { { it(item) } }
+                when {
+                    still != null -> WideCard(item, still(item), onClick, modifier.backFocus(back, item.id), info(item), onLongClick)
+                    ranked -> RankedPoster(index + 1) { offset ->
+                        PosterCard(item, onClick, offset.then(modifier).backFocus(back, item.id), info(item), onLongClick)
+                    }
+                    else -> PosterCard(item, onClick, modifier.backFocus(back, item.id), info(item), onLongClick)
+                }
             }
         }
     }
