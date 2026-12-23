@@ -196,9 +196,9 @@ private fun SpotlightPage(
                     contentPadding = PaddingValues(horizontal = 24.dp),
                     modifier = Modifier.height(48.dp),
                 ) {
-                    AppIcon(R.drawable.ic_play, contentDescription = null, size = 18.dp)
+                    AppIcon(R.drawable.ic_play_filled, contentDescription = null, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text(label, fontWeight = FontWeight.SemiBold)
+                    Text(label, fontWeight = FontWeight.Bold)
                 }
                 val saved = library.titles.any { it.title.id == title.id }
                 RoundButton(if (saved) R.drawable.ic_check else R.drawable.ic_add, if (saved) "In watchlist" else "Add to watchlist") { onToggleWatchlist(title) }
@@ -229,7 +229,7 @@ private fun TitleLogo(title: TitleRef, detail: TitleDetail?) {
 @Composable
 private fun RoundButton(icon: Int, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape).background(Palette.surfaceHigh.copy(alpha = 0.8f)).clickable(onClickLabel = label, onClick = onClick),
+        Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         AppIcon(icon, contentDescription = label, size = 20.dp, tint = Palette.text)

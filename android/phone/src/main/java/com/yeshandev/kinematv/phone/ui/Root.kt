@@ -207,8 +207,8 @@ private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> 
                         icon = { AppIcon(t.icon, contentDescription = null) },
                         label = { Text(t.label) },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Palette.accentHigh,
-                            selectedTextColor = Palette.accentHigh,
+                            selectedIconColor = Palette.text,
+                            selectedTextColor = Palette.text,
                             indicatorColor = Palette.accentWash,
                             unselectedIconColor = Palette.muted,
                             unselectedTextColor = Palette.muted,

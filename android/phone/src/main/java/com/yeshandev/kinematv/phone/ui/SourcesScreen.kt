@@ -476,7 +476,7 @@ private fun SourceRow(app: PhoneApp, s: StreamCandidate, quality: String, inAcco
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (inAccount) Badge("In your account", Palette.ok, Color(0xFF0B2A14))
                     info.hdr.forEach { Badge(it, Palette.accent, Palette.onAccent) }
-                    tags.forEach { Badge(it, Palette.surfaceHigh, Color(0xFFC9CCD4)) }
+                    tags.forEach { Badge(it, Palette.surfaceHigh, Color(0xFFCCCCCC)) }
                 }
             }
         }

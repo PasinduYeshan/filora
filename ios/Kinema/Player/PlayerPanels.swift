@@ -263,7 +263,7 @@ struct PlayerSyncCard: View {
                 Button("Reset both") { model.resetSync() }
                     .disabled(model.subtitleOffsetMs == 0 && model.audioOffsetMs == 0)
                 Button("Done") { model.showSync = false }
-                    .buttonStyle(.borderedProminent).tint(Palette.accent)
+                    .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
             }
             stepper(.subtitles, "Subtitles", model.subtitleOffsetMs, detail: subtitlesOn ? nil : "Off")
             stepper(.audio, "Audio", model.audioOffsetMs, detail: nil)
