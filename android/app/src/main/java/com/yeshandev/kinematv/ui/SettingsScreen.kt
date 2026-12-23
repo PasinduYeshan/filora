@@ -296,12 +296,13 @@ private fun DebridGroup(app: KinemaApp) {
 @Composable
 private fun DebridRow(service: DebridService, inUse: Boolean, hasKey: Boolean, check: Check?, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val mark = if (focused) Palette.accentOnFocus else Palette.accent
     val (dot, status) = when {
         !hasKey -> null to "No ${service.noun} yet"
         check == Check.Ok -> Palette.ok to "Connected"
-        check == Check.Checking -> Palette.accent to "Checking…"
+        check == Check.Checking -> mark to "Checking…"
         check is Check.Failed -> Palette.error to "Check failed"
-        else -> Palette.accent to "${service.noun.cap()} saved"
+        else -> mark to "${service.noun.cap()} saved"
     }
     val quiet = if (focused) Palette.accentOnFocus else Palette.muted
     ListItem(
@@ -311,7 +312,7 @@ private fun DebridRow(service: DebridService, inUse: Boolean, hasKey: Boolean, c
         leadingContent = {
             if (inUse) {
                 Box(Modifier.size(22.dp).background(if (focused) Palette.accentOnFocus else Palette.accent, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Palette.onAccent, modifier = Modifier.size(14.dp))
+                    Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = if (focused) Palette.focus else Palette.onAccent, modifier = Modifier.size(14.dp))
                 }
             } else {
                 Box(Modifier.size(22.dp).border(2.dp, quiet, CircleShape))
@@ -480,7 +481,7 @@ private fun <T> ChoicePanel(
         kotlinx.coroutines.delay(50)
         runCatching { chosen.requestFocus() }
     }
-    Box(Modifier.fillMaxSize().background(Color(0x9908090C)), contentAlignment = Alignment.CenterEnd) {
+    Box(Modifier.fillMaxSize().background(Color(0x990A0A0A)), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier
                 .width(460.dp)
@@ -575,19 +576,19 @@ internal fun SwitchRow(title: String, body: String, checked: Boolean, onChange: 
     }
 }
 
-/** A drawn switch: violet with the knob right when on, grey with a white knob left when off. */
+/** A drawn switch: white (dark on the focus fill) with the knob right when on, grey with a white knob left when off. */
 @Composable
 private fun SwitchMark(checked: Boolean, focused: Boolean) {
     val track = when {
-        checked -> Palette.accent
-        focused -> Color(0xFF8D919C)
+        checked -> if (focused) Palette.accentOnFocus else Palette.accent
+        focused -> Color(0xFF8E8E8E)
         else -> Palette.outline
     }
     Box(
         Modifier.width(44.dp).height(26.dp).background(track, CircleShape).padding(3.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.size(20.dp).background(if (checked) Palette.onAccent else Palette.text, CircleShape))
+        Box(Modifier.size(20.dp).background(if (checked && !focused) Palette.onAccent else Palette.text, CircleShape))
     }
 }
 
@@ -748,7 +749,7 @@ private fun StyleTile(style: SubtitleStyle, selected: Boolean, onClick: () -> Un
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
         border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Palette.accent else Palette.outline)),
+            border = Border(BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Palette.muted else Palette.outline)),
             focusedBorder = Border(BorderStroke(3.dp, Palette.focus)),
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),

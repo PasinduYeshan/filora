@@ -326,18 +326,12 @@ private fun DetailBody(
                         modifier = Modifier.padding(top = 8.dp).onFocusChanged { buttonsFocused = it.hasFocus }
                             .moveTo(Key.DirectionDown, seasonTab.takeIf { showEpisodes }),
                     ) {
-                        // Play in violet until focus reaches it; the rest are round buttons that say
+                        // Play is grey until focus reaches it; the rest are round buttons that say
                         // their name when focused.
                         if (primaryTarget != null && primaryLabel != null) {
                             Button(
                                 onClick = { onPlay(primaryTarget) },
                                 modifier = Modifier.focusRequester(playFocus),
-                                colors = ButtonDefaults.colors(
-                                    containerColor = Palette.accent,
-                                    contentColor = Palette.onAccent,
-                                    focusedContainerColor = Palette.focus,
-                                    focusedContentColor = Palette.onFocus,
-                                ),
                             ) {
                                 Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(8.dp))

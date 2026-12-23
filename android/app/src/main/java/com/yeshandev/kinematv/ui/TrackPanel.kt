@@ -109,7 +109,7 @@ fun TracksPanel(
     onSync: () -> Unit,
     onPicture: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(Color(0xDB08090C))) {
+    Box(Modifier.fillMaxSize().background(Color(0xDB0A0A0A))) {
         Column(
             Modifier.fillMaxSize().padding(top = 40.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -125,7 +125,7 @@ fun TracksPanel(
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                         itemsIndexed(audio, key = { _, row -> row.key ?: OFF_KEY }) { _, row -> Choice(row, Modifier) { row.key?.let(onAudio) } }
                         item(key = "divider") {
-                            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2A2D35)))
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Palette.hairline))
                         }
                         item(key = "picture") {
                             PanelRow(
@@ -148,7 +148,7 @@ fun TracksPanel(
                             Choice(row, if (i == focusAt) Modifier.focusRequester(firstFocus) else Modifier) { onSubtitle(row.key) }
                         }
                         item {
-                            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2A2D35)))
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Palette.hairline))
                         }
                         item { PanelRow(R.drawable.ic_search, "Find more online", "OpenSubtitles", Modifier, onSearch) }
                         item { PanelRow(R.drawable.ic_captions, "Style", styleLabel, Modifier, onStyle) }
