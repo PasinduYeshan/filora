@@ -57,6 +57,7 @@ struct Spotlight: View {
     let details: [String: TitleDetail]
 
     @State private var index = 0
+    @State private var width: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -87,7 +88,12 @@ struct Spotlight: View {
                 .padding(.bottom, 10)
             }
         }
-        .containerRelativeFrame(.vertical) { height, _ in sizeClass == .compact ? min(height * 0.72, 560) : height * 0.78 }
+        // Upright, the width sets the height, so the wide backdrop keeps most of its picture.
+        .containerRelativeFrame(.vertical) { height, _ in
+            let most = height * (sizeClass == .compact ? 0.72 : 0.78)
+            return width > 0 ? min(most, width * (sizeClass == .compact ? 1.25 : 0.8)) : most
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: picks.map(\.id)) { _, ids in if index >= ids.count { index = 0 } }
         // The next pick after a while; swiping starts the wait again. Not with Reduce Motion on.
         .task(id: "\(index)|\(picks.count)|\(reduceMotion)") {
@@ -110,14 +116,7 @@ private struct SpotlightPage: View {
         let library = app.library.state
         let resume = library.resumePoint(title.id)
         ZStack(alignment: .bottomLeading) {
-            Palette.background
-            if let backdrop = detail?.background, let url = URL(string: backdrop) {
-                RemoteImage(url: url, points: 1600)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-            }
-            LinearGradient(stops: [.init(color: Palette.background.opacity(0.9), location: 0), .init(color: Palette.background.opacity(0.55), location: 0.38), .init(color: .clear, location: 0.7)], startPoint: .leading, endPoint: .trailing)
-            LinearGradient(stops: [.init(color: Palette.background.opacity(0.5), location: 0), .init(color: .clear, location: 0.18), .init(color: .clear, location: 0.55), .init(color: Palette.background, location: 1)], startPoint: .top, endPoint: .bottom)
+            backdrop
             VStack(alignment: .leading, spacing: 10) {
                 Text(pick.reason.label.uppercased())
                     .font(.caption.weight(.bold)).tracking(1.2)
@@ -150,6 +149,24 @@ private struct SpotlightPage: View {
             .frame(maxWidth: 520, alignment: .leading)
             .padding(.horizontal, Spacing.page + 12)
             .padding(.bottom, 44)
+        }
+    }
+
+    /// The backdrop across the top, at most 4:3 so its sides are kept, fading into the page below.
+    private var backdrop: some View {
+        GeometryReader { geo in
+            let height = min(geo.size.height, geo.size.width * 0.75)
+            ZStack(alignment: .top) {
+                Palette.background
+                if let backdrop = detail?.background, let url = URL(string: backdrop) {
+                    RemoteImage(url: url, points: 1600)
+                        .frame(width: geo.size.width, height: height)
+                        .clipped()
+                }
+                LinearGradient(stops: [.init(color: Palette.background.opacity(0.5), location: 0), .init(color: .clear, location: 0.18), .init(color: .clear, location: 0.55), .init(color: Palette.background, location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: height)
+                LinearGradient(stops: [.init(color: Palette.background.opacity(0.9), location: 0), .init(color: Palette.background.opacity(0.55), location: 0.38), .init(color: .clear, location: 0.7)], startPoint: .leading, endPoint: .trailing)
+            }
         }
     }
 
