@@ -186,7 +186,7 @@ private struct SpotlightPage: View {
                 else { app.openTitle(title) }
             } label: {
                 Label(label, systemImage: "play.fill")
-                    .font(.headline)
+                    .font(.headline.bold())
                     .foregroundStyle(Palette.onFocus)
                     .padding(.horizontal, 26).frame(height: 50)
                     .background(Palette.text, in: Capsule())

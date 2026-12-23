@@ -699,7 +699,7 @@ private struct SourceRow: View {
                                 // Already in the debrid account: it starts at once.
                                 if inAccount { Badge(text: "In your account", background: Palette.ok, color: Color(hex: 0x0B2A14)) }
                                 ForEach(info.hdr, id: \.self) { Badge(text: $0, background: Palette.accent, color: Palette.onAccent) }
-                                ForEach(tags, id: \.self) { Badge(text: $0, background: Palette.surfaceHigh, color: Color(hex: 0xC9CCD4)) }
+                                ForEach(tags, id: \.self) { Badge(text: $0, background: Palette.surfaceHigh, color: Color(hex: 0xCCCCCC)) }
                             }
                         }
                         .allowsHitTesting(false)
@@ -785,7 +785,7 @@ private struct PreparingScreen: View {
     }
 }
 
-/// A thin track with a violet segment sliding across it, for waits of unknown length.
+/// A thin track with a white segment sliding across it, for waits of unknown length.
 private struct LoadingBar: View {
     private let width: CGFloat = 220, segment: CGFloat = 0.32
     @State private var slide: CGFloat = -0.32

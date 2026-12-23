@@ -311,7 +311,7 @@ struct PlayerSpeedPanel: View {
                 Capsule().fill(Palette.outline).frame(height: 4).padding(.horizontal, inset)
                 Capsule().fill(Palette.accent).frame(width: max(at - inset, 0), height: 4).offset(x: inset)
                 ForEach(PlayerTiming.speedChoices, id: \.self) { s in
-                    Rectangle().fill(Color(hex: 0x4A4B58)).frame(width: 2, height: 10).offset(x: x(s, in: w) - 1)
+                    Rectangle().fill(Color(hex: 0x484848)).frame(width: 2, height: 10).offset(x: x(s, in: w) - 1)
                 }
                 Circle().fill(.white).frame(width: 26, height: 26).shadow(color: .black.opacity(0.4), radius: 2, y: 1).offset(x: at - inset)
             }

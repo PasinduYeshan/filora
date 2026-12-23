@@ -76,6 +76,7 @@ private struct SettingsHome: View {
                 Toggle(isOn: binding(\.autoplayNext)) {
                     IconLabel("forward.end") { TwoLines("Play the next episode", "Counts down from 10 when the credits start.") }
                 }
+                .tint(Palette.switchOn)
                 NavigationLink {
                     ChoicePage(title: "Skip intros and recaps", options: SkipMode.allCases, selection: binding(\.skipMode), label: \.label, help: \.help, footer: INTRODB_NOTE)
                 } label: {
@@ -84,6 +85,7 @@ private struct SettingsHome: View {
                 Toggle(isOn: binding(\.externalPlayer)) {
                     IconLabel("arrow.up.forward.app") { TwoLines("External player", "VLC or Infuse. That app gets the debrid link, and progress isn't tracked.") }
                 }
+                .tint(Palette.switchOn)
             } header: {
                 SectionTitle("Watching")
             }
@@ -214,7 +216,7 @@ private struct Pill: View {
     }
 }
 
-/// A row's label with a small violet tile for its icon, like the system's own Settings.
+/// A row's label with a small grey tile for its icon, like the system's own Settings.
 private struct IconLabel<Title: View>: View {
     let symbol: String
     @ViewBuilder let title: () -> Title
@@ -570,6 +572,7 @@ private struct SubtitlesSection: View {
                     Text("Forced subtitles for foreign dialogue always show.").font(.footnote).foregroundStyle(Palette.muted)
                 }
             }
+            .tint(Palette.switchOn)
         } footer: {
             Text("While watching, change tracks with the captions button in the player controls.")
         }

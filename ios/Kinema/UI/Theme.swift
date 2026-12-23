@@ -1,31 +1,34 @@
 import SwiftUI
 
-/// Filora's Graphite, shared with the TV app (android/.../ui/Theme.kt): neutral near-black and
-/// greys with white text. Violet is kept small: progress, badges, labels and choices.
+/// Filora's look, shared with the TV app (android/.../ui/Theme.kt): neutral charcoal with white
+/// text, progress, badges and choices. There is no brand hue, so the colour comes from the artwork.
 enum Palette {
-    static let background = Color(hex: 0x0A0A0C)
-    static let surface = Color(hex: 0x1C1C1E)
-    static let surfaceHigh = Color(hex: 0x2C2C2E)
-    static let text = Color(hex: 0xF5F5F7)
-    static let muted = Color(hex: 0xA1A1A6)
-    static let accent = Color(hex: 0x9D93F0)
-    static let onAccent = Color(hex: 0x0A0A0C)
-    /// Light violet, for violet text and marks that must stand out on dark surfaces.
-    static let accentHigh = Color(hex: 0xB3ABF5)
+    static let background = Color(hex: 0x0F0F0F)
+    static let surface = Color(hex: 0x242424)
+    static let surfaceHigh = Color(hex: 0x343434)
+    static let text = Color(hex: 0xF5F5F5)
+    static let muted = Color(hex: 0xA6A6A6)
+    /// Progress, badges, ticks and choices.
+    static let accent = Color(hex: 0xF0F0F0)
+    static let onAccent = Color(hex: 0x0F0F0F)
+    /// Small labels, a step quieter than `text`.
+    static let accentHigh = Color(hex: 0xC8C8C8)
     /// Dark content on a white fill, such as the Spotlight's Play.
-    static let onFocus = Color(hex: 0x0A0A0C)
-    /// Violet that reads on a white or light fill.
-    static let accentOnLight = Color(hex: 0x4A3FB0)
-    /// A faint violet wash behind accent text.
-    static let accentWash = Color(hex: 0x242230)
+    static let onFocus = Color(hex: 0x0F0F0F)
+    /// The accent's stand-in on a white or light fill.
+    static let accentOnLight = Color(hex: 0x5A5A5A)
+    /// A lighter fill behind accent text.
+    static let accentWash = Color(hex: 0x3A3A3A)
+    /// A switch that is on: its knob is white, so the accent would hide it.
+    static let switchOn = Color.green
     static let error = Color(hex: 0xFF8A80)
     static let ok = Color(hex: 0x7BD88F)
     /// A panel on the background (settings detail).
-    static let panel = Color(hex: 0x141416)
+    static let panel = Color(hex: 0x1A1A1A)
     /// A card inside a panel.
-    static let raised = Color(hex: 0x232325)
-    static let outline = Color(hex: 0x3A3A3C)
-    static let hairline = Color(hex: 0x2A2A2C)
+    static let raised = Color(hex: 0x2B2B2B)
+    static let outline = Color(hex: 0x484848)
+    static let hairline = Color(hex: 0x303030)
 }
 
 /// Shared gaps: the same kind of thing is spaced the same on every screen.

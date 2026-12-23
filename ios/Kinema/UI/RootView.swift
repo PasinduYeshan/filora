@@ -70,7 +70,7 @@ struct RootView: View {
 }
 
 /// The gear on each tab's first page. The bar would put it in the screen's corner;
-/// it sits in from the edge instead, in line with the page's content. A violet dot on it
+/// it sits in from the edge instead, in line with the page's content. A white dot on it
 /// says playing still needs a debrid account.
 private struct SettingsGear: ToolbarContent {
     let needsSetup: Bool
