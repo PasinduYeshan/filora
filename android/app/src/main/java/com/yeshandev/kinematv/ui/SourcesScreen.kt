@@ -622,7 +622,7 @@ private fun Preparing(app: KinemaApp, target: PlayTarget, status: String, note: 
     }
 }
 
-/** A thin track with a violet segment sliding across it, for waits of unknown length. */
+/** A thin track with a white segment sliding across it, for waits of unknown length. */
 @Composable
 private fun LoadingBar() {
     val width = 220.dp
@@ -674,7 +674,7 @@ private fun FilterPanel(
     onAudio: (String?) -> Unit,
     onClear: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(Color(0x6608090C)), contentAlignment = Alignment.CenterEnd) {
+    Box(Modifier.fillMaxSize().background(Color(0x660A0A0A)), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier
                 .width(460.dp)
@@ -826,7 +826,7 @@ private fun SourceRow(app: KinemaApp, s: StreamCandidate, quality: String, inAcc
     var focused by remember { mutableStateOf(false) }
     // On the white focus fill, badges and the accent need darker shades to stay readable.
     val tagBg = if (focused) Palette.text else Palette.surfaceHigh
-    val tagFg = if (focused) Palette.surfaceHigh else Color(0xFFC9CCD4)
+    val tagFg = if (focused) Palette.surfaceHigh else Color(0xFFCCCCCC)
     Surface(
         onClick = onClick,
         enabled = enabled,
@@ -864,7 +864,7 @@ private fun SourceRow(app: KinemaApp, s: StreamCandidate, quality: String, inAcc
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         // Already in the debrid account: it starts at once.
                         if (inAccount) Badge("In your account", Palette.ok, Color(0xFF0B2A14))
-                        info.hdr.forEach { Badge(it, Palette.accent, Palette.onAccent) }
+                        info.hdr.forEach { Badge(it, if (focused) Palette.accentOnFocus else Palette.accent, if (focused) Palette.text else Palette.onAccent) }
                         tags.forEach { Badge(it, tagBg, tagFg) }
                     }
                 }

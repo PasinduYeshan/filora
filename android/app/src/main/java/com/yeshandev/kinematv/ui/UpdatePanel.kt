@@ -150,7 +150,7 @@ internal fun UpdatePanel(app: KinemaApp, release: AppRelease, onClose: () -> Uni
         runCatching { primary.requestFocus() }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0x9908090C)), contentAlignment = Alignment.CenterEnd) {
+    Box(Modifier.fillMaxSize().background(Color(0x990A0A0A)), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier
                 .width(460.dp)

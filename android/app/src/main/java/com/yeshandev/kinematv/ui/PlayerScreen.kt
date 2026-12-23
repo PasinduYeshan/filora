@@ -1607,7 +1607,7 @@ private fun PillButton(
         colors = ButtonDefaults.colors(
             containerColor = Color.Black.copy(alpha = 0.55f),
             contentColor = light,
-            focusedContainerColor = if (fill != null) Color(0xFF8A8C92) else light,
+            focusedContainerColor = if (fill != null) Color(0xFF8C8C8C) else light,
             focusedContentColor = Palette.background,
         ),
         border = ButtonDefaults.border(
