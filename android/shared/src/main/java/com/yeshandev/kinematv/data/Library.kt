@@ -147,6 +147,11 @@ class Library(dir: File) {
         }
     }
 
+    /** Saves [title] in place of the entry kept as [id], the ID it had before its details loaded. */
+    fun adopt(id: String, title: TitleRef) {
+        if (id != title.id && contains(id)) change { it.adopting(id, title) }
+    }
+
     fun touch(title: TitleRef) = change { data ->
         data.copy(recent = (listOf(title) + data.recent.filterNot { it.id == title.id }).take(30))
     }

@@ -58,6 +58,17 @@ class FindTest {
     }
 
     @Test
+    fun aTokenThatWorksAgainTurnsTmdbBackOn() = runBlocking {
+        val tmdb = Tmdb({ "token" }, server.url("/"))
+        server.enqueue(MockResponse.Builder().code(401).body("{}").build())
+        runCatching { tmdb.check() }
+        assertFalse(tmdb.active)
+        reply("""{"success":true}""")
+        tmdb.check()
+        assertTrue(tmdb.active)
+    }
+
+    @Test
     fun tmdbNewestNeverListsTitlesNotOutYetAndShowsUseFirstAirDates() = runBlocking {
         val tmdb = Tmdb({ "token" }, server.url("/"))
         reply("""{"total_pages":1,"results":[]}""")

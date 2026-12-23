@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -198,6 +199,7 @@ fun PlayerScreen(
     onTitle: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val target = request.target
     var error by remember { mutableStateOf<String?>(null) }
     var ended by remember { mutableStateOf(false) }
@@ -217,6 +219,8 @@ fun PlayerScreen(
     // The next-episode card: seconds left before it plays, and whether it was turned away.
     var upNextLeft by remember { mutableIntStateOf(UP_NEXT_SECONDS) }
     var upNextDismissed by remember { mutableStateOf(false) }
+    // Bumped when a seek away from the end takes the card down, so it is offered again there.
+    var upNextRearmed by remember { mutableIntStateOf(0) }
     // Bumped on every key press, so the controls stay up while you use them.
     var interaction by remember { mutableIntStateOf(0) }
     var subtitles by remember { mutableStateOf<SubtitleView?>(null) }
@@ -345,13 +349,21 @@ fun PlayerScreen(
             }
     }
 
+    // Left for the next episode while the credits ran: this one was watched.
+    var leftAtCredits by remember { mutableStateOf(false) }
+
     fun save() {
         val p = player.currentPosition
         val d = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
         // Nothing seen yet (still opening, or it never started): the position is only where
         // it was asked to start, so what was saved before stays as it is.
         if (d == null && (p <= 0 || p == startAt)) return
-        app.library.record(target.title, target.season, target.episode, p, d, watched = qualifiesWatched(p, d))
+        app.library.record(target.title, target.season, target.episode, p, d, watched = qualifiesWatched(p, d) || leftAtCredits)
+    }
+
+    /** Plays, unless the app was left meanwhile: then it stays paused for when it is opened again. */
+    fun playIfOpen() {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) player.play()
     }
 
     fun refreshTime() {
@@ -397,7 +409,7 @@ fun PlayerScreen(
                     hashTried = false
                     player.setMediaItem(mediaItem(resolved.url), startAt)
                     player.prepare()
-                    player.play()
+                    playIfOpen()
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
@@ -415,13 +427,25 @@ fun PlayerScreen(
     }
 
     fun togglePause() {
-        if (player.isPlaying) player.pause() else player.play()
+        // While it waits for data it is still playing, so this pauses it then too.
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else player.play()
         interaction++
+    }
+
+    /** After a seek to [to]: back in the episode, the countdown to the next one stops. */
+    fun leaveUpNext(to: Long) {
+        if (overlay != Overlay.UpNext) return
+        val d = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
+        if (d - to <= UP_NEXT_BEFORE_END_MS || SkipRule.activeAt(SkipRule.usable(segments, d), to)?.kind == SegmentKind.Credits) return
+        overlay = Overlay.None
+        upNextRearmed++
     }
 
     fun seekBy(ms: Long) {
         val end = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: Long.MAX_VALUE
-        player.seekTo((player.currentPosition + ms).coerceIn(0, end))
+        val to = (player.currentPosition + ms).coerceIn(0, end)
+        player.seekTo(to)
+        leaveUpNext(to)
         refreshTime()
         interaction++
     }
@@ -488,6 +512,7 @@ fun PlayerScreen(
         // Once only: the countdown keeps running while this screen animates away.
         if (leaving) return
         leaving = true
+        leftAtCredits = active?.kind == SegmentKind.Credits
         player.pause()
         save()
         Handoff.carriedTracks = target.title.id to tracks.map { it.track }
@@ -557,7 +582,7 @@ fun PlayerScreen(
                 player.setMediaItem(item.buildUpon().setSubtitleConfigurations(configs).build(), false)
                 player.prepare()
                 overlay = Overlay.None
-                player.play()
+                playIfOpen()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -596,7 +621,7 @@ fun PlayerScreen(
         detail = d
         val s = target.season ?: return@LaunchedEffect
         val e = target.episode ?: return@LaunchedEffect
-        next = d.episodeAfter(s, e)?.let { PlayTarget(target.title, it.season, it.episode) }
+        next = d.playableAfter(s, e)?.let { PlayTarget(target.title, it.season, it.episode) }
     }
 
     DisposableEffect(player) {
@@ -747,8 +772,10 @@ fun PlayerScreen(
     }
 
     // Near the end of an episode, offer the next one with a countdown, unless turned off or away.
-    LaunchedEffect(next, prefs.autoplayNext, upNextDismissed) {
+    LaunchedEffect(next, prefs.autoplayNext, upNextDismissed, upNextRearmed) {
         if (next == null || !prefs.autoplayNext || upNextDismissed) return@LaunchedEffect
+        // After a seek the part playing now is worked out again first.
+        if (upNextRearmed > 0) delay(1_000)
         while (true) {
             val d = player.duration
             val nearEnd = d != C.TIME_UNSET && d > UP_NEXT_BEFORE_END_MS * 4 && d - player.currentPosition <= UP_NEXT_BEFORE_END_MS

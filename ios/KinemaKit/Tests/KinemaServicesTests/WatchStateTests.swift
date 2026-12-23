@@ -43,6 +43,65 @@ private func with(_ d: LibraryData, _ change: (inout LibraryData) -> Void) -> Li
         #expect(data.resumePoint("tt3") == nil)
     }
 
+    @Test func aSaveWithNoLengthKeepsTheLengthSavedBefore() throws {
+        let d = data.afterPlaying(ref("tt2"), season: nil, episode: nil, positionMs: 3_000_000, durationMs: nil, watched: false, now: 200)
+        #expect(d.entry("tt2")?.durationMs == 9_000_000)
+        // A known length replaces it.
+        let known = d.afterPlaying(ref("tt2"), season: nil, episode: nil, positionMs: 3_100_000, durationMs: 8_000_000, watched: false, now: 300)
+        #expect(known.entry("tt2")?.durationMs == 8_000_000)
+    }
+
+    @Test func aFinishedOnePlayedAgainResumesOnceItHasRunAMinute() throws {
+        let title = ref("tt1")
+        // Opened and left at once: still finished, nothing moved.
+        let glance = data.afterPlaying(title, season: 1, episode: 4, positionMs: 20_000, durationMs: 1_800_000, watched: false, now: 200)
+        #expect(glance == data)
+        // Played for a while and stopped: it resumes there, and is where the show carries on.
+        let again = data.afterPlaying(title, season: 1, episode: 4, positionMs: 600_000, durationMs: 1_800_000, watched: false, now: 200)
+        let saved = try #require(again.entry("tt1", season: 1, episode: 4))
+        #expect(!saved.watched && saved.positionMs == 600_000)
+        #expect(again.resumePoint("tt1")?.episodeLabel == "S1 E4")
+        // Played to the end again: finished again.
+        let done = again.afterPlaying(title, season: 1, episode: 4, positionMs: 1_750_000, durationMs: 1_800_000, watched: true, now: 300)
+        #expect(done.entry("tt1", season: 1, episode: 4)?.watched == true)
+        #expect(done.resumePoint("tt1") == nil)
+    }
+
+    @Test func playingBringsATitleBackToContinueWatching() {
+        let hidden = with(data) { $0.hiddenFromContinue = ["tt2"] }
+        let d = hidden.afterPlaying(ref("tt2"), season: nil, episode: nil, positionMs: 3_100_000, durationMs: 9_000_000, watched: false, now: 200)
+        #expect(d.hiddenFromContinue.isEmpty)
+    }
+
+    @Test func aSavedTitleTakesTheIdItsDetailsGive() {
+        let saved = LibraryData(titles: [SavedTitle(title: ref("a"), addedAt: 3), SavedTitle(title: ref("tmdb:series:1"), addedAt: 2)])
+        let d = saved.adopting("tmdb:series:1", ref("tt1"))
+        #expect(d.titles == [SavedTitle(title: ref("a"), addedAt: 3), SavedTitle(title: ref("tt1"), addedAt: 2)])
+        // Saved under both: one entry stays.
+        #expect(saved.adopting("tmdb:series:1", ref("a")).titles.map(\.title.id) == ["a"])
+        #expect(saved.adopting("b", ref("tt1")) == saved)
+        #expect(saved.adopting("a", ref("a")) == saved)
+    }
+
+    @Test func aLibraryThatCannotBeReadYetIsNotWrittenOver() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = Library(dir: dir)
+        first.toggle(ref("a"))
+        first.flush()
+        let file = dir.appendingPathComponent("library.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        let later = Library(dir: dir)
+        #expect(!later.contains("a"))
+        later.touch(ref("b"))
+        later.flush()
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        // Readable again: what was saved is there, and changes are kept with it.
+        later.toggle(ref("c"))
+        later.flush()
+        #expect(Library(dir: dir).state.titles.map(\.title.id) == ["c", "a"])
+    }
+
     @Test func lastPlayedCountsFinishedEpisodes() throws {
         let d = with(data) { $0.progress["tt1:1:5"] = p(1_000, 2_000, watched: true, at: 50) }
         let last = try #require(d.lastPlayed("tt1"))

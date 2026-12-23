@@ -349,6 +349,14 @@ public struct TitleDetail: Sendable, Hashable {
             .map(\.element)
             .first { $0.season > season || ($0.season == season && $0.episode > episode) }
     }
+
+    /// [episodeAfter] when it can be played now: nil when it airs after [today], since it has
+    /// no sources yet. One with no date counts as out.
+    public func playableAfter(_ season: Int, _ episode: Int, today: String = Release.today()) -> EpisodeInfo? {
+        guard let e = episodeAfter(season, episode) else { return nil }
+        if let day = Release.date(e.released), day > today { return nil }
+        return e
+    }
 }
 
 /// Someone in a title's cast: their name, who they play, and a photo when there is one.

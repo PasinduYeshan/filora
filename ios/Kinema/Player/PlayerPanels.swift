@@ -177,7 +177,8 @@ struct PlayerSourceNote: View {
     }
 }
 
-/// After a movie, or the last episode there is, played to its end.
+/// After a movie or an episode played to its end. When there is a next episode (its card was
+/// turned away, or is off in Settings), that comes first.
 struct PlayerFinishedScreen: View {
     let model: PlayerModel
 
@@ -207,11 +208,18 @@ struct PlayerFinishedScreen: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(episode.map { "Finished \($0)" } ?? "Finished").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ok)
                     Text(target.title.name).font(.largeTitle.weight(.bold)).foregroundStyle(Palette.text).lineLimit(2)
-                    Text(episode != nil ? "That's every episode so far." : [target.title.year, "Marked as watched"].compactMap { $0 }.joined(separator: " · "))
+                    Text(episode != nil ? (model.next.map { "Next: \(playerEpisodeLabel($0.season, $0.episode) ?? "")" } ?? "That's every episode so far.") : [target.title.year, "Marked as watched"].compactMap { $0 }.joined(separator: " · "))
                         .foregroundStyle(Palette.muted)
                     HStack(spacing: Spacing.buttons) {
-                        Button(episode != nil ? "Back to the show" : "Back") { episode != nil ? model.toTitle() : model.exit() }
-                            .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                        if let next = model.next {
+                            Button("Next episode") { model.goNext(next, auto: true) }
+                                .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                            Button("Back to the show") { model.toTitle() }
+                                .buttonStyle(.bordered).tint(.white)
+                        } else {
+                            Button(episode != nil ? "Back to the show" : "Back") { episode != nil ? model.toTitle() : model.exit() }
+                                .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                        }
                         Button { model.watchAgain() } label: { Label("Watch again", systemImage: "arrow.counterclockwise") }
                             .buttonStyle(.bordered).tint(.white)
                     }

@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct KinemaApp: App {
     @State private var app = AppModel()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -10,6 +11,9 @@ struct KinemaApp: App {
                 .environment(app)
                 .preferredColorScheme(.dark)
                 .tint(Palette.accent)
+        }
+        .onChange(of: phase, initial: true) { _, now in
+            if now == .active { app.library.reread() }
         }
     }
 }

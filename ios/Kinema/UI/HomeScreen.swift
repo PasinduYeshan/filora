@@ -99,7 +99,10 @@ struct HomeScreen: View {
         }
         .task(id: wanted.map(\.id)) {
             for t in wanted where details[t.id] == nil {
-                if let d = try? await app.catalog.detail(t) { details[t.id] = d }
+                if let d = try? await app.catalog.detail(t) {
+                    details[t.id] = d
+                    app.library.adopt(t.id, d.ref)
+                }
             }
         }
         .task(id: watched.map(\.id)) {

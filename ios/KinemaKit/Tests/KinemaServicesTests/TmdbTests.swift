@@ -120,6 +120,16 @@ private struct Pair: Hashable {
         #expect(anime.query("with_genres") == "16")
     }
 
+    @Test func aTokenThatWorksAgainTurnsTmdbBackOn() async throws {
+        let tmdb = Tmdb(token: { "0123456789abcdef0123456789abcdef" }, base: server.url())
+        server.reply(401, "{}")
+        await #expect(throws: ProviderException.credentialRejected(service: "TMDB")) { try await tmdb.check() }
+        #expect(!tmdb.active)
+        server.reply(#"{"success":true}"#)
+        try await tmdb.check()
+        #expect(tmdb.active)
+    }
+
     @Test func aTokenTmdbTurnsDownLeavesItsRowsOutUntilTheTokenChanges() async throws {
         let current = Locked("0123456789abcdef0123456789abcdef")
         let tmdb = Tmdb(token: { current.current }, base: server.url())

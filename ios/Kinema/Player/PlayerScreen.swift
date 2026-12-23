@@ -41,7 +41,7 @@ struct PlayerScreen: View {
             model?.close()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { model?.backgrounded() }
+            if phase == .background { model?.backgrounded() } else if phase == .active { model?.foregrounded() }
         }
     }
 

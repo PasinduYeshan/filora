@@ -27,10 +27,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -55,8 +58,17 @@ private enum class Tab(val label: String, val icon: Int) {
 @Composable
 fun PhoneRoot(app: PhoneApp) {
     val nav = rememberNavController()
-    fun openTitle(ref: TitleRef) = nav.navigate(Routes.detail(Handoff.title(ref)))
-    fun openCategory(c: Category, kind: Kind?) = nav.navigate(Routes.category(Handoff.category(c), kind))
+    // A press opens one page: a second one that lands while that page is still coming in is dropped.
+    fun settled() = nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED
+    fun openTitle(ref: TitleRef) {
+        if (settled()) nav.navigate(Routes.detail(Handoff.title(ref)))
+    }
+    fun openCategory(c: Category, kind: Kind?) {
+        if (settled()) nav.navigate(Routes.category(Handoff.category(c), kind))
+    }
+    fun openSettings(route: String) {
+        if (settled()) nav.navigate(route)
+    }
     fun openSources(target: PlayTarget, fromStart: Boolean, from: String? = null, auto: Boolean = false, choose: Boolean = false) {
         val key = Handoff.target(target)
         if (auto) Handoff.autoPlay = key
@@ -64,16 +76,16 @@ fun PhoneRoot(app: PhoneApp) {
         nav.navigate(Routes.sources(key, fromStart)) { from?.let { popUpTo(it) { inclusive = true } } }
     }
 
-    CompositionLocalProvider(LocalOpenSettings provides { page -> nav.navigate(Routes.settings(page)) }) {
+    CompositionLocalProvider(LocalOpenSettings provides { page -> openSettings(Routes.settings(page)) }) {
         NavHost(nav, startDestination = Routes.TABS, modifier = Modifier.fillMaxSize().background(Palette.background)) {
             composable(Routes.TABS) {
-                Tabs(app, ::openTitle, { openSources(it, fromStart = false) }, ::openCategory, onSettings = { nav.navigate(Routes.SETTINGS) })
+                Tabs(app, ::openTitle, { if (settled()) openSources(it, fromStart = false) }, ::openCategory, onSettings = { openSettings(Routes.SETTINGS) })
             }
-            composable(Routes.SETTINGS) {
-                SettingsScreen(app, onBack = { nav.popBackStack() })
+            composable(Routes.SETTINGS) { entry ->
+                SettingsScreen(app, onBack = { nav.leave(entry) })
             }
             composable(Routes.SETTINGS_PAGE) { entry ->
-                SettingsScreen(app, onBack = { nav.popBackStack() }, startOn = entry.arguments?.getString("page"))
+                SettingsScreen(app, onBack = { nav.leave(entry) }, startOn = entry.arguments?.getString("page"))
             }
             composable(Routes.DETAIL) { entry ->
                 val ref = entry.arguments?.getString("key")?.let(Handoff::title)
@@ -84,9 +96,9 @@ fun PhoneRoot(app: PhoneApp) {
                 TitleScreen(
                     app,
                     ref,
-                    onBack = { nav.popBackStack() },
-                    onPlay = { target, fromStart -> openSources(target, fromStart) },
-                    onChoose = { target -> openSources(target, fromStart = false, choose = true) },
+                    onBack = { nav.leave(entry) },
+                    onPlay = { target, fromStart -> if (settled()) openSources(target, fromStart) },
+                    onChoose = { target -> if (settled()) openSources(target, fromStart = false, choose = true) },
                     onOpenTitle = ::openTitle,
                 )
             }
@@ -103,15 +115,15 @@ fun PhoneRoot(app: PhoneApp) {
                 val choose = rememberSaveable { (Handoff.choose == key).also { if (it) Handoff.choose = null } }
                 val switched = remember { Handoff.switched?.takeIf { it.key == key }?.also { Handoff.switched = null } }
                 val heading = listOfNotNull(target.title.name, episodeLabel(target.season, target.episode)).joinToString(" · ")
-                Page(heading, onBack = { nav.popBackStack() }) { SourcesScreen(
+                Page(heading, onBack = { nav.leave(entry) }) { SourcesScreen(
                     app,
                     target,
                     onPlay = { request ->
                         // The player takes the list's place; leaving it for other sources opens the list again.
-                        nav.navigate(Routes.player(Handoff.play(request))) { popUpTo(Routes.SOURCES) { inclusive = true } }
+                        if (nav.shows(entry)) nav.navigate(Routes.player(Handoff.play(request))) { popUpTo(Routes.SOURCES) { inclusive = true } }
                     },
-                    onSettings = { nav.navigate(Routes.settings("debrid")) },
-                    onBack = { nav.popBackStack() },
+                    onSettings = { openSettings(Routes.settings("debrid")) },
+                    onBack = { nav.leave(entry) },
                     autoPlay = auto,
                     fromStart = fromStart,
                     switched = switched,
@@ -125,16 +137,22 @@ fun PhoneRoot(app: PhoneApp) {
                     Gone(nav)
                     return@composable
                 }
+                val before = remember { request.target.let { app.library.progress(it.title.id, it.season, it.episode) } }
                 DisposableEffect(key) { onDispose { if (nav.currentBackStackEntry?.id != entry.id) Handoff.dropPlay(key) } }
                 PlayerScreen(
                     app,
                     request,
-                    onExit = { nav.popBackStack() },
-                    onNext = { next, auto -> openSources(next, fromStart = true, from = Routes.PLAYER, auto = auto) },
+                    onExit = { nav.leave(entry) },
+                    // One stopped part way resumes there, as when it is opened from its page.
+                    onNext = { next, auto -> if (nav.shows(entry)) openSources(next, fromStart = false, from = Routes.PLAYER, auto = auto) },
                     onSources = { stream, failed, failedKeys ->
-                        val targetKey = Handoff.target(request.target)
-                        Handoff.switched = Switched(targetKey, streamKey(stream), failed, failedKeys)
-                        nav.navigate(Routes.sources(targetKey, request.fromStart)) { popUpTo(Routes.PLAYER) { inclusive = true } }
+                        if (nav.shows(entry)) {
+                            val targetKey = Handoff.target(request.target)
+                            Handoff.switched = Switched(targetKey, streamKey(stream), failed, failedKeys)
+                            // Play from beginning holds until some of it has played; then the next source carries on.
+                            val now = request.target.let { app.library.progress(it.title.id, it.season, it.episode) }
+                            nav.navigate(Routes.sources(targetKey, request.fromStart && now == before)) { popUpTo(Routes.PLAYER) { inclusive = true } }
+                        }
                     },
                 )
             }
@@ -145,12 +163,20 @@ fun PhoneRoot(app: PhoneApp) {
                     return@composable
                 }
                 val kind = entry.arguments?.getString("kind")?.let { k -> Kind.entries.firstOrNull { it.name == k } }
-                Page(category.label, onBack = { nav.popBackStack() }) {
+                Page(category.label, onBack = { nav.leave(entry) }) {
                     CategoryScreen(app, category, kind, ::openTitle)
                 }
             }
         }
     }
+}
+
+/** Whether [entry] is the page on show: one being left still takes presses while it moves away. */
+private fun NavHostController.shows(entry: NavBackStackEntry) = currentBackStackEntry?.id == entry.id
+
+/** Goes back from [entry], once. */
+private fun NavHostController.leave(entry: NavBackStackEntry) {
+    if (shows(entry)) popBackStack()
 }
 
 /** Opens one settings page by name, such as "catalog", from anywhere under [PhoneRoot]. */
@@ -184,6 +210,8 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
 @Composable
 private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Unit, openCategory: (Category, Kind?) -> Unit, onSettings: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    // Each tab keeps its filters, search and place while you move between tabs.
+    val tabState = rememberSaveableStateHolder()
     val homeList = rememberLazyListState()
     val movieList = rememberLazyListState()
     val showList = rememberLazyListState()
@@ -220,12 +248,15 @@ private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> 
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            when (tab) {
-                Tab.Home -> HomeScreen(app, open, play, openCategory, homeList)
-                Tab.Movies -> BrowseScreen(app, Kind.Movie, open, movieList)
-                Tab.Shows -> BrowseScreen(app, Kind.Series, open, showList)
-                Tab.Watchlist -> WatchlistScreen(app, open, onBrowse = { tab = Tab.Movies })
-                Tab.Search -> Box(Modifier.fillMaxSize().statusBarsPadding()) { SearchScreen(app, open, openCategory) }
+            val shown = tab
+            tabState.SaveableStateProvider(shown) {
+                when (shown) {
+                    Tab.Home -> HomeScreen(app, open, play, openCategory, homeList)
+                    Tab.Movies -> BrowseScreen(app, Kind.Movie, open, movieList)
+                    Tab.Shows -> BrowseScreen(app, Kind.Series, open, showList)
+                    Tab.Watchlist -> WatchlistScreen(app, open, onBrowse = { tab = Tab.Movies })
+                    Tab.Search -> Box(Modifier.fillMaxSize().statusBarsPadding()) { SearchScreen(app, open, openCategory) }
+                }
             }
         }
     }

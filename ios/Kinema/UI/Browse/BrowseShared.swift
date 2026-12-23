@@ -25,9 +25,12 @@ struct WatchlistMenu: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let saved = app.library.state.titles.contains { $0.title.id == title.id }
+        let titles = app.library.state.titles
+        // Saved under the ID its details give, as the title's page saves it.
+        let entry = titles.contains { $0.title.id == title.id } ? title : app.catalog.resolved(title)
+        let saved = titles.contains { $0.title.id == entry.id }
         Button {
-            app.library.toggle(title)
+            app.library.toggle(entry)
         } label: {
             Label(saved ? "Remove from Watchlist" : "Add to Watchlist", systemImage: saved ? "bookmark.slash" : "bookmark")
         }
@@ -283,9 +286,12 @@ struct TitleGrid: View {
             guard !Task.isCancelled else { return }
             if loaded == 0 { onTotal(page.total) }
             var seen = Set((items ?? []).map(\.id))
-            items = (items ?? []) + page.items.filter { seen.insert($0.id).inserted }
+            let new = page.items.filter { seen.insert($0.id).inserted }
+            items = (items ?? []) + new
             more = page.more && !page.items.isEmpty
             loaded += 1
+            // Only titles already listed: no new last card will ask for the page after it.
+            if new.isEmpty && more { wanted = max(wanted, loaded + 1) }
         }
     }
 }

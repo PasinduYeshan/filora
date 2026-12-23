@@ -321,7 +321,7 @@ fun SourcesScreen(
     // flash up on the way to the player. Back while it prepares shows the list.
     val startsAlone = autoPlay || (!listOnly && (prefs.playMode.maxResolution != null || prefs.playMode == PlayMode.Account))
     var decided by remember { mutableStateOf(false) }
-    val starting = startsAlone && (!decided || (autoPick != null && (preparing != null || handedOff)))
+    val starting = startsAlone && loadError == null && (!decided || (autoPick != null && (preparing != null || handedOff)))
     LaunchedEffect(streams, ready) {
         val all = streams ?: return@LaunchedEffect
         if (autoStarted || accountMiss) return@LaunchedEffect

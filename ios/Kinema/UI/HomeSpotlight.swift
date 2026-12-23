@@ -192,8 +192,10 @@ private struct SpotlightPage: View {
                     .background(Palette.text, in: Capsule())
             }
             .buttonStyle(PressStyle())
-            let saved = library.titles.contains { $0.title.id == title.id }
-            RoundButton(systemImage: saved ? "checkmark" : "plus", label: saved ? "In watchlist" : "Add to watchlist") { app.library.toggle(title) }
+            // Saved under the ID its details give, as the title's page saves it.
+            let entry = library.titles.contains { $0.title.id == title.id } ? title : app.catalog.resolved(title)
+            let saved = library.titles.contains { $0.title.id == entry.id }
+            RoundButton(systemImage: saved ? "checkmark" : "plus", label: saved ? "In watchlist" : "Add to watchlist") { app.library.toggle(entry) }
             RoundButton(systemImage: "info", label: title.kind == .series ? "Episodes and details" : "Details") { app.openTitle(title) }
         }
     }

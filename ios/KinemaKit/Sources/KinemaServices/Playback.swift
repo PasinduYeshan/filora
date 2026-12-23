@@ -151,9 +151,9 @@ public final class Playback: Sendable {
             let url: String
             do {
                 url = try await debrid.resolve(prepared, file: file)
-            } catch ProviderException.fileNotFound {
+            } catch let e as ProviderException where e.dropsTheJob {
                 cache.forget(debrid.name, stream.infoHash)
-                if !reused { throw ProviderException.fileNotFound(service: debrid.name) }
+                if !reused { throw e }
                 // A reused job can't serve this file: prepare once more and match by path and size.
                 prepared = try await debrid.prepare(stream.infoHash)
                 cache.putJob(prepared, at: scope)
@@ -200,6 +200,16 @@ extension DebridService {
         case .realDebrid: return .realDebrid
         case .allDebrid: return .allDebrid
         case .torBox: return .torBox
+        }
+    }
+}
+
+private extension ProviderException {
+    /** An account that dropped the torrent answers with an error of its own as often as with "no such file". */
+    var dropsTheJob: Bool {
+        switch self {
+        case .fileNotFound, .service: return true
+        default: return false
         }
     }
 }

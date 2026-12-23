@@ -314,6 +314,7 @@ fun KinemaRoot(
             // Held for this screen's life: the link is dropped on exit, and the screen must
             // not redraw as "expired" while it closes.
             val request = remember(key) { key?.let(Handoff::play) }
+            val before = remember(key) { request?.target?.let { app.library.progress(it.title.id, it.season, it.episode) } }
             // Leaving the player for the title's page: the one under it when Play was pressed
             // there, else in place of the Resume screen (or on top of whatever was under it).
             // The player is left once: a second press that lands while it goes would act on
@@ -361,6 +362,9 @@ fun KinemaRoot(
                     if (nav.shows(entry)) {
                         val target = Handoff.target(request.target)
                         Handoff.switched = Switched(target, streamKey(stream), failed, failedKeys)
+                        // Play from beginning holds until some of it has played; then the next source carries on.
+                        val now = request.target.let { app.library.progress(it.title.id, it.season, it.episode) }
+                        if (request.fromStart && now == before) Handoff.fromStart = target
                         leaveFor(request.target.title, Routes.sources(target))
                     }
                 },

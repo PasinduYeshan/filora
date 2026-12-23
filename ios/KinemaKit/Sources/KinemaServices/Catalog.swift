@@ -22,9 +22,44 @@ public final class Catalog: Sendable {
     private let settings: Settings
     private let cinemeta: Cinemeta
     private let tmdb: Tmdb
-    // Each title's page, kept for the last titles opened or rested on, so a long
-    // session of browsing doesn't keep every title it passed over.
-    private let details = BoundedCache<String, TitleDetail>(max: Catalog.TITLES_KEPT)
+    /**
+     * What is kept of titles, and the providers it was read from. Each cache holds the last
+     * titles opened or rested on, so a long session of browsing doesn't keep every title it
+     * passed over.
+     */
+    private final class Kept: Sendable {
+        let from: [String]
+        let at: Int
+        let details = BoundedCache<String, TitleDetail>(max: Catalog.TITLES_KEPT)
+        let partial = BoundedCache<String, Partial>(max: Catalog.TITLES_KEPT)
+        let casts = BoundedCache<String, [CastMember]>(max: Catalog.TITLES_KEPT)
+        let similars = BoundedCache<String, [TitleRef]>(max: Catalog.TITLES_KEPT)
+        let collections = BoundedCache<Int, [TitleRef]>(max: Catalog.TITLES_KEPT)
+
+        init(from: [String], at: Int) {
+            self.from = from
+            self.at = at
+        }
+    }
+
+    private let keptNow = Locked(Kept(from: [], at: 0))
+
+    /**
+     * A new provider order, or a key added, taken away or turned down, starts afresh: a
+     * title read before then would lack what the providers now in use add to it. So does
+     * [KEPT_TTL_MS], or an app left open for days would never list a new episode.
+     */
+    private var kept: Kept {
+        let from = ordered().map(\.name)
+        let now = uptimeMs()
+        return keptNow.withLock { k in
+            if k.from != from || now - k.at >= Self.KEPT_TTL_MS { k = Kept(from: from, at: now) }
+            return k
+        }
+    }
+
+    private var details: BoundedCache<String, TitleDetail> { kept.details }
+    private var partial: BoundedCache<String, Partial> { kept.partial }
 
     public init(settings: Settings, secrets: SecretStore, cinemeta: Cinemeta = Cinemeta(), tmdbBase: String? = nil) {
         self.settings = settings
@@ -69,15 +104,17 @@ public final class Catalog: Sendable {
 
     /** The cached row, if it is still fresh. Lets a screen draw it on the first frame. */
     public func cachedRow(_ kind: Kind, genre: Genre? = nil) -> [TitleRef]? {
-        fresh(rows[rowKey(kind, genre)], Self.ROW_TTL_MS)
+        fresh(rows[rowKey(primaryName, kind, genre)], Self.ROW_TTL_MS)
     }
 
     /** Popular titles, or popular titles of one genre. */
     public func row(_ kind: Kind, genre: Genre? = nil) async throws -> [TitleRef] {
         if let cached = cachedRow(kind, genre: genre) { return cached }
         let primary = ordered().first ?? cinemeta
+        // Kept under the provider asked, even if the order changes while it loads.
+        let key = rowKey(primary.name, kind, genre)
         let list = out(genre == nil ? try await primary.popular(kind: kind, page: 1) : try await primary.genre(kind: kind, genre: genre!))
-        rows[rowKey(kind, genre)] = Stamped(at: uptimeMs(), value: list)
+        rows[key] = Stamped(at: uptimeMs(), value: list)
         return list
     }
 
@@ -87,7 +124,7 @@ public final class Catalog: Sendable {
         return list.filter { !Release.notOutYet($0, today) }
     }
 
-    private func rowKey(_ kind: Kind, _ genre: Genre?) -> String { "\(primaryName)|\(kind.name)|\(genre?.name ?? "popular")" }
+    private func rowKey(_ provider: String, _ kind: Kind, _ genre: Genre?) -> String { "\(provider)|\(kind.name)|\(genre?.name ?? "popular")" }
 
     /** The provider that gives [listing]: the primary if it can, else the first other active one. Nil hides the row. */
     public func listingSource(_ listing: Listing) -> String? { ordered().first { $0.offers(listing) }?.name }
@@ -256,20 +293,21 @@ public final class Catalog: Sendable {
     /** The last few searches, so going back to the results doesn't search again. */
     private let searches = BoundedCache<String, Stamped<SearchResults>>(max: 12)
 
-    private func searchKey(_ query: String) -> String { "\(primaryName)|\(query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())" }
+    private func searchKey(_ provider: String, _ query: String) -> String { "\(provider)|\(query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())" }
 
     public func cachedSearch(_ query: String) -> SearchResults? {
-        fresh(searches[searchKey(query)], Self.SEARCH_TTL_MS)
+        fresh(searches[searchKey(primaryName, query)], Self.SEARCH_TTL_MS)
     }
 
     /** Searches movies and series in parallel on the primary provider. */
     public func search(_ query: String) async throws -> SearchResults {
         if let cached = cachedSearch(query) { return cached }
         let primary = ordered().first ?? cinemeta
+        let key = searchKey(primary.name, query)
         async let movies = primary.search(kind: .movie, query: query)
         async let series = primary.search(kind: .series, query: query)
         let result = SearchResults(movies: try await movies, series: try await series)
-        searches[searchKey(query)] = Stamped(at: uptimeMs(), value: result)
+        searches[key] = Stamped(at: uptimeMs(), value: result)
         return result
     }
 
@@ -277,6 +315,12 @@ public final class Catalog: Sendable {
     public func knownDetail(_ ref: TitleRef) -> TitleDetail? {
         details[ref.id] ?? loads.withLock { $0[ref.id] }?.partial.current
     }
+
+    /**
+     * [ref] as its loaded page names it: a TMDB title takes its IMDb ID once its details are
+     * in. The watchlist and progress go by that ID.
+     */
+    public func resolved(_ ref: TitleRef) -> TitleRef { knownDetail(ref)?.ref ?? ref }
 
     /** True once [detail] would return at once. */
     public func hasDetail(_ ref: TitleRef) -> Bool { details.containsKey(ref.id) }
@@ -341,7 +385,6 @@ public final class Catalog: Sendable {
         }
     }
 
-    private let partial = BoundedCache<String, Partial>(max: Catalog.TITLES_KEPT)
     private let partialGates = BoundedCache<String, AsyncMutex>(max: Catalog.TITLES_KEPT)
 
     /**
@@ -446,6 +489,8 @@ public final class Catalog: Sendable {
     }
 
     private func merged(_ ref: TitleRef, _ first: @Sendable (TitleDetail) -> Void) async throws -> TitleDetail {
+        // Kept with the providers it was asked of, even if they change while it loads.
+        let details = details
         let merged = try await mergeDetail(orderedOrCinemeta(), ref, primaryName: primaryName, first: first)
         // A show whose episodes didn't load is not kept, so opening it again asks again.
         if merged.ref.kind != .series || !merged.episodes.isEmpty {
@@ -460,12 +505,9 @@ public final class Catalog: Sendable {
     /** Whether cast and More like this can be shown: they come from TMDB. */
     public var extrasActive: Bool { tmdb.active }
 
-    private let casts = BoundedCache<String, [CastMember]>(max: Catalog.TITLES_KEPT)
-    private let similars = BoundedCache<String, [TitleRef]>(max: Catalog.TITLES_KEPT)
-    private let collections = BoundedCache<Int, [TitleRef]>(max: Catalog.TITLES_KEPT)
-
     /** A collection's films in release order, loaded the first time they are asked for. */
     public func collection(_ c: FilmCollection) async throws -> [TitleRef] {
+        let collections = kept.collections
         if let known = collections[c.id] { return known }
         let list = try await tmdb.collection(c.id)
         collections[c.id] = list
@@ -474,6 +516,7 @@ public final class Catalog: Sendable {
 
     /** The main cast, loaded the first time it is asked for and kept for recent titles. */
     public func cast(_ ref: TitleRef) async throws -> [CastMember] {
+        let casts = kept.casts
         if let known = casts[ref.id] { return known }
         let list = try await tmdb.cast(ref)
         casts[ref.id] = list
@@ -482,6 +525,7 @@ public final class Catalog: Sendable {
 
     /** Titles like this one, loaded the first time they are asked for and kept for recent titles. */
     public func similar(_ ref: TitleRef) async throws -> [TitleRef] {
+        let similars = kept.similars
         if let known = similars[ref.id] { return known }
         let list = try await tmdb.similar(ref)
         similars[ref.id] = list
@@ -490,6 +534,8 @@ public final class Catalog: Sendable {
 
     public static let ROW_TTL_MS = 30 * 60 * 1000
     public static let SEARCH_TTL_MS = 10 * 60 * 1000
+    /** How long titles' details are kept before they are asked for again. */
+    public static let KEPT_TTL_MS = 6 * 60 * 60 * 1000
     /** Titles whose details stay in memory. */
     public static let TITLES_KEPT = 60
     /** Browse rows and category pages that stay in memory: every row of Home, Shows and Movies, and more. */

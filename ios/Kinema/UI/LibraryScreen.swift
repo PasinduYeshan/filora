@@ -67,7 +67,10 @@ struct LibraryScreen: View {
         .onAppear { now = Int(Date().timeIntervalSince1970 * 1000) }
         .task(id: saved.filter { $0.kind == .series }.map(\.id)) {
             for t in saved where t.kind == .series && details[t.id] == nil {
-                if let d = try? await app.catalog.detail(t) { details[t.id] = d }
+                if let d = try? await app.catalog.detail(t) {
+                    details[t.id] = d
+                    app.library.adopt(t.id, d.ref)
+                }
             }
         }
         .confirmationDialog("Clear watch history?", isPresented: $confirmClear, titleVisibility: .visible) {

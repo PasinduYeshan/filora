@@ -184,6 +184,13 @@ data class TitleDetail(
             .sortedWith(compareBy({ it.season }, { it.episode }))
             .firstOrNull { it.season > season || (it.season == season && it.episode > episode) }
     }
+
+    /**
+     * [episodeAfter] when it can be played now: null when it airs after [today], since it has
+     * no sources yet. One with no date counts as out.
+     */
+    fun playableAfter(season: Int, episode: Int, today: String = Release.today()): EpisodeInfo? =
+        episodeAfter(season, episode)?.takeUnless { e -> Release.date(e.released)?.let { it > today } == true }
 }
 
 /** A film series on TMDB: its ID and name, and which of its films the page is for (its TMDB ID). */

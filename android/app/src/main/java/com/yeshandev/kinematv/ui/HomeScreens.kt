@@ -198,7 +198,7 @@ fun HomeScreen(
     LaunchedEffect(wanted.map { it.id }) {
         for (t in wanted) {
             if (t.id in details) continue
-            try { details[t.id] = app.catalog.detail(t) } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
+            try { details[t.id] = app.catalog.detail(t).also { app.library.adopt(t.id, it.ref) } } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
         }
     }
     // Saved titles already in Up next are left out of Watchlist, so a title shows once.
@@ -583,7 +583,10 @@ fun LibraryScreen(app: KinemaApp, open: (TitleRef) -> Unit, onBrowse: () -> Unit
     LaunchedEffect(seriesIds) {
         for (t in saved) {
             if (t.kind != Kind.Series || t.id in details) continue
-            runCatching { app.catalog.detail(t) }.getOrNull()?.let { details[t.id] = it }
+            runCatching { app.catalog.detail(t) }.getOrNull()?.let {
+                details[t.id] = it
+                app.library.adopt(t.id, it.ref)
+            }
         }
     }
     val now = remember { System.currentTimeMillis() }
