@@ -75,8 +75,8 @@
             <p>The TV app needs the remote and ignores taps, so a phone needs <code>filora-phone.apk</code>. On the phone, open <i>github.com/PasinduYeshan/filora/releases/latest/download/filora-phone.apk</i>, let your browser install apps when Android asks, and open the file. It needs Android 7.0 or later. There is no QR code there: paste your keys straight into <b>Settings › Debrid account</b>, behind the gear in the top corner. Its library is its own, apart from the TV's.</p>
           </li>
           <li id="ipad">
-            <h3>On an iPad</h3>
-            <p>Download <code>filora-ipad-1.1.0.ipa</code> from the <a href="https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.1.0">iPad release</a> and install it with <a href="https://altstore.io">AltStore</a> or <a href="https://sideloadly.io">Sideloadly</a> on a Mac or PC. They sign the app with your own Apple ID, so nobody else holds it. With a free Apple ID the app has to be signed again every 7 days (AltStore can do it by itself); a paid developer account lasts a year. With a Mac and Xcode, <code>scripts/ios-install.sh</code> from the source builds, signs and installs it in one step; the <a href="https://github.com/PasinduYeshan/filora#on-ipad-and-iphone">README</a> says how. The iPad needs iPadOS 18 or later. There is no QR code there: paste your keys straight into <b>Settings</b>, behind the gear in the top corner, which shows a dot until a debrid account is added.</p>
+            <h3>On an iPad or iPhone</h3>
+            <p>Download <code>filora-ios-1.2.0.ipa</code> from the <a href="https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.2.0">iPad and iPhone release</a> and install it with <a href="https://altstore.io">AltStore</a> or <a href="https://sideloadly.io">Sideloadly</a> on a Mac or PC. They sign the app with your own Apple ID, so nobody else holds it. With a free Apple ID the app has to be signed again every 7 days (AltStore can do it by itself); a paid developer account lasts a year. With a Mac and Xcode, <code>scripts/ios-install.sh</code> from the source builds, signs and installs it in one step; the <a href="https://github.com/PasinduYeshan/filora#on-ipad-and-iphone">README</a> says how. It needs iPadOS or iOS 18 or later. There is no QR code there: paste your keys straight into <b>Settings</b>, behind the gear in the top corner, which shows a dot until a debrid account is added.</p>
           </li>
           <li>
             <h3>Add your debrid key from your phone</h3>
@@ -104,8 +104,8 @@
         <ol class="do">
           <li>
             <h3>Start on Home</h3>
-            <p>Continue watching and your Watchlist come first. Below them, <i>Browse by category</i>, titles like the last one you watched, and rows for the genres you watch most. Shows and Movies have their own tabs.</p>
-            <div class="tv"><div class="screen"><img src="/img/home-categories.webp" width="1600" height="900" loading="lazy" alt="Home with a Browse by category row of tinted tiles (Action, Comedy, Drama, Crime, Thriller, Sci-fi) above Trending shows"></div></div>
+            <p>The <i>Spotlight</i> at the top shows one title at a time; press <span class="key">OK</span> on <i>Play</i> to start it from there, or <span class="key">▶</span> past the last button for the next one. Below it, <i>Up next</i> has what you're watching, then come new episodes, your Watchlist, <i>Browse by category</i> and rows for the genres you watch most. Shows and Movies have their own tabs.</p>
+            <div class="tv"><div class="screen"><img src="/img/home-spotlight.webp" width="1600" height="900" loading="lazy" alt="Home on the TV: the Spotlight with From across the screen, Pick up where you left off, S2 E7, Belly of the Beast, 47 min left, Resume S2 E7 focused with Watchlist, Details and Next beside it, and Up next below"></div></div>
           </li>
           <li>
             <h3>Search as you type</h3>
@@ -138,7 +138,7 @@
         <ol class="do">
           <li>
             <h3>Read the title page</h3>
-            <p>The violet button plays: it says <i>Continue S2 E7</i>, <i>Resume</i> or <i>Play</i>. The round buttons beside it say their name when focused.</p>
+            <p>The first button plays: it says <i>Continue S2 E7</i>, <i>Resume</i> or <i>Play</i>. The round buttons beside it say their name when focused.</p>
             <ul class="rbtns" aria-label="Title page buttons">
               <li class="play"><span class="ring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>Play</span>Continue, Resume or Play</li>
               <li><span class="ring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 8 5 4-5 4Z"/></svg></span>Trailer</li>
@@ -148,7 +148,7 @@
               <li><span class="ring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="16" rx="1"/><rect x="14" y="4" width="6" height="16" rx="1"/></svg></span>More like this</li>
               <li><span class="ring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span>About</li>
             </ul>
-            <div class="tv"><div class="screen"><img src="/img/title-movie.webp" width="1600" height="900" loading="lazy" alt="The Matrix's page: 1999, 136 min, TMDB 8.3, its story, Play in violet, and round buttons with Trailer focused and named"></div></div>
+            <div class="tv"><div class="screen"><img src="/img/title-movie.webp" width="1600" height="900" loading="lazy" alt="Dune: Part Two's page: 2024, 167 min, IMDb 8.4, its story, 1 h 48 min left, Resume focused, and round buttons for Watchlist, Mark watched and About"></div></div>
             <p>Cast and More like this need TMDB; the trailer opens in the YouTube app and Back returns here. For a show, pick a season tab and an episode in the row under it; <span class="key hold">OK</span> on an episode marks it watched or not.</p>
           </li>
           <li>

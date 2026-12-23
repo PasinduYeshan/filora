@@ -1,5 +1,5 @@
 name: iPad release
-# Builds the iPad app and publishes it as a GitHub release when an iPad version tag
+# Builds the iPad and iPhone app and publishes it as a GitHub release when an iPad version tag
 # (ipad-v1.2.3) is pushed. The tag must match MARKETING_VERSION in ios/project.yml,
 # and the annotated tag's message becomes the release notes.
 #
@@ -53,9 +53,9 @@ jobs:
         run: |
           mkdir -p dist/Payload
           cp -R ios/build/dd/Build/Products/Release-iphoneos/Kinema.app dist/Payload/
-          (cd dist && zip -qry "filora-ipad-$VERSION.ipa" Payload && rm -rf Payload)
-          (cd dist && shasum -a 256 "filora-ipad-$VERSION.ipa" > "filora-ipad-$VERSION.ipa.sha256")
-          cat "dist/filora-ipad-$VERSION.ipa.sha256"
+          (cd dist && zip -qry "filora-ios-$VERSION.ipa" Payload && rm -rf Payload)
+          (cd dist && shasum -a 256 "filora-ios-$VERSION.ipa" > "filora-ios-$VERSION.ipa.sha256")
+          cat "dist/filora-ios-$VERSION.ipa.sha256"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,8 +65,8 @@ jobs:
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" \
-            "dist/filora-ipad-$VERSION.ipa" "dist/filora-ipad-$VERSION.ipa.sha256" \
-            --title "Filora for iPad $VERSION" \
+            "dist/filora-ios-$VERSION.ipa" "dist/filora-ios-$VERSION.ipa.sha256" \
+            --title "Filora for iPad and iPhone $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             --latest=false \
             --verify-tag

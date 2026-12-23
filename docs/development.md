@@ -95,6 +95,6 @@ has no focus handling to keep.
   what changed for viewers and use the same GIFs.
 - Releases come from annotated tags on `main`: `vX.Y.Z` (matching `filoraVersionName` in `android/gradle.properties`)
   publishes the TV and phone APKs, `ipad-vX.Y.Z` (matching `MARKETING_VERSION`) an unsigned
-  iPad `.ipa` that is never marked latest. Each tag's message is its notes.
+  iPad and iPhone `.ipa` that is never marked latest. Each tag's message is its notes.
 - The site describes the app, not how it was tested: no device names or test
   notes.
