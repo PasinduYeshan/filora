@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import com.yeshandev.kinematv.model.PlayTarget
@@ -17,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -121,7 +123,10 @@ fun Spotlight(
         delay(SPOTLIGHT_ADVANCE_MS)
         pager.animateScrollToPage((pager.currentPage + 1) % picks.size)
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(0.8f)) {
+    // Upright, the width sets the height; on its side, it stays within the screen.
+    val screen = LocalConfiguration.current
+    val height = minOf(screen.screenWidthDp * 1.25f, maxOf(screen.screenHeightDp * 0.85f, 340f)).dp
+    Box(Modifier.fillMaxWidth().height(height)) {
         HorizontalPager(pager, modifier = Modifier.fillMaxSize()) { page ->
             SpotlightPage(picks[page], details[picks[page].title.id], library, open, play, onToggleWatchlist)
         }
@@ -153,8 +158,12 @@ private fun SpotlightPage(
     val resume = library.resumePoint(title.id)
     Box(Modifier.fillMaxSize().background(Palette.background).clickable { open(title) }) {
         val image = detail?.background ?: title.poster
-        if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Palette.background.copy(alpha = 0.35f), 0.2f to Color.Transparent, 0.42f to Color.Transparent, 0.82f to Palette.background.copy(alpha = 0.92f), 1f to Palette.background)))
+        // The backdrop across the top, at most 4:3 so its sides are kept, fading into the page below.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val art = Modifier.fillMaxWidth().height(minOf(maxHeight, maxWidth * 0.75f))
+            if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = art)
+            Box(art.background(Brush.verticalGradient(0f to Palette.background.copy(alpha = 0.35f), 0.2f to Color.Transparent, 0.45f to Color.Transparent, 1f to Palette.background)))
+        }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
