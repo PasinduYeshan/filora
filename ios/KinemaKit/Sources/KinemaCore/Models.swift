@@ -223,7 +223,7 @@ public struct TitleRef: Sendable, Hashable, Codable {
     public var released: String?
     /// The score the list gave (IMDb from Cinemeta, TMDB's own from TMDB). Not saved.
     public var score: Score?
-    /// A wide still from the list (TMDB), for a category's tile. Not saved.
+    /// A wide still from the list, for a category's tile. Not saved.
     public var backdrop: String?
 
     public init(

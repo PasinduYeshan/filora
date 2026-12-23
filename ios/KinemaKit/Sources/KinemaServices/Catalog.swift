@@ -234,7 +234,7 @@ public final class Catalog: Sendable {
 
     /**
      * A wide still for [category]'s tile: the first popular title that has one not in [taken],
-     * from the same list the tile opens. Nil when no list has one (Cinemeta gives none).
+     * from the same list the tile opens. Nil when no list has one.
      */
     public func categoryArt(_ category: KinemaCore.Category, taken: Set<String>) async -> String? {
         let filters = Filters.of(category)

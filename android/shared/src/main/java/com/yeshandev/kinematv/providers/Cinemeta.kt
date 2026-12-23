@@ -108,7 +108,7 @@ class Cinemeta(private val base: HttpUrl = "https://v3-cinemeta.strem.io/".toHtt
         )
     }
 
-    private fun parseMetas(body: kotlinx.serialization.json.JsonElement, kind: Kind): List<TitleRef> {
+    internal fun parseMetas(body: kotlinx.serialization.json.JsonElement, kind: Kind): List<TitleRef> {
         val metas = body["metas"].arr() ?: throw ProviderException.Malformed(name)
         // Kinema rejects a whole page for one bad row; here a bad row is only
         // left out, since these are display-only cards.
@@ -123,6 +123,7 @@ class Cinemeta(private val base: HttpUrl = "https://v3-cinemeta.strem.io/".toHtt
                 year = m["releaseInfo"].text(),
                 released = m["released"].text(),
                 score = m["imdbRating"].text()?.toDoubleOrNull()?.takeIf { it > 0 && it <= 10 }?.let { Score(it, "IMDb") },
+                backdrop = imageUrl(m["background"].str()),
             )
         }.distinctBy { it.id }
     }

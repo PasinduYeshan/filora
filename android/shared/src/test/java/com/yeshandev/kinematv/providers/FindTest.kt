@@ -106,6 +106,13 @@ class FindTest {
     }
 
     @Test
+    fun cinemetasListsCarryAWideStillForTheCategoryTiles() {
+        val body = kotlinx.serialization.json.Json.parseToJsonElement("""{"metas":[{"id":"tt1160419","type":"movie","name":"Dune","background":"https://images.metahub.space/background/medium/tt1160419/img"},{"id":"tt0000002","type":"movie","name":"Plain"}]}""")
+        val titles = Cinemeta().parseMetas(body, Kind.Movie)
+        assertEquals(listOf("https://images.metahub.space/background/medium/tt1160419/img", null), titles.map { it.backdrop })
+    }
+
+    @Test
     fun cinemetaListsAGenreOrEverythingByPopularityOnly() {
         // Its client only talks to Cinemeta's own HTTPS hosts, so only what it can list is checked here.
         val cinemeta = Cinemeta()

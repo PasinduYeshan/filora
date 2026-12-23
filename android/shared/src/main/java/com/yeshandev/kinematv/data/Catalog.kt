@@ -184,7 +184,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     /** One page of [kind] narrowed by [filters]; an empty last page when no provider can list it. */
     /**
      * A wide still for [category]'s tile: the first popular title that has one not in [taken],
-     * from the same list the tile opens. Null when no list has one (Cinemeta gives none).
+     * from the same list the tile opens. Null when no list has one.
      */
     suspend fun categoryArt(category: Category, taken: Set<String>): String? {
         val filters = Filters.of(category)
