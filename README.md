@@ -225,9 +225,12 @@ your Apple ID in Xcode › Settings › Accounts, then run:
 
 ```sh
 brew install xcodegen
-scripts/ipad-install.sh --bundle-id com.yourname.filora            # iPad
-scripts/ipad-install.sh --iphone --bundle-id com.yourname.filora   # iPhone
+scripts/ios-install.sh --ipad --bundle-id com.yourname.filora     # iPad
+scripts/ios-install.sh --iphone --bundle-id com.yourname.filora   # iPhone
 ```
+
+With more than one of them it asks which; `--device "part of its name"` answers
+ahead.
 
 It finds your team and the device, builds, signs with your Apple ID, installs and
 says when the signature runs out. Run it again before then to renew it; your
@@ -359,8 +362,8 @@ Tests:
 ```
 
 **iPad and iPhone.** One native Swift and SwiftUI app, in `ios/` (iPadOS or iOS 18
-or later). `scripts/ipad-install.sh` builds, signs and installs it on a connected
-iPad, or an iPhone with `--iphone` (see [On iPad and iPhone](#on-ipad-and-iphone));
+or later). `scripts/ios-install.sh` builds, signs and installs it on a connected
+iPad or iPhone (see [On iPad and iPhone](#on-ipad-and-iphone));
 to work on it in Xcode:
 
 ```sh

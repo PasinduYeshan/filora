@@ -17,7 +17,7 @@ accepts.
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/shared/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
-| `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ipad-install.sh`, `release.sh`, `make-gif.swift`. |
+| `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ios-install.sh`, `release.sh`, `make-gif.swift`. |
 
 `core/` started as a port of Kinema's rules and is changed here directly;
 [upstream.md](upstream.md) shows how to pick up a later Kinema change worth
@@ -28,7 +28,7 @@ having. A rule that talks to a service goes in `data/`, other new plain rules in
 
 ```sh
 scripts/tv-install.sh <tv-ip>                     # release build, keeps the app's data
-scripts/ipad-install.sh                           # signed with your Apple ID, on the connected iPad (--iphone: iPhone)
+scripts/ios-install.sh                            # signed with your Apple ID, on a connected iPad or iPhone
 scripts/upstream-check.sh                         # Kinema changes to the adapted rules
 (cd android && ./gradlew testDebugUnitTest lintDebug)  # all three modules
 ```

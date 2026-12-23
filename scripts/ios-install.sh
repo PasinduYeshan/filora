@@ -2,20 +2,21 @@
 # Build Filora for iPad or iPhone, sign it with your own Apple ID and install it on your
 # device, keeping the app's data.
 #
-#   scripts/ipad-install.sh [--iphone] [--team TEAM_ID] [--device NAME_OR_UDID] [--bundle-id ID] [--no-launch]
+#   scripts/ios-install.sh [--ipad | --iphone] [--device NAME] [--team TEAM_ID] [--bundle-id ID] [--no-launch]
 #
 # Before the first run: add your Apple ID in Xcode › Settings › Accounts, connect
 # the device by cable once to pair it, and turn on Developer Mode on it. After that it
 # also installs over Wi-Fi, with the device unlocked on the same network as this Mac.
-#   --iphone     install on the connected iPhone instead of the iPad
+#   --ipad, --iphone
+#                only look for that kind. With more than one device, it asks which.
 #   --team       your team ID. Without it, the script reads it from the Apple
 #                Development certificate Xcode made for your Apple ID.
-#   --device     the iPad's or iPhone's name or UDID. Without it, the one connected.
+#   --device     the device's name, or part of it, or its UDID; it doesn't ask then.
 #   --bundle-id  the app ID to sign as. Another Apple ID can't use
 #                com.yeshandev.kinema, so pass your own, e.g. com.yourname.filora.
 #   --no-launch  install without opening the app
-# The same values can come from FILORA_TEAM, FILORA_IPAD (FILORA_IPHONE with --iphone)
-# and FILORA_BUNDLE_ID.
+# The same values can come from FILORA_TEAM, FILORA_IPAD (with --ipad),
+# FILORA_IPHONE (with --iphone) and FILORA_BUNDLE_ID.
 #
 # With a free Apple ID the signature lasts 7 days; run the script again before then
 # to renew it: each run gets a new profile, good for 7 days from that run. Your
@@ -27,23 +28,27 @@ team="${FILORA_TEAM:-}"
 device=""
 bundle_id="${FILORA_BUNDLE_ID:-}"
 launch=true
-kind=iPad
+kind=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --team) team="${2:?--team needs a value}"; shift 2 ;;
     --device) device="${2:?--device needs a value}"; shift 2 ;;
     --bundle-id) bundle_id="${2:?--bundle-id needs a value}"; shift 2 ;;
+    --ipad) kind=iPad; shift ;;
     --iphone) kind=iPhone; shift ;;
     --no-launch) launch=false; shift ;;
-    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "ipad-install.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
+    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "ios-install.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
 done
 if [[ -z "$device" ]]; then
-  if [[ $kind == iPhone ]]; then device="${FILORA_IPHONE:-}"; else device="${FILORA_IPAD:-}"; fi
+  case "$kind" in
+    iPad) device="${FILORA_IPAD:-}" ;;
+    iPhone) device="${FILORA_IPHONE:-}" ;;
+  esac
 fi
 
-fail() { echo "ipad-install.sh: $*" >&2; exit 1; }
+fail() { echo "ios-install.sh: $*" >&2; exit 1; }
 command -v xcodebuild >/dev/null || fail "Xcode is not installed"
 command -v xcodegen >/dev/null || fail "xcodegen is missing; install it with: brew install xcodegen"
 
@@ -66,33 +71,42 @@ fi
 json="$(mktemp -t filora-devices).json"
 trap 'rm -f "$json"' EXIT
 xcrun devicectl list devices --json-output "$json" >/dev/null 2>&1 || fail "couldn't list devices (xcrun devicectl)"
-read -r udid name < <(python3 -I - "$json" "$device" "$kind" <<'PY'
+found=()
+while IFS= read -r line; do found+=("$line"); done < <(python3 -I - "$json" "$device" "$kind" <<'PY'
 import json, sys
 devices = json.load(open(sys.argv[1]))["result"]["devices"]
-want, kind = sys.argv[2], sys.argv[3]
-# A device asked for by name can be either; without one, only the kind asked for.
-kinds = ("iPad", "iPhone") if want else (kind,)
-found = [d for d in devices
+kinds = (sys.argv[3],) if sys.argv[3] else ("iPad", "iPhone")
+# Apple names devices with a curly apostrophe, which is hard to type.
+plain = lambda s: s.replace("\u2019", "'").casefold()
+want = plain(sys.argv[2])
+found = [(d["hardwareProperties"]["udid"], d["deviceProperties"].get("name", "")) for d in devices
          if d["hardwareProperties"].get("reality") == "physical"
          and d["hardwareProperties"].get("deviceType") in kinds]
 if want:
-    found = [d for d in found if want in (d["hardwareProperties"].get("udid"), d["deviceProperties"].get("name"))]
-else:
-    found = [d for d in found if d["connectionProperties"].get("tunnelState") == "connected"] or found
-if len(found) != 1:
-    names = ", ".join(d["deviceProperties"]["name"] for d in found) or "none"
-    print("-", f"{len(found)} {' or '.join(kinds)} devices found ({names})")
-else:
-    d = found[0]
-    print(d["hardwareProperties"]["udid"], d["deviceProperties"]["name"])
+    exact = [d for d in found if want in (plain(d[0]), plain(d[1]))]
+    found = exact or [d for d in found if want in plain(d[1])]
+for udid, name in found:
+    print(udid, name)
 PY
 )
-[[ "$udid" != "-" ]] || fail "$name. Unlock the device and keep it on the same Wi-Fi as this Mac (or connect it by cable), or pass --device."
+what="${kind:-iPad or iPhone}"
+[[ ${#found[@]} -gt 0 ]] ||
+  fail "no $what found${device:+ named \"$device\"}. Unlock it and keep it on the same Wi-Fi as this Mac, or connect it by cable."
+pick=1
+if [[ ${#found[@]} -gt 1 ]]; then
+  echo "More than one device:"
+  for i in "${!found[@]}"; do echo "  $((i + 1))) ${found[$i]#* }"; done
+  [[ -t 0 ]] || fail "say which one with --device"
+  read -r -p "Install on which? " pick
+  [[ "$pick" =~ ^[1-9][0-9]?$ && "$pick" -le ${#found[@]} ]] || fail "no such device: $pick"
+fi
+udid="${found[$((pick - 1))]%% *}"
+name="${found[$((pick - 1))]#* }"
 echo "Device: $name ($udid), team $team${bundle_id:+, app ID $bundle_id}"
 
 cd "$root/ios"
 xcodegen generate -q
-log="$root/ios/build/ipad-install.log"
+log="$root/ios/build/ios-install.log"
 mkdir -p "$root/ios/build"
 args=(-project Kinema.xcodeproj -scheme Kinema -configuration Release
   -destination "id=$udid" -derivedDataPath build/dd-device
@@ -119,9 +133,9 @@ echo "Building and signing (the first build takes a few minutes)…"
 if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
   grep -E "error:" "$log" | sort -u | head -5 >&2
   if grep -q "is not available\|cannot be registered\|failed to register" "$log"; then
-    echo "ipad-install.sh: that app ID belongs to another team. Pass your own: --bundle-id com.yourname.filora" >&2
+    echo "ios-install.sh: that app ID belongs to another team. Pass your own: --bundle-id com.yourname.filora" >&2
   elif grep -q "No Account for Team\|No signing certificate\|requires a development team" "$log"; then
-    echo "ipad-install.sh: Xcode can't sign for team $team. Add your Apple ID in Xcode › Settings › Accounts." >&2
+    echo "ios-install.sh: Xcode can't sign for team $team. Add your Apple ID in Xcode › Settings › Accounts." >&2
   fi
   fail "build failed; the full log is in $log"
 fi
