@@ -1,0 +1,45 @@
+{
+  "app": "filora",
+  "format": 1,
+  "device": "tv",
+  "savedAt": 1000,
+  "library": {
+    "titles": [
+      {"title": {"id": "tt0000002", "kind": "Series", "name": "Show Two", "poster": "https://img.example/2.jpg", "year": "2020"}, "addedAt": 90},
+      {"title": {"id": "tt0000001", "kind": "Movie", "name": "Film One"}, "addedAt": 50}
+    ],
+    "progress": {
+      "tt0000001": {"positionMs": 700000, "durationMs": 6000000, "updatedAt": 300},
+      "tt0000002:1:1": {"positionMs": 0, "watched": true, "updatedAt": 200},
+      "tt0000002:1:2": {"positionMs": 90000, "durationMs": 1800000, "updatedAt": 99999},
+      "tmdb:movie:7": {"positionMs": 80000, "updatedAt": 100}
+    },
+    "recent": [{"id": "tt0000002", "kind": "Series", "name": "Show Two"}],
+    "lastRelease": {
+      "tt0000001": {"name": "Film.One.1080p", "size": 5000000000},
+      "tt0000002": {"name": "Show.Two.S01.1080p", "fileName": "e2.mkv"}
+    },
+    "hiddenFromContinue": ["tt0000001", "tmdb:movie:7"],
+    "history": [
+      {"title": {"id": "tt0000002", "kind": "Series", "name": "Show Two"}, "season": 1, "episode": 2, "at": 400},
+      {"title": {"id": "tt0000001", "kind": "Movie", "name": "Film One", "poster": "file:///x.jpg"}, "at": 300}
+    ],
+    "historyStarted": true,
+    "genres": {"tt0000002": ["Drama"], "tt0000009": ["Comedy"]},
+    "sync": {"tt0000002": {"subtitleMs": 250}}
+  },
+  "settings": {
+    "providers": "Tmdb,Cinemeta",
+    "indexer": "Peerflix",
+    "debrid": "TorBox",
+    "external_player": true,
+    "play_mode": "Best1080",
+    "autoplay_next": false,
+    "skip_mode": "SomethingNewer",
+    "subtitle_languages": "si,en",
+    "subtitles_on": false,
+    "audio_language": "ja",
+    "subtitle_style": "Box",
+    "subtitle_size": "Large"
+  }
+}

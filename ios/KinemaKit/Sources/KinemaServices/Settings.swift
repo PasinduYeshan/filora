@@ -152,6 +152,51 @@ public struct Prefs: Sendable, Equatable {
     public init() {}
 }
 
+/** The settings under the names they are saved with, here and in a backup. */
+extension Prefs {
+    /** [raw] read over [current]: a value that is missing or unknown stays as [current] has it. */
+    init(raw: [String: Any], over current: Prefs) {
+        func string(_ key: String) -> String? { raw[key] as? String }
+        func bool(_ key: String, _ fallback: Bool) -> Bool { raw[key] as? Bool ?? fallback }
+        self = current
+        if let order = string("providers")?.split(separator: ",").compactMap({ MetadataProvider(rawValue: String($0)) }), !order.isEmpty {
+            var seen = Set<MetadataProvider>()
+            providers = (order + MetadataProvider.allCases).filter { seen.insert($0).inserted }
+        }
+        indexer = string("indexer").flatMap(Indexer.init(rawValue:)) ?? indexer
+        debrid = string("debrid").flatMap(DebridService.init(rawValue:)) ?? debrid
+        externalPlayer = bool("external_player", externalPlayer)
+        playMode = string("play_mode").flatMap(PlayMode.init(rawValue:)) ?? playMode
+        autoplayNext = bool("autoplay_next", autoplayNext)
+        skipMode = string("skip_mode").flatMap(SkipMode.init(rawValue:)) ?? skipMode
+        let languages = string("subtitle_languages")?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } ?? []
+        if !languages.isEmpty { subtitleLanguages = languages }
+        autoSubtitles = bool("subtitles_on", autoSubtitles)
+        // Left out when the video's own default is used.
+        audioLanguage = string("audio_language")
+        subtitleStyle = string("subtitle_style").flatMap(SubtitleStyle.init(rawValue:)) ?? subtitleStyle
+        subtitleSize = string("subtitle_size").flatMap(SubtitleSize.init(rawValue:)) ?? subtitleSize
+    }
+
+    var raw: [String: Any] {
+        var raw: [String: Any] = [
+            "providers": providers.map(\.rawValue).joined(separator: ","),
+            "indexer": indexer.rawValue,
+            "debrid": debrid.rawValue,
+            "external_player": externalPlayer,
+            "play_mode": playMode.rawValue,
+            "autoplay_next": autoplayNext,
+            "skip_mode": skipMode.rawValue,
+            "subtitle_languages": subtitleLanguages.joined(separator: ","),
+            "subtitles_on": autoSubtitles,
+            "subtitle_style": subtitleStyle.rawValue,
+            "subtitle_size": subtitleSize.rawValue,
+        ]
+        if let audioLanguage { raw["audio_language"] = audioLanguage }
+        return raw
+    }
+}
+
 /**
  * The user's settings, saved as JSON in Application Support with the same keys
  * the Android app keeps in its shared preferences. Readable from any thread;
@@ -174,47 +219,13 @@ public final class Settings: Observable, @unchecked Sendable {
     }
 
     private static func read(_ file: URL?) -> Prefs {
-        let defaults = Prefs()
         guard let file, let data = try? Data(contentsOf: file),
-              let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return defaults }
-        func string(_ key: String) -> String? { raw[key] as? String }
-        func bool(_ key: String, _ fallback: Bool) -> Bool { raw[key] as? Bool ?? fallback }
-        var p = Prefs()
-        if let order = string("providers")?.split(separator: ",").compactMap({ MetadataProvider(rawValue: String($0)) }) {
-            var seen = Set<MetadataProvider>()
-            p.providers = (order + MetadataProvider.allCases).filter { seen.insert($0).inserted }
-        }
-        p.indexer = string("indexer").flatMap(Indexer.init(rawValue:)) ?? defaults.indexer
-        p.debrid = string("debrid").flatMap(DebridService.init(rawValue:)) ?? defaults.debrid
-        p.externalPlayer = bool("external_player", defaults.externalPlayer)
-        p.playMode = string("play_mode").flatMap(PlayMode.init(rawValue:)) ?? defaults.playMode
-        p.autoplayNext = bool("autoplay_next", defaults.autoplayNext)
-        p.skipMode = string("skip_mode").flatMap(SkipMode.init(rawValue:)) ?? defaults.skipMode
-        let languages = string("subtitle_languages")?.split(separator: ",").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        p.subtitleLanguages = (languages?.isEmpty == false ? languages : nil) ?? defaults.subtitleLanguages
-        p.autoSubtitles = bool("subtitles_on", defaults.autoSubtitles)
-        p.audioLanguage = string("audio_language")
-        p.subtitleStyle = string("subtitle_style").flatMap(SubtitleStyle.init(rawValue:)) ?? defaults.subtitleStyle
-        p.subtitleSize = string("subtitle_size").flatMap(SubtitleSize.init(rawValue:)) ?? defaults.subtitleSize
-        return p
+              let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return Prefs() }
+        return Prefs(raw: raw, over: Prefs())
     }
 
     private static func encode(_ p: Prefs) -> Data? {
-        var raw: [String: Any] = [
-            "providers": p.providers.map(\.rawValue).joined(separator: ","),
-            "indexer": p.indexer.rawValue,
-            "debrid": p.debrid.rawValue,
-            "external_player": p.externalPlayer,
-            "play_mode": p.playMode.rawValue,
-            "autoplay_next": p.autoplayNext,
-            "skip_mode": p.skipMode.rawValue,
-            "subtitle_languages": p.subtitleLanguages.joined(separator: ","),
-            "subtitles_on": p.autoSubtitles,
-            "subtitle_style": p.subtitleStyle.rawValue,
-            "subtitle_size": p.subtitleSize.rawValue,
-        ]
-        if let a = p.audioLanguage { raw["audio_language"] = a }
-        return try? JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys, .prettyPrinted])
+        try? JSONSerialization.data(withJSONObject: p.raw, options: [.sortedKeys, .prettyPrinted])
     }
 
     public func update(_ transform: (Prefs) -> Prefs) {

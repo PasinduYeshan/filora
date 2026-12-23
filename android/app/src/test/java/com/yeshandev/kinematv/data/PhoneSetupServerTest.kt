@@ -2,6 +2,7 @@ package com.yeshandev.kinematv.data
 
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,6 +20,7 @@ class PhoneSetupServerTest {
         KeyStatus(KeyGroup.Tmdb, KeyState.NotSet),
         KeyStatus(KeyGroup.OpenSubtitles, KeyState.NotSet),
     )
+    private val restored = mutableListOf<String>()
     private lateinit var server: PhoneSetupServer
     private val http = OkHttpClient()
 
@@ -30,6 +32,11 @@ class PhoneSetupServerTest {
                 saved += submission
                 tv = tv.map { if (it.group == KeyGroup.Tmdb) it.copy(state = KeyState.Failed, detail = "Invalid token") else it }
                 tv
+            },
+            backup = { """{"name":"é"}""" },
+            onRestore = { file ->
+                restored += file
+                if (file == "bad") RestoreResult(false, "This file isn't <one>.") else RestoreResult(true, "2 titles added.")
             },
         ).start()
     }
@@ -113,6 +120,48 @@ class PhoneSetupServerTest {
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(previous)
         }
+    }
+
+    private fun upload(content: ByteArray, path: String = "${server.code}/restore"): Pair<Int, String> {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", "b.json", content.toRequestBody("application/json".toMediaType())).build()
+        return http.newCall(Request.Builder().url(url(path)).post(body).build()).execute().use { it.code to it.body.string() }
+    }
+
+    @Test fun theBackupDownloadsAsAFile() {
+        http.newCall(Request.Builder().url(url("${server.code}/backup")).build()).execute().use {
+            assertEquals(200, it.code)
+            assertTrue(it.header("Content-Disposition").orEmpty().matches(Regex("attachment; filename=\"filora-backup-\\d{4}-\\d\\d-\\d\\d\\.json\"")))
+            assertEquals("no-store", it.header("Cache-Control"))
+            assertEquals("""{"name":"é"}""", it.body.string())
+        }
+    }
+
+    @Test fun anUploadedFileArrivesUnchanged() {
+        val file = "{\"a\":\"é\r\n--x\r\n\r\n\"}\r\n" + "y".repeat(300_000)
+        val (code, html) = upload(file.toByteArray())
+        assertEquals(200, code)
+        assertEquals(listOf(file), restored)
+        assertTrue(html.contains("Restored to your TV") && html.contains("2 titles added."))
+        val refused = upload("bad".toByteArray()).second
+        assertTrue(refused.contains("Couldn't restore") && refused.contains("&lt;one&gt;"))
+    }
+
+    @Test fun noFileOrACutOffOneIsNotRestored() {
+        assertTrue(upload(ByteArray(0)).second.contains("Choose a backup file first"))
+        val plain = "x=1".toRequestBody("application/x-www-form-urlencoded".toMediaType())
+        http.newCall(Request.Builder().url(url("${server.code}/restore")).post(plain).build()).execute().use {
+            assertTrue(it.body.string().contains("didn't arrive in full"))
+        }
+        assertTrue(restored.isEmpty())
+    }
+
+    @Test fun backupAndRestoreNeedTheCodeToo() {
+        http.newCall(Request.Builder().url(url("wrong/backup")).build()).execute().use { assertEquals(404, it.code) }
+        http.newCall(Request.Builder().url(url("${server.code}/other")).build()).execute().use { assertEquals(404, it.code) }
+        http.newCall(Request.Builder().url(url("${server.code}/restore")).build()).execute().use { assertEquals(405, it.code) }
+        assertEquals(404, upload("{}".toByteArray(), "wrong/restore").first)
+        assertTrue(restored.isEmpty())
     }
 
     @Test fun textFromTheTvIsEscaped() {

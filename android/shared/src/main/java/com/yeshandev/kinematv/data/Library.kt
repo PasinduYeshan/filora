@@ -183,6 +183,18 @@ class Library(dir: File) {
         data.copy(sync = if (offsets == SyncOffsets()) data.sync - titleId else data.sync + (titleId to offsets))
     }
 
+    /** Adds a backup's library to this one (see [restoring]) and says what changed. */
+    fun restore(saved: LibraryData): Restored {
+        val now = System.currentTimeMillis()
+        var result = Restored(0, 0)
+        change { data ->
+            data.restoring(saved, now).also { next ->
+                result = Restored(next.titles.size - data.titles.size, next.progress.count { (key, p) -> data.progress[key] != p })
+            }
+        }
+        return result
+    }
+
     fun rememberRelease(titleId: String, release: SavedRelease) = change { data ->
         data.copy(lastRelease = data.lastRelease + (titleId to release))
     }

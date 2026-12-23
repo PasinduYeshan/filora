@@ -408,6 +408,17 @@ public final class Library: Observable, @unchecked Sendable {
         change { $0.sync[titleId] = offsets == SyncOffsets() ? nil : offsets }
     }
 
+    /** Adds a backup's library to this one (see [restoring]) and says what changed. */
+    public func restore(_ saved: LibraryData) -> Restored {
+        var result = Restored(titles: 0, played: 0)
+        change { data in
+            let next = data.restoring(saved, now: wallMs())
+            result = Restored(titles: next.titles.count - data.titles.count, played: next.progress.filter { data.progress[$0.key] != $0.value }.count)
+            data = next
+        }
+        return result
+    }
+
     public func rememberRelease(_ titleId: String, _ release: SavedRelease) {
         change { $0.lastRelease[titleId] = release }
     }

@@ -9,7 +9,7 @@ private let INTRODB_NOTE =
 
 /// The pages one tap into Settings.
 enum SettingsPage: Hashable {
-    case debrid, tmdb, openSubtitles, subtitles, catalog, about
+    case debrid, tmdb, openSubtitles, subtitles, catalog, backup, about
 }
 
 /// Settings as a sheet over every tab, with its own stack of pages.
@@ -31,6 +31,7 @@ struct SettingsSheet: View {
                     case .openSubtitles: OpenSubtitlesPage()
                     case .subtitles: SubtitlesPage()
                     case .catalog: CatalogPage()
+                    case .backup: BackupPage()
                     case .about: AboutPage()
                     }
                 }
@@ -96,6 +97,9 @@ private struct SettingsHome: View {
                 }
                 NavigationLink(value: SettingsPage.catalog) {
                     IconLabel("square.grid.2x2") { TwoLines("Catalog and sources", "\((prefs.providers.first ?? .cinemeta).label) first · \(prefs.indexer.label)") }
+                }
+                NavigationLink(value: SettingsPage.backup) {
+                    IconLabel("archivebox") { TwoLines("Backup", "Save your library to a file, or restore it") }
                 }
                 NavigationLink(value: SettingsPage.about) {
                     IconLabel("info.circle") { Text("Credits and help") }
@@ -509,7 +513,7 @@ private struct AboutPage: View {
 }
 
 /// A Settings page's form: rows on Filora's own surface colour.
-private struct SettingsForm<Content: View>: View {
+struct SettingsForm<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -517,7 +521,7 @@ private struct SettingsForm<Content: View>: View {
     }
 }
 
-private extension View {
+extension View {
     /// The look every Settings page shares.
     func settingsPage(_ title: String) -> some View {
         formStyle(.grouped)

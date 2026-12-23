@@ -1,6 +1,6 @@
 package com.yeshandev.kinematv.data
 
-/** The phone page's HTML: the key cards, and the result after saving. Plain HTML, CSS and a few lines of script. */
+/** The phone page's HTML: the key cards, the backup card, and the result after saving or restoring. Plain HTML, CSS and a few lines of script. */
 internal object PhonePage {
     private const val EYE =
         """<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>"""
@@ -11,7 +11,7 @@ internal object PhonePage {
 
     private val head = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Filora keys</title><style>
+<meta name="referrer" content="no-referrer"><title>Filora on your TV</title><style>
 :root{color-scheme:light dark;--bg:#f4f5f7;--card:#fff;--text:#16171b;--muted:#5e616b;--line:#c9ccd4;--soft:#e2e4e9;--accent:#5b4fc4;--onaccent:#fff;--pick:#eeebfd;--ok:#1d7a3e;--bad:#b42318}
 @media (prefers-color-scheme:dark){:root{--bg:#101116;--card:#1c1d27;--text:#f2f0f8;--muted:#92929f;--line:#30313d;--soft:#282934;--accent:#8175e8;--onaccent:#101116;--pick:#2a2747;--ok:#5fd08a;--bad:#ff8a80}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,sans-serif}
@@ -38,6 +38,9 @@ details[open] summary{display:none}.stack{display:flex;flex-direction:column;gap
 label.lbl{font-size:14px;font-weight:600}
 .save{min-height:52px;border:0;border-radius:12px;background:var(--accent);color:var(--onaccent);font:600 17px system-ui,sans-serif;cursor:pointer}
 .ghost{min-height:52px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);font-weight:600;display:flex;align-items:center;justify-content:center;text-decoration:none}
+button.ghost{width:100%;font:600 16px system-ui,sans-serif;cursor:pointer}
+input[type=file]{width:100%;font:inherit;font-size:15px;color:var(--muted)}
+input::file-selector-button{min-height:44px;margin-right:12px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font:600 15px system-ui,sans-serif}
 .notice{padding:12px 14px;border-radius:12px;border:1px solid var(--bad);color:var(--bad);background:var(--card)}
 .row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--soft)}
 .row:first-child{border-top:0}.ok{color:var(--ok)}.bad{color:var(--bad)}
@@ -52,14 +55,14 @@ function pickService(){var s=document.querySelector('input[name=service]:checked
 document.querySelectorAll('input[name=service]').forEach(function(r){r.addEventListener('change',pickService)});pickService();
 </script>"""
 
-    fun form(statuses: List<KeyStatus>, service: DebridService, notice: String? = null): String = buildString {
+    fun form(statuses: List<KeyStatus>, service: DebridService, path: String, notice: String? = null): String = buildString {
         val by = statuses.associateBy { it.group }
         val set = statuses.count { it.isSet }
         append(head)
         append("<h1>Keys for your TV</h1>")
         append("<p class=\"muted\">$set of ${KeyGroup.entries.size} set on the TV. Only the debrid key is needed to play. Keys go straight to the TV on your home network.</p>")
         if (notice != null) append("<div class=\"notice\" role=\"alert\">").append(escape(notice)).append("</div>")
-        append("<form method=\"post\" autocomplete=\"off\" class=\"stack\" style=\"gap:12px\">")
+        append("<form method=\"post\" action=\"$path\" autocomplete=\"off\" class=\"stack\" style=\"gap:12px\">")
 
         // Debrid: required, with the service picked here.
         val debrid = by[KeyGroup.Debrid]
@@ -99,7 +102,16 @@ document.querySelectorAll('input[name=service]').forEach(function(r){r.addEventL
 
         append("<button type=\"submit\" class=\"save\" style=\"margin-top:4px\">Save to TV</button>")
         append("<p class=\"muted\" style=\"text-align:center;font-size:14px\">Empty fields keep what the TV already has.</p>")
-        append("</form>").append(SCRIPT).append("</main></body></html>")
+        append("</form>")
+        append("<section class=\"card\" aria-labelledby=\"c-backup\" style=\"margin-top:8px\"><h2 id=\"c-backup\">Backup</h2>")
+        append("<p class=\"muted\" style=\"font-size:14px\">A file with this TV's watchlist, progress, history and settings. Your keys are never in it. Filora on a phone or tablet can use it too.</p>")
+        append("<a class=\"ghost\" href=\"$path/backup\">Download a backup</a>")
+        append("<form method=\"post\" action=\"$path/restore\" enctype=\"multipart/form-data\" class=\"stack\" style=\"gap:12px;border-top:1px solid var(--soft);padding-top:16px;margin-top:4px\">")
+        append("<label class=\"lbl\" for=\"backup-file\">Restore from a file</label>")
+        append("<input id=\"backup-file\" name=\"file\" type=\"file\" required>")
+        append("<p class=\"muted\" style=\"font-size:14px\">Adds to what the TV has and removes nothing. Its settings replace the TV's.</p>")
+        append("<button type=\"submit\" class=\"ghost\">Restore to TV</button></form></section>")
+        append(SCRIPT).append("</main></body></html>")
     }
 
     fun done(statuses: List<KeyStatus>): String = buildString {
@@ -133,6 +145,16 @@ document.querySelectorAll('input[name=service]').forEach(function(r){r.addEventL
             append("</div>")
         }
         append("</section><a class=\"ghost\" href=\"\" style=\"margin-top:8px\">Change a key</a></main></body></html>")
+    }
+
+    fun restored(result: RestoreResult, path: String): String = buildString {
+        val (tone, icon) = if (result.ok) "ok" to CHECK else "bad" to ALERT
+        append(head)
+        append("<div class=\"hero\" role=\"status\">")
+        append("<span class=\"circle $tone\" style=\"background:color-mix(in srgb,var(--$tone) 18%,transparent)\">$icon</span>")
+        append("<h1>").append(if (result.ok) "Restored to your TV" else "Couldn't restore").append("</h1>")
+        append("<p class=\"muted\">").append(escape(result.message)).append("</p></div>")
+        append("<a class=\"ghost\" href=\"$path\">").append(if (result.ok) "Back to the start" else "Try again").append("</a></main></body></html>")
     }
 
     private fun StringBuilder.card(group: KeyGroup, status: KeyStatus?, badge: String?, body: StringBuilder.() -> Unit) {

@@ -99,6 +99,7 @@ private enum class Group(val label: String, val icon: Int) {
     Subtitles("Subtitles and audio", R.drawable.ic_captions),
     Catalog("Catalog", R.drawable.ic_catalog),
     Sources("Sources", R.drawable.ic_sources),
+    Backup("Backup", R.drawable.ic_backup),
     About("About", R.drawable.ic_info),
 }
 
@@ -137,6 +138,7 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                             Group.Subtitles -> prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it }
                             Group.Catalog -> "${prefs.providers.first().label} first"
                             Group.Sources -> prefs.indexer.label
+                            Group.Backup -> "Save your library to a file, or restore it"
                             Group.About -> "Version ${BuildConfig.VERSION_NAME}"
                         }
                         GroupRow(g.label, summary, g.icon) { group = g }
@@ -147,6 +149,7 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
                 Group.Subtitles -> SubtitlesGroup(app)
                 Group.Catalog -> CatalogGroup(app)
                 Group.Sources -> SourcesGroup(app)
+                Group.Backup -> BackupGroup(app)
                 Group.About -> AboutGroup(app)
             }
         }
@@ -170,7 +173,7 @@ private fun GroupRow(title: String, summary: String, icon: Int, onClick: () -> U
 }
 
 @Composable
-private fun Intro(text: String) {
+internal fun Intro(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
 }
 
@@ -180,12 +183,12 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
 }
 
 @Composable
-private fun Section(label: String, content: @Composable () -> Unit) {
+internal fun Section(label: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Label(label)
         content()
@@ -565,7 +568,7 @@ private fun AccountCard(
 /** A status dot, a title and a line, with the card's buttons below. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatusCard(dot: Color, title: String, detail: String, buttons: (@Composable () -> Unit)?) {
+internal fun StatusCard(dot: Color, title: String, detail: String, buttons: (@Composable () -> Unit)?) {
     Column(
         Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
