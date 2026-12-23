@@ -84,6 +84,9 @@ enum class SpotlightReason(val label: String) {
     Trending("Trending this week"),
 }
 
+/** The Spotlight's name in a [BackTarget]. */
+private const val SPOTLIGHT = "spotlight"
+
 data class SpotlightPick(val title: TitleRef, val reason: SpotlightReason)
 
 /**
@@ -110,6 +113,10 @@ fun Spotlight(
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     var inside by remember { mutableStateOf(false) }
+    // Back from a page opened here lands on Play again, as it lands on the poster in a row.
+    val target = LocalBackTarget.current
+    val back = rememberBackFocus(SPOTLIGHT)
+    if (back != null) LaunchedEffect(back) { focusBack(back) }
     val at = index % picks.size
     val pick = picks[at]
     val title = pick.title
@@ -179,6 +186,7 @@ fun Spotlight(
                 }
                 Button(
                     onClick = {
+                        target?.note(SPOTLIGHT, title.id)
                         when {
                             pick.reason != SpotlightReason.Trending -> openResume(title)
                             start != null -> play(start)
@@ -186,7 +194,7 @@ fun Spotlight(
                         }
                     },
                     // Left from Play goes back a pick, as Right past the last button goes on to the next.
-                    modifier = keepInView.height(ACTION_SIZE).focusRequester(primary).onPreviewKeyEvent {
+                    modifier = keepInView.height(ACTION_SIZE).focusRequester(primary).backFocus(back, back?.id.orEmpty()).onPreviewKeyEvent {
                         if (picks.size > 1 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) {
                             index = (at - 1 + picks.size) % picks.size
                             true
@@ -216,7 +224,7 @@ fun Spotlight(
                     onClick = { onToggleWatchlist(entry) },
                     modifier = keepInView,
                 )
-                RoundButton(icon = R.drawable.ic_info, label = if (title.kind == Kind.Series) "Episodes and details" else "Details", onClick = { open(title) }, modifier = keepInView)
+                RoundButton(icon = R.drawable.ic_info, label = if (title.kind == Kind.Series) "Episodes and details" else "Details", onClick = { target?.note(SPOTLIGHT, title.id); open(title) }, modifier = keepInView)
                 if (picks.size > 1) {
                     // Right on the arrow keeps going: each press shows the next pick, with focus staying here.
                     RoundButton(
