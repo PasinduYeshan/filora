@@ -29,6 +29,8 @@ language. No account with us, no ads, no tracking.
 ## Contents
 
 - [What makes it different](#what-makes-it-different)
+- [New in 2.2](#new-in-22)
+- [New in 2.1](#new-in-21)
 - [New in 2.0](#new-in-20)
 - [New in 1.2](#new-in-12)
 - [Also in the app](#also-in-the-app)
@@ -63,11 +65,43 @@ language. No account with us, no ads, no tracking.
 - **Smooth on the TV you already have.** 8 to 20 ms a frame in the release
   build, on a 32-bit TV too.
 
+## New in 2.2
+
+- **A new Home.** A *Spotlight* fills the top with one title at a time: what
+  you're in the middle of, a new episode, then what's trending with TMDB. *Play*
+  carries on, or starts the film or the show's next episode, straight from
+  Home. Below it, *Up next* shows the episode's picture and the time left,
+  *New episodes* has shows from your Watchlist with one just out, and with TMDB
+  come the *Top 10* movies and shows this week.
+  ![Home on the TV: the Spotlight shows Dune: Part Two with Resume, the arrow moves on to From, and Details opens its page with the seasons and episodes](docs/media/home.gif)
+
+- **Pictures on the categories.** Every category tile shows a still from one of
+  its titles, on Home and in Search.
+- **Charcoal and white.** The apps are now neutral dark grey with white text and
+  a white focus, so the posters carry the color.
+- **Sync and picture fit.** Move the subtitles or the sound earlier or later when
+  they don't match the picture, and let a wide film fill the screen.
+- **Film collections.** With TMDB, a film's page shows the other films of its
+  collection in release order.
+- **Better sources first.** Within each quality, Remux, Blu-ray and WEB-DL come
+  before WEBRip and HDTV, and lower-quality rips go last.
+- **Filora on iPhone.** The iPad app now runs on iPhone too, laid out for the
+  smaller screen (Filora for iPad and iPhone 1.2).
+
+## New in 2.1
+
+- **Filora for Android phones**, its own app with a touch UI.
+- **Playback speed**, 0.25× to 2×, with the sound at its own pitch.
+- **Sources in the player**, and *Choose source* beside Play when Play picks one
+  for you.
+- **TorBox** beside Real-Debrid and AllDebrid.
+- **Check for updates** in Settings → About, only when you press it.
+- **Rides out a dropped connection**: the player tries again from the same place.
+
 ## New in 2.0
 
-- **A new name and look.** Kinema is now Filora, in Midnight Violet. Whatever
-  the remote is on takes one lavender fill, so focus is easy to follow. 2.0
-  installs over 1.2.0 and keeps your settings, progress and Watchlist.
+- **A new name.** Kinema is now Filora. 2.0 installs over 1.2.0 and keeps your
+  settings, progress and Watchlist.
 - **Filters on Movies and Shows.** Genre, Year, Rating, Language and Sort sit
   under the tabs. Pick one and the rows give way to a grid of matching titles,
   with a line that says what you chose and how many there are (*Crime, in
@@ -116,7 +150,7 @@ language. No account with us, no ads, no tracking.
   far in, and *Resume* focused, so OK again carries on. *Play from
   beginning*, *Episodes and more* and *Next episode* are under it. After you
   watch, Back takes you to the title's page.
-- **A cleaner title page.** *Play* (or *Continue*, *Resume*) in violet, then
+- **A cleaner title page.** *Play* (or *Continue*, *Resume*), then
   round buttons that name themselves on focus: *Trailer*, which plays in the
   YouTube app, *Watchlist*, *Mark watched* for a film, and with TMDB *Cast*
   and *More like this*.
@@ -212,13 +246,12 @@ with Picture in Picture, AirPlay and lock-screen controls, and your keys stay
 in the device's Keychain. It is one app for both, laid out for each screen; on
 an iPhone the player turns sideways by itself. It needs iPadOS or iOS 18 or later.
 
-**Install on an iPad:** download `filora-ipad-1.1.0.ipa` from the
-[iPad release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.1.0)
+**Install on an iPad or iPhone:** download `filora-ios-1.2.0.ipa` from the
+[iPad and iPhone release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.2.0)
 and install it with [AltStore](https://altstore.io) or
 [Sideloadly](https://sideloadly.io), which sign it with your own Apple ID.
 With a free Apple ID the app has to be signed again every 7 days (AltStore can
-do this by itself); with a paid developer account, once a year. That release is
-for the iPad only: for an iPhone, build the app as below.
+do this by itself); with a paid developer account, once a year.
 
 **With a Mac and Xcode:** connect the iPad or iPhone, turn on Developer Mode on it, add
 your Apple ID in Xcode › Settings › Accounts, then run:
@@ -237,7 +270,7 @@ says when the signature runs out. Run it again before then to renew it; your
 library and keys are kept. The app ID must be one of yours, since
 `com.yeshandev.kinema` belongs to another team.
 
-![Filora on an iPad: The Lord of the Rings: The Fellowship of the Ring with its backdrop, 2001, 179 min, IMDb 8.9, its story, Play in violet, and round buttons for Watchlist, Mark watched and About](docs/screenshots/ipad.jpg)
+![Filora on an iPad: The Lord of the Rings: The Fellowship of the Ring with its backdrop, 2001, 179 min, IMDb 8.9, its story, Play, and round buttons for Watchlist, Mark watched and About](docs/screenshots/ipad.jpg)
 
 ## What it doesn't do
 
@@ -374,7 +407,7 @@ cd ios && xcodegen generate && open Kinema.xcodeproj
 
 Signed releases are built with `scripts/release.sh`, which reads the release
 key from the `KINEMA_TV_KEYSTORE*` environment variables. An `ipad-vX.Y.Z` tag
-builds the unsigned iPad `.ipa` and publishes it as its own release.
+builds the unsigned iPad and iPhone `.ipa` and publishes it as its own release.
 
 Conventions for the code, UI, privacy, GIFs and releases are in
 [docs/development.md](docs/development.md).

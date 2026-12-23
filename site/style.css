@@ -216,7 +216,7 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.3; }
 .scroll { overflow-x: auto; }
 
 /* Roadmap page */
-.lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 8px; }
+.lanes { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; margin-top: 8px; }
 .lane { border: 1px solid var(--line); border-radius: 16px; padding: 24px; background: var(--wall); display: grid; gap: 14px; align-content: start; }
 .lane.now { border-color: #4a4380; }
 .lane.next { border-color: #2a4466; }
