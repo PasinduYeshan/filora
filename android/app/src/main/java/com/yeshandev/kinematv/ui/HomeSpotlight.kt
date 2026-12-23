@@ -18,6 +18,7 @@ import com.yeshandev.kinematv.model.PlayTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -185,17 +186,26 @@ fun Spotlight(
                         }
                     },
                     // Left from Play goes back a pick, as Right past the last button goes on to the next.
-                    modifier = keepInView.focusRequester(primary).onPreviewKeyEvent {
+                    modifier = keepInView.height(ACTION_SIZE).focusRequester(primary).onPreviewKeyEvent {
                         if (picks.size > 1 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) {
                             index = (at - 1 + picks.size) % picks.size
                             true
                         } else false
                     },
                     shape = ButtonDefaults.shape(CircleShape),
+                    colors = ButtonDefaults.colors(
+                        containerColor = Glass,
+                        contentColor = Palette.text,
+                        focusedContainerColor = Palette.focus,
+                        focusedContentColor = Palette.onFocus,
+                    ),
+                    contentPadding = PaddingValues(start = 20.dp, end = 24.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(label)
+                    // Filling the height keeps the label in the middle; the library puts it at the top of a taller button.
+                    Row(Modifier.fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_play_filled), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    }
                 }
                 val saved = library.titles.any { it.title.id == title.id }
                 RoundButton(
@@ -217,7 +227,6 @@ fun Spotlight(
                                 true
                             } else false
                         },
-                        quiet = true,
                     )
                 }
             }
@@ -279,15 +288,21 @@ private fun TitleLogo(title: TitleRef, detail: TitleDetail?) {
     }
 }
 
-/** A round icon button over the backdrop: a dark glass at rest, white when focused. [quiet] has no fill at rest. */
+/** The height of the Spotlight's buttons: Play and the round ones beside it match. */
+private val ACTION_SIZE = 46.dp
+
+/** The Spotlight's buttons at rest: clear enough that the picture shows through. */
+private val Glass = Color.White.copy(alpha = 0.2f)
+
+/** A round icon button over the backdrop: glass at rest, white when focused. */
 @Composable
-private fun RoundButton(icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, quiet: Boolean = false) {
+private fun RoundButton(icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.size(ACTION_SIZE),
         scale = IconButtonDefaults.scale(focusedScale = FOCUS_GROWTH),
         colors = IconButtonDefaults.colors(
-            containerColor = if (quiet) Color.Transparent else Palette.background.copy(alpha = 0.55f),
+            containerColor = Glass,
             contentColor = Palette.text,
             focusedContainerColor = Palette.focus,
             focusedContentColor = Palette.onFocus,
