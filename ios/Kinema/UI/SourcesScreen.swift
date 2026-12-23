@@ -111,8 +111,12 @@ struct SourcesScreen: View {
             .onAppear(perform: takeSwitched)
             // The player can come back to this same page (Other sources, or its sources ran out).
             .onChange(of: app.switched?.target == target) { _, mine in if mine { handedBack() } }
-            .task { ready = (try? await app.playback.ready()) ?? [] }
-            .task(id: attempt) { await load() }
+            // Both wait for a debrid key, and run once one is added in Settings over this page.
+            .task(id: app.playback.debridReady()) {
+                guard app.playback.debridReady() else { return }
+                ready = (try? await app.playback.ready()) ?? []
+            }
+            .task(id: "\(attempt)|\(app.playback.debridReady())") { await load() }
             .onChange(of: decideKey) { autoStart() }
             .onDisappear { if !handedOff { job?.cancel() } }
             .confirmationDialog("Open in", isPresented: Binding(get: { external != nil }, set: { if !$0 { external = nil } }), titleVisibility: .visible) {
@@ -167,7 +171,11 @@ struct SourcesScreen: View {
 
     /// Only the list: opened from the player (Other sources, or after a source failed), or with Choose source.
     private var listOnly: Bool { switched != nil || choose }
-    private var starting: Bool { startsAlone && (!decided || (autoPick != nil && (preparing != nil || handedOff))) }
+    /// A missing debrid key or a list that didn't load is said on the page, so nothing covers it.
+    private var starting: Bool {
+        startsAlone && loadError == nil && app.playback.debridReady()
+            && (!decided || (autoPick != nil && (preparing != nil || handedOff)))
+    }
 
     @ViewBuilder private var header: some View {
         let prefs = app.settings.state
@@ -190,7 +198,7 @@ struct SourcesScreen: View {
             }
             if let playError { Text(playError).foregroundStyle(Palette.error) }
             if let switched, switched.failedKeys.count > 1, preparing == nil, playError == nil {
-                Text("\(switched.failedKeys.count) sources wouldn't start on this iPad. They're marked below.").foregroundStyle(Palette.error)
+                Text("\(switched.failedKeys.count) sources wouldn't start on this \(Device.name). They're marked below.").foregroundStyle(Palette.error)
             }
             // From the player: whichever source is picked starts where it left off.
             if switched != nil, preparing == nil,
@@ -263,8 +271,8 @@ struct SourcesScreen: View {
 
     private func likeLabel(_ s: StreamCandidate) -> String? {
         let key = streamKey(s)
-        if failedKeys.contains(key) { return "COULDN'T PLAY ON THIS IPAD" }
-        if let switched, key == switched.stream { return switched.failed ? "COULDN'T PLAY ON THIS IPAD" : "PLAYING NOW · TAP TO CARRY ON" }
+        if failedKeys.contains(key) { return "COULDN'T PLAY ON THIS \(Device.name.uppercased())" }
+        if let switched, key == switched.stream { return switched.failed ? "COULDN'T PLAY ON THIS \(Device.name.uppercased())" : "PLAYING NOW · TAP TO CARRY ON" }
         guard s == liked else { return nil }
         return target.season != nil ? "LIKE THE LAST EPISODE YOU PLAYED" : "LAST PLAYED"
     }

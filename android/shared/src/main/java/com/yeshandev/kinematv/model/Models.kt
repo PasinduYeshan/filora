@@ -122,7 +122,7 @@ data class TitleRef(
     val released: String? = null,
     /** The score the list gave (IMDb from Cinemeta, TMDB's own from TMDB). Not saved. */
     @Transient val score: Score? = null,
-    /** A wide still from the list (TMDB), for a category's tile. Not saved. */
+    /** A wide still from the list, for a category's tile. Not saved. */
     @Transient val backdrop: String? = null,
 ) {
     val imdbId: String? get() = id.takeIf { IMDB.matches(it) }
@@ -184,6 +184,13 @@ data class TitleDetail(
             .sortedWith(compareBy({ it.season }, { it.episode }))
             .firstOrNull { it.season > season || (it.season == season && it.episode > episode) }
     }
+
+    /**
+     * [episodeAfter] when it can be played now: null when it airs after [today], since it has
+     * no sources yet. One with no date counts as out.
+     */
+    fun playableAfter(season: Int, episode: Int, today: String = Release.today()): EpisodeInfo? =
+        episodeAfter(season, episode)?.takeUnless { e -> Release.date(e.released)?.let { it > today } == true }
 }
 
 /** A film series on TMDB: its ID and name, and which of its films the page is for (its TMDB ID). */

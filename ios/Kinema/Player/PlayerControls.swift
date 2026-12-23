@@ -153,6 +153,8 @@ struct PlayerControls: View {
                         Label("Next episode", systemImage: "forward.end.fill")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .fixedSize()
                             .padding(.horizontal, 16)
                             .frame(height: 44)
                             .overlay(Capsule().stroke(.white.opacity(0.4)))
@@ -246,7 +248,8 @@ struct PlayerActionPill: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
-                Text(label).font(.subheadline.weight(.semibold))
+                // A phone has no room for both: the value alone says what the icon is set to.
+                if value == nil || !Device.isPhone { Text(label).font(.subheadline.weight(.semibold)).lineLimit(1) }
                 if let value {
                     Text(value).font(.subheadline.monospacedDigit())
                         .foregroundStyle(active ? Palette.accentOnLight : .white.opacity(0.7))
@@ -254,7 +257,7 @@ struct PlayerActionPill: View {
                 }
             }
             .foregroundStyle(active ? Palette.background : .white)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Device.isPhone ? 14 : 16)
             .frame(height: 44)
             .background(active ? Color.white : Color.white.opacity(0.14), in: Capsule())
             .contentShape(Capsule())

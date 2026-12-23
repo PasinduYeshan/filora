@@ -123,7 +123,9 @@ class Playback(private val settings: Settings, private val secrets: SecretStore)
             cache.url(debrid.name, stream.infoHash, file, scope)?.let { return Resolved(it, file, baseName(file), stream) }
             val url = try {
                 debrid.resolve(prepared, file)
-            } catch (e: ProviderException.FileNotFound) {
+            } catch (e: ProviderException) {
+                // An account that dropped the torrent answers with an error of its own as often as with "no such file".
+                if (e !is ProviderException.FileNotFound && e !is ProviderException.Service) throw e
                 cache.forget(debrid.name, stream.infoHash)
                 if (!reused) throw e
                 // A reused job can't serve this file: prepare once more and match by path and size.

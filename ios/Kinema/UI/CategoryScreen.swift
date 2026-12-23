@@ -40,7 +40,7 @@ private struct PersonPage: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         if kinds.count > 1 || sorts.count > 1 {
-                            HStack(spacing: Spacing.buttons) {
+                            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: Spacing.buttons) {
                                 if kinds.count > 1 {
                                     ChipPicker(options: kinds, selection: Binding(get: { k }, set: { chosenKind = $0 }), label: kindLabel)
                                 }
@@ -51,7 +51,7 @@ private struct PersonPage: View {
                                     ChipPicker(options: sorts, selection: Binding(get: { sort }, set: { chosenSort = $0 }), label: \.label)
                                 }
                             }
-                            .padding(.horizontal, Spacing.page)
+                            .padding(.horizontal, Spacing.page) }
                         }
                         TitleGrid(
                             cached: { app.catalog.cachedPage(category, k, sort, $0) },

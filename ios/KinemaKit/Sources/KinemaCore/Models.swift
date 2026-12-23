@@ -223,7 +223,7 @@ public struct TitleRef: Sendable, Hashable, Codable {
     public var released: String?
     /// The score the list gave (IMDb from Cinemeta, TMDB's own from TMDB). Not saved.
     public var score: Score?
-    /// A wide still from the list (TMDB), for a category's tile. Not saved.
+    /// A wide still from the list, for a category's tile. Not saved.
     public var backdrop: String?
 
     public init(
@@ -348,6 +348,14 @@ public struct TitleDetail: Sendable, Hashable {
             .sorted { ($0.element.season, $0.element.episode, $0.offset) < ($1.element.season, $1.element.episode, $1.offset) }
             .map(\.element)
             .first { $0.season > season || ($0.season == season && $0.episode > episode) }
+    }
+
+    /// [episodeAfter] when it can be played now: nil when it airs after [today], since it has
+    /// no sources yet. One with no date counts as out.
+    public func playableAfter(_ season: Int, _ episode: Int, today: String = Release.today()) -> EpisodeInfo? {
+        guard let e = episodeAfter(season, episode) else { return nil }
+        if let day = Release.date(e.released), day > today { return nil }
+        return e
     }
 }
 

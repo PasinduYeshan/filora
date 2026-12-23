@@ -207,11 +207,13 @@ fun Spotlight(
                         Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                     }
                 }
-                val saved = library.titles.any { it.title.id == title.id }
+                // Saved under the ID its details give, as the title's page saves it.
+                val entry = if (library.titles.any { it.title.id == title.id }) title else details[title.id]?.ref ?: title
+                val saved = library.titles.any { it.title.id == entry.id }
                 RoundButton(
                     icon = if (saved) R.drawable.ic_check else R.drawable.ic_add,
                     label = if (saved) "In watchlist" else "Add to watchlist",
-                    onClick = { onToggleWatchlist(title) },
+                    onClick = { onToggleWatchlist(entry) },
                     modifier = keepInView,
                 )
                 RoundButton(icon = R.drawable.ic_info, label = if (title.kind == Kind.Series) "Episodes and details" else "Details", onClick = { open(title) }, modifier = keepInView)

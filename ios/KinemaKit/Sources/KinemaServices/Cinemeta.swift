@@ -91,7 +91,7 @@ public final class Cinemeta: MetadataSource {
         )
     }
 
-    private func parseMetas(_ body: JSON, _ kind: Kind) throws -> [TitleRef] {
+    func parseMetas(_ body: JSON, _ kind: Kind) throws -> [TitleRef] {
         guard let metas = body["metas"].arr() else { throw ProviderException.malformed(service: name) }
         // Kinema rejects a whole page for one bad row; here a bad row is only
         // left out, since these are display-only cards.
@@ -108,7 +108,8 @@ public final class Cinemeta: MetadataSource {
                 poster: imageUrl(m["poster"].str()),
                 year: m["releaseInfo"].text(),
                 released: m["released"].text(),
-                score: score
+                score: score,
+                backdrop: imageUrl(m["background"].str())
             )
         }.filter { seen.insert($0.id).inserted }
     }

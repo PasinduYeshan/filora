@@ -263,7 +263,7 @@ fun SourcesScreen(
     val listOnly = switched != null || choose
     val startsAlone = autoPlay || (!listOnly && (prefs.playMode.maxResolution != null || prefs.playMode == PlayMode.Account))
     var decided by remember { mutableStateOf(false) }
-    val starting = startsAlone && (!decided || (autoPick != null && (preparing != null || handedOff)))
+    val starting = startsAlone && loadError == null && (!decided || (autoPick != null && (preparing != null || handedOff)))
     LaunchedEffect(streams, ready) {
         val all = streams ?: return@LaunchedEffect
         if (autoStarted || accountMiss) return@LaunchedEffect

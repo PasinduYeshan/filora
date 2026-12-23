@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -261,9 +262,13 @@ fun TitleGrid(
     header: (@Composable () -> Unit)? = null,
     onTotal: (Int?) -> Unit = {},
 ) {
-    var titles by remember { mutableStateOf(cached(1)?.items.orEmpty()) }
-    var page by remember { mutableIntStateOf(if (cached(1) != null) 1 else 0) }
-    var more by remember { mutableStateOf(cached(1)?.more ?: true) }
+    // How many pages were read, so coming back to the grid finds them, and its place, again.
+    var pagesRead by rememberSaveable { mutableIntStateOf(1) }
+    val known = remember { (1..pagesRead).asSequence().map(cached).takeWhile { it != null }.filterNotNull().toList() }
+    var titles by remember { mutableStateOf(known.flatMap { it.items }.distinctBy { it.id }) }
+    var page by remember { mutableIntStateOf(known.size) }
+    var more by remember { mutableStateOf(known.lastOrNull()?.let { it.more && it.items.isNotEmpty() } ?: true) }
+    LaunchedEffect(Unit) { known.firstOrNull()?.let { onTotal(it.total) } }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -281,6 +286,7 @@ fun TitleGrid(
             titles = titles + result.items.filter { seen.add(it.id) }
             more = result.more && result.items.isNotEmpty()
             page = next
+            pagesRead = next
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -38,7 +38,10 @@ struct DetailScreen: View {
             guard !complete else { return }
             error = nil
             do {
-                for try await d in app.catalog.detailUpdates(ref) { detail = d }
+                for try await d in app.catalog.detailUpdates(ref) {
+                    detail = d
+                    app.library.adopt(ref.id, d.ref)
+                }
                 complete = true
             } catch is CancellationError {
             } catch {

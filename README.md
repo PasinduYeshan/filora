@@ -9,7 +9,7 @@
 
 **A free, open-source Android TV and Google TV app for movies and series that
 plays through your own Real-Debrid, AllDebrid or TorBox account**, with an Android
-phone app and a native iPad app alongside it. It remembers the
+phone app and a native iPad and iPhone app alongside it. It remembers the
 version you picked, never plays a guessed file, and turns on subtitles in your
 language. No account with us, no ads, no tracking.
 
@@ -33,7 +33,7 @@ language. No account with us, no ads, no tracking.
 - [New in 1.2](#new-in-12)
 - [Also in the app](#also-in-the-app)
 - [On Android phones](#on-android-phones)
-- [On iPad](#on-ipad)
+- [On iPad and iPhone](#on-ipad-and-iphone)
 - [What it doesn't do](#what-it-doesnt-do)
 - [Install](#install)
 - [Getting started](#getting-started)
@@ -203,30 +203,36 @@ allow your browser to install apps when Android asks, and open the file. It
 updates itself from **Settings → About**, as the TV app does. The phone app and
 the TV app have separate libraries; nothing is shared between them.
 
-## On iPad
+## On iPad and iPhone
 
-The iPad app is native Swift and SwiftUI, in `ios/`, with the same rules as
+The app is native Swift and SwiftUI, in `ios/`, with the same rules as
 the TV app: the version you picked, never a guessed file, and subtitles in
 your language. It has the same tabs, title pages and player, made for touch,
 with Picture in Picture, AirPlay and lock-screen controls, and your keys stay
-in the iPad's Keychain. It needs iPadOS 18 or later.
+in the device's Keychain. It is one app for both, laid out for each screen; on
+an iPhone the player turns sideways by itself. It needs iPadOS or iOS 18 or later.
 
-**Install:** download `filora-ipad-1.1.0.ipa` from the
+**Install on an iPad:** download `filora-ipad-1.1.0.ipa` from the
 [iPad release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.1.0)
 and install it with [AltStore](https://altstore.io) or
 [Sideloadly](https://sideloadly.io), which sign it with your own Apple ID.
 With a free Apple ID the app has to be signed again every 7 days (AltStore can
-do this by itself); with a paid developer account, once a year.
+do this by itself); with a paid developer account, once a year. That release is
+for the iPad only: for an iPhone, build the app as below.
 
-**With a Mac and Xcode:** connect the iPad, turn on Developer Mode on it, add
+**With a Mac and Xcode:** connect the iPad or iPhone, turn on Developer Mode on it, add
 your Apple ID in Xcode › Settings › Accounts, then run:
 
 ```sh
 brew install xcodegen
-scripts/ipad-install.sh --bundle-id com.yourname.filora
+scripts/ios-install.sh --ipad --bundle-id com.yourname.filora     # iPad
+scripts/ios-install.sh --iphone --bundle-id com.yourname.filora   # iPhone
 ```
 
-It finds your team and the iPad, builds, signs with your Apple ID, installs and
+With more than one of them it asks which; `--device "part of its name"` answers
+ahead.
+
+It finds your team and the device, builds, signs with your Apple ID, installs and
 says when the signature runs out. Run it again before then to renew it; your
 library and keys are kept. The app ID must be one of yours, since
 `com.yeshandev.kinema` belongs to another team.
@@ -252,8 +258,8 @@ model and Filora's version from Settings → About.
 
 Install the APK from
 [GitHub Releases](https://github.com/PasinduYeshan/filora/releases/latest).
-For a phone, see [On Android phones](#on-android-phones); for the iPad, see
-[On iPad](#on-ipad).
+For a phone, see [On Android phones](#on-android-phones); for an iPad or
+iPhone, see [On iPad and iPhone](#on-ipad-and-iphone).
 It runs on Android TV and Google TV 7.0 (API 24) or later, on ARM (32 and
 64-bit) and x86_64.
 
@@ -355,9 +361,10 @@ Tests:
 (cd android && ./gradlew testDebugUnitTest)  # rules, parsers, debrid flows (mock server), cache
 ```
 
-**iPad.** The iPad app is native Swift and SwiftUI, in `ios/` (iPadOS 18 or
-later). `scripts/ipad-install.sh` builds, signs and installs it on a connected
-iPad (see [On iPad](#on-ipad)); to work on it in Xcode:
+**iPad and iPhone.** One native Swift and SwiftUI app, in `ios/` (iPadOS or iOS 18
+or later). `scripts/ios-install.sh` builds, signs and installs it on a connected
+iPad or iPhone (see [On iPad and iPhone](#on-ipad-and-iphone));
+to work on it in Xcode:
 
 ```sh
 brew install xcodegen

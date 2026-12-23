@@ -21,6 +21,19 @@ final class EpisodeAfterTest: XCTestCase {
         XCTAssertNil(d.episodeAfter(2, 14))
         XCTAssertNil(d.episodeAfter(0, 1))
     }
+
+    func testTheNextEpisodeCanBePlayedOnlyOnceItHasAired() {
+        let days = ["2026-12-10", "2026-12-17T00:00:00.000Z", "2026-12-24", nil]
+        let d = TitleDetail(
+            ref: TitleRef(id: "tt0000001", kind: .series, name: "Show"),
+            episodes: days.enumerated().map { EpisodeInfo(season: 1, episode: $0.offset + 1, title: "E", released: $0.element) }
+        )
+        XCTAssertEqual(2, d.playableAfter(1, 1, today: "2026-12-17")?.episode)
+        XCTAssertNil(d.playableAfter(1, 2, today: "2026-12-23"))
+        XCTAssertEqual(3, d.playableAfter(1, 2, today: "2026-12-24")?.episode)
+        // No date is known: taken as out.
+        XCTAssertEqual(4, d.playableAfter(1, 3, today: "2026-12-24")?.episode)
+    }
 }
 
 final class FiltersTest: XCTestCase {

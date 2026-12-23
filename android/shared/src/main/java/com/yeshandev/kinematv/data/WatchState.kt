@@ -90,6 +90,16 @@ fun LibraryData.afterPlaying(title: TitleRef, season: Int?, episode: Int?, posit
 }
 
 /**
+ * The watchlist with the entry kept as [id] named as its details name it, [title]. It keeps
+ * its place, or goes when [title] is already saved, so no title is listed twice.
+ */
+fun LibraryData.adopting(id: String, title: TitleRef): LibraryData {
+    if (id == title.id || titles.none { it.title.id == id }) return this
+    val known = titles.any { it.title.id == title.id }
+    return copy(titles = if (known) titles.filterNot { it.title.id == id } else titles.map { if (it.title.id == id) it.copy(title = title) else it })
+}
+
+/**
  * The history after a save from the player: the movie or episode moves to the
  * top with the time. A playback joins only once it has run a minute or
  * finished, so opening one by mistake leaves no entry.

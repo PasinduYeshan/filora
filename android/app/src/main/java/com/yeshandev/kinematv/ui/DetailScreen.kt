@@ -117,7 +117,10 @@ fun DetailScreen(app: KinemaApp, ref: TitleRef, onPlay: (PlayTarget) -> Unit, on
         if (complete) return@LaunchedEffect
         error = null
         try {
-            app.catalog.detailUpdates(ref).collect { detail = it }
+            app.catalog.detailUpdates(ref).collect {
+                detail = it
+                app.library.adopt(ref.id, it.ref)
+            }
             complete = true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

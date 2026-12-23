@@ -32,6 +32,12 @@ public final class Tmdb: MetadataSource, Observable {
         registrar.withMutation(of: self, keyPath: \.active) { refused.withLock { $0 = t } }
     }
 
+    /** The token works after all: one passing refusal doesn't turn TMDB off until a restart. */
+    private func accept(_ t: String) {
+        guard refused.current == t else { return }
+        registrar.withMutation(of: self, keyPath: \.active) { refused.withLock { if $0 == t { $0 = nil } } }
+    }
+
     public var seasonsSeparately: Bool { true }
 
     private func kindPath(_ kind: Kind) -> String { kind == .movie ? "movie" : "tv" }
@@ -54,7 +60,9 @@ public final class Tmdb: MetadataSource, Observable {
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         let request = HttpRequest(url: c.url!, headers: ["Authorization": "Bearer \(t)", "Accept": "application/json"])
         do {
-            return try await Http.getJson(request, service: name, maxBytes: 2 * 1024 * 1024)
+            let json = try await Http.getJson(request, service: name, maxBytes: 2 * 1024 * 1024)
+            accept(t)
+            return json
         } catch ProviderException.credentialRejected {
             refuse(t)
             throw ProviderException.credentialRejected(service: name)
@@ -523,7 +531,9 @@ public final class Tmdb: MetadataSource, Observable {
     }
 
     /** Seasons already loaded, so the title page reuses the one the Resume screen loaded. */
-    private let seasonCache = Locked<[SeasonKey: [EpisodeInfo]]>([:])
+    private let seasonCache = Locked<[SeasonKey: (at: Int, list: [EpisodeInfo])]>([:])
+    /** A season is asked for again after a few hours, so a new episode shows up without a restart. */
+    private static let SEASON_TTL_MS = 6 * 60 * 60 * 1000
 
     private func seasons(_ tvId: Int, _ numbers: [Int]) async throws -> [EpisodeInfo] {
         // Six at a time: a long show's seasons arrive in two rounds instead of four.
@@ -550,7 +560,7 @@ public final class Tmdb: MetadataSource, Observable {
 
     private func season(_ tvId: Int, _ n: Int) async throws -> [EpisodeInfo] {
         let key = SeasonKey(show: tvId, season: n)
-        if let cached = seasonCache.withLock({ $0[key] }) { return cached }
+        if let cached = seasonCache.withLock({ $0[key] }), uptimeMs() - cached.at < Self.SEASON_TTL_MS { return cached.list }
         let season = try await call("tv/\(tvId)/season/\(n)")
         let list = (season["episodes"].arr() ?? []).compactMap { e -> EpisodeInfo? in
             guard let number = e["episode_number"].long(), (1...1000).contains(number) else { return nil }
@@ -563,7 +573,7 @@ public final class Tmdb: MetadataSource, Observable {
                 released: e["air_date"].text()
             )
         }
-        seasonCache.withLock { $0[key] = list }
+        seasonCache.withLock { $0[key] = (uptimeMs(), list) }
         return list
     }
 

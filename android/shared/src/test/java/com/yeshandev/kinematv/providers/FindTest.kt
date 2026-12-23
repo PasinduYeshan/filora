@@ -58,6 +58,17 @@ class FindTest {
     }
 
     @Test
+    fun aTokenThatWorksAgainTurnsTmdbBackOn() = runBlocking {
+        val tmdb = Tmdb({ "token" }, server.url("/"))
+        server.enqueue(MockResponse.Builder().code(401).body("{}").build())
+        runCatching { tmdb.check() }
+        assertFalse(tmdb.active)
+        reply("""{"success":true}""")
+        tmdb.check()
+        assertTrue(tmdb.active)
+    }
+
+    @Test
     fun tmdbNewestNeverListsTitlesNotOutYetAndShowsUseFirstAirDates() = runBlocking {
         val tmdb = Tmdb({ "token" }, server.url("/"))
         reply("""{"total_pages":1,"results":[]}""")
@@ -92,6 +103,13 @@ class FindTest {
         assertTrue(tmdb.canFind(Kind.Movie, Filters(genre = Genre.Thriller, rating = MinRating.Eight), Sort.Newest))
         assertFalse(tmdb.canFind(Kind.Series, Filters(genre = Genre.Thriller), Sort.Popular))
         assertFalse(Tmdb({ null }, server.url("/")).canFind(Kind.Movie, Filters(), Sort.Popular))
+    }
+
+    @Test
+    fun cinemetasListsCarryAWideStillForTheCategoryTiles() {
+        val body = kotlinx.serialization.json.Json.parseToJsonElement("""{"metas":[{"id":"tt1160419","type":"movie","name":"Dune","background":"https://images.metahub.space/background/medium/tt1160419/img"},{"id":"tt0000002","type":"movie","name":"Plain"}]}""")
+        val titles = Cinemeta().parseMetas(body, Kind.Movie)
+        assertEquals(listOf("https://images.metahub.space/background/medium/tt1160419/img", null), titles.map { it.backdrop })
     }
 
     @Test

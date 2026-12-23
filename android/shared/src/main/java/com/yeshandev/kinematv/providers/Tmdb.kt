@@ -69,6 +69,8 @@ class Tmdb(
             .build()
         return try {
             Http.getJson(request, name, 2L * 1024 * 1024)
+                // The token works after all: one passing refusal doesn't turn TMDB off until a restart.
+                .also { _refused.compareAndSet(t, null) }
         } catch (e: ProviderException.CredentialRejected) {
             _refused.value = t
             throw e
@@ -390,14 +392,18 @@ class Tmdb(
         .distinct()
 
     /** Seasons already loaded, so the title page reuses the one the Resume screen loaded. */
-    private val seasonCache = java.util.concurrent.ConcurrentHashMap<Pair<Long, Int>, List<EpisodeInfo>>()
+    private val seasonCache = java.util.concurrent.ConcurrentHashMap<Pair<Long, Int>, Pair<Long, List<EpisodeInfo>>>()
+
+    /** A season is asked for again after a few hours, so a new episode shows up without a restart. */
+    private fun cachedSeason(key: Pair<Long, Int>) =
+        seasonCache[key]?.takeIf { System.nanoTime() - it.first < SEASON_TTL_NS }?.second
 
     private suspend fun seasons(tvId: Long, numbers: List<Int>): List<EpisodeInfo> = coroutineScope {
         // Six at a time: a long show's seasons arrive in two rounds instead of four.
         val gate = Semaphore(6)
         numbers.map { n ->
             async {
-                seasonCache[tvId to n] ?: gate.withPermit {
+                cachedSeason(tvId to n) ?: gate.withPermit {
                     val season = call("tv/$tvId/season/$n")
                     season["episodes"].arr().orEmpty().mapNotNull { e ->
                         val number = e["episode_number"].long()?.toInt()?.takeIf { it in 1..1000 } ?: return@mapNotNull null
@@ -409,13 +415,15 @@ class Tmdb(
                             thumbnail = image(e["still_path"].str()),
                             released = e["air_date"].text(),
                         )
-                    }.also { seasonCache[tvId to n] = it }
+                    }.also { seasonCache[tvId to n] = System.nanoTime() to it }
                 }
             }
         }.awaitAll().flatten().distinctBy { it.season to it.episode }
     }
 
     companion object {
+        private const val SEASON_TTL_NS = 6L * 60 * 60 * 1_000_000_000
+
         /** The collection a film belongs to, from its details; null when it is in none. */
         fun collectionOf(body: JsonElement, film: Long): FilmCollection? {
             val c = body["belongs_to_collection"]

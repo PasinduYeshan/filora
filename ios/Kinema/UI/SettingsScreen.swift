@@ -1,4 +1,4 @@
-// Settings, from android/.../ui/SettingsScreen.kt at 5570daf, laid out for iPad: a sheet that
+// Settings, from android/.../ui/SettingsScreen.kt at 5570daf, laid out for touch: a sheet that
 // opens with how each account stands and the choices changed most; the rest is one tap in.
 import KinemaCore
 import KinemaServices
@@ -64,7 +64,7 @@ private struct SettingsHome: View {
             } header: {
                 SectionTitle("Accounts")
             } footer: {
-                Text("Keys stay in this iPad's Keychain. Tap one to add, replace, check or remove it.")
+                Text("Keys stay in this \(Device.name)'s Keychain. Tap one to add, replace, check or remove it.")
             }
 
             Section {
@@ -179,10 +179,13 @@ private struct SettingsHeader: View {
                 Text("Filora").font(.title2.bold())
                 Text("Version \(appVersion)").font(.subheadline).foregroundStyle(Palette.muted)
             }
-            Spacer(minLength: 12)
-            readiness
+            if !Device.isPhone {
+                Spacer(minLength: 12)
+                readiness
+            }
         }
         .padding(.vertical, 6)
+        if Device.isPhone { readiness }
     }
 
     @ViewBuilder private var readiness: some View {
@@ -712,7 +715,7 @@ private struct StyleTile: View {
                 }
                 .padding(.bottom, 10)
             }
-            .frame(width: 180, height: 72)
+            .frame(maxWidth: 180).frame(height: 72)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Palette.accent : Palette.outline, lineWidth: selected ? 2.5 : 1))
         }

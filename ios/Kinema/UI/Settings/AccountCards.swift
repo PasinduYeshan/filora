@@ -1,5 +1,5 @@
 // Key and login cards, from SettingsScreen.kt's AccountCard and LoginCard at 5570daf.
-// On iPad a key is pasted straight into the field; the TV's phone page isn't needed.
+// Here a key is pasted straight into the field; the TV's phone page isn't needed.
 import KinemaCore
 import KinemaServices
 import SwiftUI
@@ -30,13 +30,13 @@ struct AccountCard: View {
         let (dot, headline, detail) = status
         VStack(alignment: .leading, spacing: 12) {
             if let title { Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.muted) }
-            HStack(spacing: 14) {
+            StateAndActions {
                 Circle().fill(dot).frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(headline).font(.headline).foregroundStyle(Palette.text)
                     Text(detail).font(.footnote).foregroundStyle(Palette.muted).lineLimit(3)
                 }
-                Spacer(minLength: 8)
+            } actions: {
                 if !editing {
                     Button(saved ? "Replace \(noun)" : "Add \(noun)") { editing = true; draft = ""; error = nil }
                         .buttonStyle(.bordered)
@@ -96,12 +96,12 @@ struct AccountCard: View {
 
     private var status: (Color, String, String) {
         let cap = noun.prefix(1).uppercased() + noun.dropFirst()
-        guard saved else { return (Palette.muted, "Not connected", "No \(noun) on this iPad yet.") }
+        guard saved else { return (Palette.muted, "Not connected", "No \(noun) on this \(Device.name) yet.") }
         switch app.accountChecks[secret] {
-        case .checking: return (Palette.accent, "Checking…", "\(cap) saved on this iPad.")
-        case .ok: return (Palette.ok, "Connected", "\(cap) saved on this iPad · checked just now")
+        case .checking: return (Palette.accent, "Checking…", "\(cap) saved on this \(Device.name).")
+        case .ok: return (Palette.ok, "Connected", "\(cap) saved on this \(Device.name) · checked just now")
         case .failed(let message): return (Palette.error, "Check failed", message)
-        case nil: return (Palette.accent, "\(cap) saved", "Saved on this iPad.")
+        case nil: return (Palette.accent, "\(cap) saved", "Saved on this \(Device.name).")
         }
     }
 
@@ -142,13 +142,13 @@ struct LoginCard: View {
     var body: some View {
         let (dot, headline, detail) = status
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
+            StateAndActions {
                 Circle().fill(dot).frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(headline).font(.headline).foregroundStyle(Palette.text)
                     Text(detail).font(.footnote).foregroundStyle(Palette.muted).lineLimit(3)
                 }
-                Spacer(minLength: 8)
+            } actions: {
                 if !editing {
                     Button(saved ? "Change login" : "Sign in") { editing = true; error = nil }.buttonStyle(.bordered)
                     if case .failed = result { Button("Try again") { attempt += 1 }.buttonStyle(.bordered) }
@@ -197,10 +197,10 @@ struct LoginCard: View {
     private var status: (Color, String, String) {
         guard saved else { return (Palette.muted, "Not signed in", "Optional. Signing in raises the daily download allowance.") }
         switch result {
-        case .checking: return (Palette.accent, "Signing in…", "Login saved on this iPad.")
-        case .ok: return (Palette.ok, "Signed in", allowance ?? "Login saved on this iPad.")
+        case .checking: return (Palette.accent, "Signing in…", "Login saved on this \(Device.name).")
+        case .ok: return (Palette.ok, "Signed in", allowance ?? "Login saved on this \(Device.name).")
         case .failed(let message): return (Palette.error, "Sign-in failed", message)
-        case nil: return (Palette.accent, "Login saved", "Saved on this iPad.")
+        case nil: return (Palette.accent, "Login saved", "Saved on this \(Device.name).")
         }
     }
 
@@ -238,6 +238,27 @@ struct LoginCard: View {
         } catch is CancellationError {
         } catch {
             if !Task.isCancelled { result = .failed(error.localizedDescription.isEmpty ? "OpenSubtitles didn't accept it." : error.localizedDescription) }
+        }
+    }
+}
+
+/// Where a key stands with its buttons beside it; on a phone the buttons go on their own line.
+private struct StateAndActions<Status: View, Actions: View>: View {
+    @ViewBuilder let status: () -> Status
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        if Device.isPhone {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) { status() }
+                HStack(spacing: 8) { actions() }
+            }
+        } else {
+            HStack(spacing: 14) {
+                status()
+                Spacer(minLength: 8)
+                actions()
+            }
         }
     }
 }

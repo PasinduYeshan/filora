@@ -44,7 +44,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
      * titles opened or rested on: a poster that keeps focus loads its whole title, episodes
      * included, so an unbounded map grows all session.
      */
-    private class Kept(val from: List<String>) {
+    private class Kept(val from: List<String>, val at: Long) {
         val details = BoundedCache<String, TitleDetail>(TITLES_KEPT)
         val partial = BoundedCache<String, Partial>(TITLES_KEPT)
         val casts = BoundedCache<String, List<CastMember>>(TITLES_KEPT)
@@ -52,16 +52,19 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         val collections = BoundedCache<Long, List<TitleRef>>(TITLES_KEPT)
     }
 
-    @Volatile private var kept = Kept(emptyList())
+    @Volatile private var kept = Kept(emptyList(), 0)
 
     /**
      * A new provider order, or a key added, taken away or turned down, starts afresh: a
-     * title read before then would lack what the providers now in use add to it.
+     * title read before then would lack what the providers now in use add to it. So does
+     * [KEPT_TTL_MS], or an app left open for days would never list a new episode.
      */
     private fun kept(): Kept {
         val from = ordered().map { it.name }
-        kept.let { if (it.from == from) return it }
-        return synchronized(this) { kept.takeIf { it.from == from } ?: Kept(from).also { kept = it } }
+        val now = now()
+        fun Kept.fits() = this.from == from && now - at < KEPT_TTL_MS
+        kept.let { if (it.fits()) return it }
+        return synchronized(this) { kept.takeIf { it.fits() } ?: Kept(from, now).also { kept = it } }
     }
 
     private val details get() = kept().details
@@ -87,14 +90,16 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
 
     /** The cached row, if it is still fresh. Lets a screen draw it on the first frame. */
     fun cachedRow(kind: Kind, genre: Genre? = null): List<TitleRef>? =
-        rows[rowKey(kind, genre)]?.takeIf { now() - it.first < ROW_TTL_MS }?.second
+        rows[rowKey(primaryName, kind, genre)]?.takeIf { now() - it.first < ROW_TTL_MS }?.second
 
     /** Popular titles, or popular titles of one genre. */
     suspend fun row(kind: Kind, genre: Genre? = null): List<TitleRef> {
         cachedRow(kind, genre)?.let { return it }
         val primary = ordered().firstOrNull() ?: cinemeta
+        // Kept under the provider asked, even if the order changes while it loads.
+        val key = rowKey(primary.name, kind, genre)
         val list = out(if (genre == null) primary.popular(kind, 1) else primary.genre(kind, genre))
-        rows[rowKey(kind, genre)] = now() to list
+        rows[key] = now() to list
         return list
     }
 
@@ -104,7 +109,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         return list.filterNot { Release.notOutYet(it, today) }
     }
 
-    private fun rowKey(kind: Kind, genre: Genre?) = "$primaryName|$kind|${genre?.name ?: "popular"}"
+    private fun rowKey(provider: String, kind: Kind, genre: Genre?) = "$provider|$kind|${genre?.name ?: "popular"}"
 
     /** The provider that gives [listing]: the primary if it can, else the first other active one. Null hides the row. */
     fun listingSource(listing: Listing): String? = ordered().firstOrNull { it.offers(listing) }?.name
@@ -179,7 +184,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     /** One page of [kind] narrowed by [filters]; an empty last page when no provider can list it. */
     /**
      * A wide still for [category]'s tile: the first popular title that has one not in [taken],
-     * from the same list the tile opens. Null when no list has one (Cinemeta gives none).
+     * from the same list the tile opens. Null when no list has one.
      */
     suspend fun categoryArt(category: Category, taken: Set<String>): String? {
         val filters = Filters.of(category)
@@ -235,27 +240,34 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, Pair<List<TitleRef>, List<TitleRef>>>>) = size > 12
     }
 
-    private fun searchKey(query: String) = "$primaryName|${query.trim().lowercase()}"
+    private fun searchKey(provider: String, query: String) = "$provider|${query.trim().lowercase()}"
 
     fun cachedSearch(query: String): Pair<List<TitleRef>, List<TitleRef>>? = synchronized(searches) {
-        searches[searchKey(query)]?.takeIf { now() - it.first < SEARCH_TTL_MS }?.second
+        searches[searchKey(primaryName, query)]?.takeIf { now() - it.first < SEARCH_TTL_MS }?.second
     }
 
     /** Searches movies and series in parallel on the primary provider. */
     suspend fun search(query: String): Pair<List<TitleRef>, List<TitleRef>> {
         cachedSearch(query)?.let { return it }
         val primary = ordered().firstOrNull() ?: cinemeta
+        val key = searchKey(primary.name, query)
         val result = coroutineScope {
             val movies = async { primary.search(Kind.Movie, query) }
             val series = async { primary.search(Kind.Series, query) }
             movies.await() to series.await()
         }
-        synchronized(searches) { searches[searchKey(query)] = now() to result }
+        synchronized(searches) { searches[key] = now() to result }
         return result
     }
 
     /** A title's page as far as it has loaded: the full detail, else the first provider's answer. */
     fun knownDetail(ref: TitleRef): TitleDetail? = details[ref.id] ?: loads[ref.id]?.state?.value
+
+    /**
+     * [ref] as its loaded page names it: a TMDB title takes its IMDb ID once its details are
+     * in. The watchlist and progress go by that ID.
+     */
+    fun resolved(ref: TitleRef): TitleRef = knownDetail(ref)?.ref ?: ref
 
     /** True once [detail] would return at once. */
     fun hasDetail(ref: TitleRef): Boolean = details.containsKey(ref.id)
@@ -375,18 +387,21 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
 
 
     /** The main cast, loaded the first time it is asked for and kept for recent titles. */
-    suspend fun cast(ref: TitleRef): List<CastMember> = casts[ref.id] ?: tmdb.cast(ref).also { casts[ref.id] = it }
+    suspend fun cast(ref: TitleRef): List<CastMember> = casts.let { kept -> kept[ref.id] ?: tmdb.cast(ref).also { kept[ref.id] = it } }
 
     /** Titles like this one, loaded the first time they are asked for and kept for recent titles. */
-    suspend fun similar(ref: TitleRef): List<TitleRef> = similars[ref.id] ?: tmdb.similar(ref).also { similars[ref.id] = it }
+    suspend fun similar(ref: TitleRef): List<TitleRef> = similars.let { kept -> kept[ref.id] ?: tmdb.similar(ref).also { kept[ref.id] = it } }
 
     /** A collection's films in release order, loaded the first time they are asked for. */
     suspend fun collection(c: com.yeshandev.kinematv.model.FilmCollection): List<TitleRef> =
-        collections[c.id] ?: tmdb.collection(c.id).also { collections[c.id] = it }
+        collections.let { kept -> kept[c.id] ?: tmdb.collection(c.id).also { kept[c.id] = it } }
 
     companion object {
         const val ROW_TTL_MS = 30 * 60 * 1000L
         const val SEARCH_TTL_MS = 10 * 60 * 1000L
+
+        /** How long titles' details are kept before they are asked for again. */
+        const val KEPT_TTL_MS = 6 * 60 * 60 * 1000L
 
         /** Titles whose details stay in memory. */
         const val TITLES_KEPT = 60

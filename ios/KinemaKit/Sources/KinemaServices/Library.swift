@@ -259,12 +259,28 @@ public final class Library: Observable, @unchecked Sendable {
     /** [dir] nil keeps the library in memory only. */
     public init(dir: URL?) {
         file = dir?.appendingPathComponent("library.json")
-        var data = Self.load(file)
-        if !data.historyStarted {
-            data.history = data.seededHistory()
-            data.historyStarted = true
+        let data = Self.load(file)
+        unread = Locked(data == nil)
+        storage = Locked(data ?? LibraryData(historyStarted: true))
+    }
+
+    /**
+     * True while the saved file is there but can't be read, as before the device is first
+     * unlocked. Nothing is written over it then; it is read again at the next change, or
+     * when the app calls [reread].
+     */
+    private let unread: Locked<Bool>
+
+    /** Reads the saved file if it couldn't be read before. */
+    public func reread() {
+        guard unread.current, let data = Self.load(file) else { return }
+        registrar.withMutation(of: self, keyPath: \.state) {
+            unread.withLock { waiting in
+                guard waiting else { return }
+                waiting = false
+                storage.withLock { $0 = data }
+            }
         }
-        storage = Locked(data)
     }
 
     public var state: LibraryData {
@@ -272,9 +288,26 @@ public final class Library: Observable, @unchecked Sendable {
         return storage.current
     }
 
-    private static func load(_ file: URL?) -> LibraryData {
+    /** The saved library, empty when there is none yet; nil when its file is there but can't be read now. */
+    private static func load(_ file: URL?) -> LibraryData? {
+        guard var data = decoded(file) else { return nil }
+        if !data.historyStarted {
+            data.history = data.seededHistory()
+            data.historyStarted = true
+        }
+        return data
+    }
+
+    private static func decoded(_ file: URL?) -> LibraryData? {
         guard let file else { return LibraryData() }
-        guard let bytes = try? Data(contentsOf: file) else { return LibraryData() }
+        let bytes: Data
+        do {
+            bytes = try Data(contentsOf: file)
+        } catch let e as CocoaError where e.code == .fileReadNoSuchFile || e.code == .fileNoSuchFile {
+            return LibraryData()
+        } catch {
+            return nil
+        }
         do {
             return try JSONDecoder().decode(LibraryData.self, from: bytes)
         } catch {
@@ -287,10 +320,11 @@ public final class Library: Observable, @unchecked Sendable {
     }
 
     private func change(_ transform: (inout LibraryData) -> Void) {
+        reread()
         registrar.withMutation(of: self, keyPath: \.state) {
             storage.withLock { transform(&$0) }
         }
-        guard let file else { return }
+        guard let file, !unread.current else { return }
         // Several changes in a row are written once, with the latest state.
         let scheduled = pendingWrite.withLock { pending -> Bool in
             if pending { return false }
@@ -324,6 +358,11 @@ public final class Library: Observable, @unchecked Sendable {
         }
     }
 
+    /** Saves [title] in place of the entry kept as [id], the ID it had before its details loaded. */
+    public func adopt(_ id: String, _ title: TitleRef) {
+        if id != title.id && contains(id) { change { $0 = $0.adopting(id, title) } }
+    }
+
     public func touch(_ title: TitleRef) {
         change { data in
             data.recent = Array(([title] + data.recent.filter { $0.id != title.id }).prefix(30))
@@ -331,18 +370,7 @@ public final class Library: Observable, @unchecked Sendable {
     }
 
     public func record(_ title: TitleRef, season: Int?, episode: Int?, positionMs: Int, durationMs: Int?, watched: Bool) {
-        change { data in
-            let key = progressKey(title.id, season: season, episode: episode)
-            let before = data.progress[key]
-            let wasWatched = before?.watched == true
-            let now = wallMs()
-            // A save made before the player knows the length keeps the length saved before.
-            let entry = WatchProgress(positionMs: positionMs, durationMs: durationMs ?? before?.durationMs, watched: watched || wasWatched, updatedAt: now)
-            let history = data.historyAfterPlaying(title, season: season, episode: episode, positionMs: positionMs, watched: watched, now: now)
-            data.progress[key] = entry
-            data.hiddenFromContinue.remove(title.id)
-            data.history = history
-        }
+        change { $0 = $0.afterPlaying(title, season: season, episode: episode, positionMs: positionMs, durationMs: durationMs, watched: watched, now: wallMs()) }
     }
 
     /** Takes a title off Continue watching. Its progress and watched episodes stay. */

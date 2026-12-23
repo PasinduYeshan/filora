@@ -139,6 +139,14 @@ final class PlayerModel {
     @ObservationIgnored private var startAt: Double = 0
     @ObservationIgnored private var leaving = false
     @ObservationIgnored private var closed = false
+    /// Play from beginning was asked for: it holds until something has played.
+    @ObservationIgnored private let fromStart: Bool
+    /// The app was left with the video paused: nothing that finishes meanwhile starts it.
+    @ObservationIgnored private var away = false
+    /// Left for the next episode while the credits ran: this one was watched.
+    @ObservationIgnored private var leftAtCredits = false
+    /// After a seek away from the end, the next-episode card waits for the player to catch up.
+    @ObservationIgnored private var upNextFrom = Date.distantPast
     @ObservationIgnored private var bag = Set<AnyCancellable>()
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     /// Bumped on every touch, so the controls stay up while you use them.
@@ -157,6 +165,7 @@ final class PlayerModel {
         failedKeys = request.failed
         fallbackTotal = request.triedBefore + request.fallbacks.count
         tried = request.triedBefore
+        fromStart = request.fromStart
         if let carried = app.carriedTracks, carried.titleId == request.target.title.id { restore = carried.tracks }
         app.carriedTracks = nil
         if let carried = app.carriedSpeed, carried.titleId == request.target.title.id { speed = carried.speed }
@@ -233,6 +242,7 @@ final class PlayerModel {
             try await engine.load(url: link, startPosition: start > 0 ? start : nil, options: options)
             // A new source starts at 1× in the engine; the speed belongs to this session.
             if speed != 1 { engine.setRate(speed) }
+            if away { engine.pause() }
         } catch is CancellationError {
             return
         } catch {
@@ -308,7 +318,7 @@ final class PlayerModel {
         case .sourceOpenFailed?, .sourceRefused?, .sourceCertificateRejected?, .sourceFabricatesRanges?:
             return "The stream stopped responding. The link may have expired: go back and choose the source again."
         case .dolbyVisionRequiresHardware?, .hlsFormatUnsupported?:
-            return "This iPad can't play this file's video or audio. Try a different source."
+            return "This \(Device.name) can't play this file's video or audio. Try a different source."
         default:
             return "Playback failed. Try a different source."
         }
@@ -339,7 +349,7 @@ final class PlayerModel {
         let d = engine.duration > 0 ? engine.duration : nil
         guard p > 0 || d != nil, !ended else { return }
         let positionMs = Int(p * 1000), durationMs = d.map { Int($0 * 1000) }
-        app.library.record(target.title, season: target.season, episode: target.episode, positionMs: positionMs, durationMs: durationMs, watched: qualifiesWatched(positionMs, durationMs))
+        app.library.record(target.title, season: target.season, episode: target.episode, positionMs: positionMs, durationMs: durationMs, watched: leftAtCredits || qualifiesWatched(positionMs, durationMs))
     }
 
     // MARK: Sources
@@ -410,9 +420,11 @@ final class PlayerModel {
         if failedNow { failed.insert(streamKey(stream)) }
         app.switched = Switched(target: target, stream: streamKey(stream), failed: failed.contains(streamKey(stream)), failedKeys: failed)
         let target = self.target
+        // Play from beginning holds until some of it has played; then the next source carries on.
+        let startOver = fromStart && !firstFrame
         leave { path in
             Self.dropPlayPages(&path)
-            path.append(.sources(target))
+            path.append(.sources(target, fromStart: startOver))
         }
     }
 
@@ -429,6 +441,7 @@ final class PlayerModel {
     /// [auto]: from the countdown card, which starts a release like this one without asking.
     func goNext(_ n: PlayTarget, auto: Bool = false) {
         guard !leaving else { return }
+        leftAtCredits = active?.kind == .credits
         engine.pause()
         save()
         app.carriedTracks = (target.title.id, tracks)
@@ -492,8 +505,19 @@ final class PlayerModel {
         let end = duration > 0 ? duration : .greatestFiniteMagnitude
         let to = min(max(seconds, 0), end)
         position = to
+        leaveUpNext(to)
         Task { await engine.seek(to: to) }
         touch()
+    }
+
+    /// After a seek to [to]: back in the episode, the countdown to the next one stops, and is offered again at the end.
+    private func leaveUpNext(_ to: Double) {
+        guard overlay == .upNext, duration - to > PlayerTiming.upNextBeforeEnd else { return }
+        let part = SkipRule.activeAt(SkipRule.usable(segments, Int(duration * 1000)), Int(to * 1000))
+        if part?.kind == .credits { return }
+        active = part
+        upNextFrom = Date().addingTimeInterval(2)
+        overlay = .none
     }
 
     /// Paused, the speed waits for the next play; the sound keeps its pitch.
@@ -561,7 +585,7 @@ final class PlayerModel {
     private func loadDetail() async {
         guard let d = try? await app.catalog.around(target.title, season: target.season, episode: target.episode) else { return }
         detail = d
-        if let s = target.season, let e = target.episode, let after = d.episodeAfter(s, e) {
+        if let s = target.season, let e = target.episode, let after = d.playableAfter(s, e) {
             next = PlayTarget(title: target.title, season: after.season, episode: after.episode)
         }
     }
@@ -575,14 +599,13 @@ final class PlayerModel {
     private func watchForUpNext() async {
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(500))
-            guard next != nil, prefs.autoplayNext, !upNextDismissed, !ended, error == nil else { continue }
+            guard next != nil, prefs.autoplayNext, !upNextDismissed, !ended, error == nil, Date() >= upNextFrom else { continue }
             let d = duration
             let nearEnd = d > PlayerTiming.upNextBeforeEnd * 4 && d - position <= PlayerTiming.upNextBeforeEnd
             let credits = active?.kind == .credits
             if (credits || nearEnd) && playing && (overlay == .none || overlay == .skip || overlay == .controls) {
                 upNextLeft = PlayerTiming.upNextSeconds
                 overlay = .upNext
-                return
             }
         }
     }
@@ -883,7 +906,7 @@ final class PlayerModel {
                 search = .found(results)
                 showSearch = false
                 showTracks = false
-                engine.play()
+                if !away { engine.play() }
             } catch is CancellationError {
                 return
             } catch {
@@ -898,7 +921,11 @@ final class PlayerModel {
     /// unless it carries on in Picture in Picture.
     func backgrounded() {
         guard !engine.pictureInPictureActive else { return }
+        away = true
         engine.pause()
         save()
     }
+
+    /// Back in the app: a video paused by leaving stays paused until Play.
+    func foregrounded() { away = false }
 }

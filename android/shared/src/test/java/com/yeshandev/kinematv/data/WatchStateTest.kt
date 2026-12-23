@@ -64,6 +64,16 @@ class WatchStateTest {
         assertTrue(d.hiddenFromContinue.isEmpty())
     }
 
+    @Test fun aSavedTitleTakesTheIdItsDetailsGive() {
+        val saved = LibraryData(titles = listOf(SavedTitle(ref("a"), 3), SavedTitle(ref("tmdb:series:1"), 2)))
+        val d = saved.adopting("tmdb:series:1", ref("tt1"))
+        assertEquals(listOf("a" to 3L, "tt1" to 2L), d.titles.map { it.title.id to it.addedAt })
+        // Saved under both: one entry stays.
+        assertEquals(listOf("a"), saved.adopting("tmdb:series:1", ref("a")).titles.map { it.title.id })
+        assertEquals(saved, saved.adopting("b", ref("tt1")))
+        assertEquals(saved, saved.adopting("a", ref("a")))
+    }
+
     @Test fun lastPlayedCountsFinishedEpisodes() {
 
         val d = data.copy(progress = data.progress + ("tt1:1:5" to p(1_000, 2_000, watched = true, at = 50)))

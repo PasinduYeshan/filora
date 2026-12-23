@@ -67,7 +67,10 @@ struct LibraryScreen: View {
         .onAppear { now = Int(Date().timeIntervalSince1970 * 1000) }
         .task(id: saved.filter { $0.kind == .series }.map(\.id)) {
             for t in saved where t.kind == .series && details[t.id] == nil {
-                if let d = try? await app.catalog.detail(t) { details[t.id] = d }
+                if let d = try? await app.catalog.detail(t) {
+                    details[t.id] = d
+                    app.library.adopt(t.id, d.ref)
+                }
             }
         }
         .confirmationDialog("Clear watch history?", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -84,11 +87,9 @@ private struct WatchlistGrid: View {
     let items: [TitleRef]
     let info: (TitleRef) -> PosterInfo
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        let width = PosterSize.width(sizeClass)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width + 24), spacing: Spacing.cards, alignment: .top)], alignment: .leading, spacing: 22) {
+        PosterColumns { width in
             ForEach(items, id: \.id) { t in
                 PosterButton(title: t, info: info(t), width: width, open: app.openTitle) {
                     Button(role: .destructive) { app.library.toggle(t) } label: {
@@ -97,7 +98,6 @@ private struct WatchlistGrid: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.page)
     }
 }
 

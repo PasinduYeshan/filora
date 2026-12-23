@@ -97,6 +97,37 @@ public extension LibraryData {
     }
 
     /**
+     * The library after a save from the player. A save made before the length is known keeps
+     * the length saved earlier, so the progress bar and the time left stay.
+     *
+     * A finished one played again resumes like any other once it has run a minute: it is
+     * unfinished until it reaches the end again. Opened and left within the minute, it stays
+     * finished and nothing changes.
+     */
+    func afterPlaying(_ title: TitleRef, season: Int?, episode: Int?, positionMs: Int, durationMs: Int?, watched: Bool, now: Int) -> LibraryData {
+        let key = progressKey(title.id, season: season, episode: episode)
+        let before = progress[key]
+        if before?.watched == true && !watched && positionMs < HISTORY_AFTER_MS { return self }
+        var next = self
+        next.progress[key] = WatchProgress(positionMs: positionMs, durationMs: durationMs ?? before?.durationMs, watched: watched, updatedAt: now)
+        next.hiddenFromContinue.remove(title.id)
+        next.history = historyAfterPlaying(title, season: season, episode: episode, positionMs: positionMs, watched: watched, now: now)
+        return next
+    }
+
+    /**
+     * The watchlist with the entry kept as [id] named as its details name it, [title]. It keeps
+     * its place, or goes when [title] is already saved, so no title is listed twice.
+     */
+    func adopting(_ id: String, _ title: TitleRef) -> LibraryData {
+        guard id != title.id, let at = titles.firstIndex(where: { $0.title.id == id }) else { return self }
+        var next = self
+        if titles.contains(where: { $0.title.id == title.id }) { next.titles.remove(at: at) }
+        else { next.titles[at] = SavedTitle(title: title, addedAt: titles[at].addedAt) }
+        return next
+    }
+
+    /**
      * The history after a save from the player: the movie or episode moves to the
      * top with the time. A playback joins only once it has run a minute or
      * finished, so opening one by mistake leaves no entry.

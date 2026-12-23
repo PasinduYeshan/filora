@@ -32,11 +32,12 @@ enum Palette {
 }
 
 /// Shared gaps: the same kind of thing is spaced the same on every screen.
+@MainActor
 enum Spacing {
     /// Between buttons, chips and tabs in a row, and between rows of chips.
     static let buttons: CGFloat = 12
     /// The page's side margin.
-    static let page: CGFloat = 28
+    static let page: CGFloat = Device.isPhone ? 16 : 28
     /// Between cards in a row.
     static let cards: CGFloat = 14
     /// Between sections of a page.

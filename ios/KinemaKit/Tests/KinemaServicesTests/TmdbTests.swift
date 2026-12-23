@@ -75,6 +75,12 @@ private struct Pair: Hashable {
         #expect(!Tmdb(token: { nil }, base: server.url()).canFind(kind: .movie, filters: Filters(), sort: .popular))
     }
 
+    @Test func cinemetasListsCarryAWideStillForTheCategoryTiles() throws {
+        let body = try JSON.parse(#"{"metas":[{"id":"tt1160419","type":"movie","name":"Dune","background":"https://images.metahub.space/background/medium/tt1160419/img"},{"id":"tt0000002","type":"movie","name":"Plain"}]}"#)
+        let titles = try Cinemeta().parseMetas(body, .movie)
+        #expect(titles.map(\.backdrop) == ["https://images.metahub.space/background/medium/tt1160419/img", nil])
+    }
+
     @Test func cinemetaListsAGenreOrEverythingByPopularityOnly() {
         let cinemeta = Cinemeta()
         #expect(cinemeta.canFind(kind: .movie, filters: Filters(genre: .crime), sort: .popular))
@@ -118,6 +124,16 @@ private struct Pair: Hashable {
         let anime = server.takeRequest()
         #expect(anime.query("with_original_language") == "ja")
         #expect(anime.query("with_genres") == "16")
+    }
+
+    @Test func aTokenThatWorksAgainTurnsTmdbBackOn() async throws {
+        let tmdb = Tmdb(token: { "0123456789abcdef0123456789abcdef" }, base: server.url())
+        server.reply(401, "{}")
+        await #expect(throws: ProviderException.credentialRejected(service: "TMDB")) { try await tmdb.check() }
+        #expect(!tmdb.active)
+        server.reply(#"{"success":true}"#)
+        try await tmdb.check()
+        #expect(tmdb.active)
     }
 
     @Test func aTokenTmdbTurnsDownLeavesItsRowsOutUntilTheTokenChanges() async throws {

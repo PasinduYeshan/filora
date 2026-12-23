@@ -1,5 +1,5 @@
 name: iPad builder
-# Builds and tests the iPad app for a pull request that changes it, only when a
+# Builds and tests the iPad and iPhone app for a pull request that changes it, only when a
 # maintainer adds the "trigger-pr-builder" label, the same label the Android builder
 # uses. While the label stays on, every new push builds again. Nothing is signed:
 # the app is built for the simulator. On a branch without ios/ the steps are skipped.

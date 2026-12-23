@@ -200,8 +200,10 @@ private fun SpotlightPage(
                     Spacer(Modifier.width(8.dp))
                     Text(label, fontWeight = FontWeight.Bold)
                 }
-                val saved = library.titles.any { it.title.id == title.id }
-                RoundButton(if (saved) R.drawable.ic_check else R.drawable.ic_add, if (saved) "In watchlist" else "Add to watchlist") { onToggleWatchlist(title) }
+                // Saved under the ID its details give, as the title's page saves it.
+                val entry = if (library.titles.any { it.title.id == title.id }) title else detail?.ref ?: title
+                val saved = library.titles.any { it.title.id == entry.id }
+                RoundButton(if (saved) R.drawable.ic_check else R.drawable.ic_add, if (saved) "In watchlist" else "Add to watchlist") { onToggleWatchlist(entry) }
                 RoundButton(R.drawable.ic_info, if (title.kind == Kind.Series) "Episodes and details" else "Details") { open(title) }
             }
         }

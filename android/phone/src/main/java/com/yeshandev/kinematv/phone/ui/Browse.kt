@@ -132,7 +132,10 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Un
     LaunchedEffect(wanted.map { it.id }) {
         for (t in wanted) {
             if (t.id in details) continue
-            quietly { app.catalog.detail(t) }?.let { details[t.id] = it }
+            quietly { app.catalog.detail(t) }?.let {
+                details[t.id] = it
+                app.library.adopt(t.id, it.ref)
+            }
         }
     }
 
@@ -556,7 +559,10 @@ fun WatchlistScreen(app: PhoneApp, open: (TitleRef) -> Unit, onBrowse: () -> Uni
     val details = remember { mutableStateMapOf<String, TitleDetail>() }
     LaunchedEffect(titles.map { it.id }) {
         titles.filter { it.kind == Kind.Series && it.id !in details }.forEach { t ->
-            quietly { app.catalog.detail(t) }?.let { details[t.id] = it }
+            quietly { app.catalog.detail(t) }?.let {
+                details[t.id] = it
+                app.library.adopt(t.id, it.ref)
+            }
         }
     }
     val now = remember { System.currentTimeMillis() }

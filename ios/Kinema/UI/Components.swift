@@ -14,6 +14,15 @@ struct PosterInfo: Equatable {
 /// Poster widths: a regular iPad row fits about six, a compact one (Slide Over, split view) about three.
 enum PosterSize {
     static func width(_ horizontal: UserInterfaceSizeClass?) -> CGFloat { horizontal == .compact ? 118 : 150 }
+
+    /// A phone's grid: three across upright, more in landscape, each filling its column.
+    /// `available` is the width inside the page's margins.
+    @MainActor static func phoneGrid(_ available: CGFloat) -> (columns: Int, width: CGFloat) {
+        let gap = Spacing.cards
+        let columns = max(3, Int((available + gap) / (118 + gap)))
+        return (columns, max(80, ((available - gap * CGFloat(columns - 1)) / CGFloat(columns)).rounded(.down)))
+    }
+
 }
 
 /**
@@ -169,6 +178,25 @@ extension Shelf where Menu == EmptyView {
     }
 }
 
+/// The grid's columns, inside the page's margins; `cards` gets the width of each poster.
+struct PosterColumns<Cards: View>: View {
+    @ViewBuilder let cards: (CGFloat) -> Cards
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var available: CGFloat = 0
+
+    var body: some View {
+        let phone = PosterSize.phoneGrid(available > 0 ? available : 343)
+        let width = Device.isPhone ? phone.width : PosterSize.width(sizeClass)
+        let columns = Device.isPhone
+            ? Array(repeating: GridItem(.flexible(), spacing: Spacing.cards, alignment: .top), count: phone.columns)
+            : [GridItem(.adaptive(minimum: width, maximum: width + 24), spacing: Spacing.cards, alignment: .top)]
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 22) { cards(width) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+            .padding(.horizontal, Spacing.page)
+    }
+}
+
 /// A grid of posters that fills the width, for category pages, search results and the watchlist.
 struct PosterGrid<Footer: View>: View {
     let items: [TitleRef]
@@ -177,17 +205,13 @@ struct PosterGrid<Footer: View>: View {
     var onAppearLast: (() -> Void)? = nil
     @ViewBuilder var footer: () -> Footer
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
-
     var body: some View {
-        let width = PosterSize.width(sizeClass)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width + 24), spacing: Spacing.cards, alignment: .top)], alignment: .leading, spacing: 22) {
+        PosterColumns { width in
             ForEach(items, id: \.id) { item in
                 PosterButton(title: item, info: info(item), width: width, open: open)
                     .onAppear { if item.id == items.last?.id { onAppearLast?() } }
             }
         }
-        .padding(.horizontal, Spacing.page)
         footer()
     }
 }
