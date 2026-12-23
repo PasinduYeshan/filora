@@ -87,11 +87,9 @@ private struct WatchlistGrid: View {
     let items: [TitleRef]
     let info: (TitleRef) -> PosterInfo
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        let width = PosterSize.width(sizeClass)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width + 24), spacing: Spacing.cards, alignment: .top)], alignment: .leading, spacing: 22) {
+        PosterColumns { width in
             ForEach(items, id: \.id) { t in
                 PosterButton(title: t, info: info(t), width: width, open: app.openTitle) {
                     Button(role: .destructive) { app.library.toggle(t) } label: {
@@ -100,7 +98,6 @@ private struct WatchlistGrid: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.page)
     }
 }
 

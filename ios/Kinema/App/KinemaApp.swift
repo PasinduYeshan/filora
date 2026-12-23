@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct KinemaApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var app = AppModel()
     @Environment(\.scenePhase) private var phase
 

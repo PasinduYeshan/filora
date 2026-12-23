@@ -29,6 +29,7 @@ struct PlayerScreen: View {
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onAppear {
+            ScreenTurn.setPlaying(true)
             guard model == nil else { return }
             let m = PlayerModel(app: app, request: request)
             m.onClose = { [dismiss] in dismiss() }
@@ -37,6 +38,7 @@ struct PlayerScreen: View {
             m.start()
         }
         .onDisappear {
+            ScreenTurn.setPlaying(false)
             pip.detach()
             model?.close()
         }

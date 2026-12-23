@@ -198,7 +198,7 @@ struct SourcesScreen: View {
             }
             if let playError { Text(playError).foregroundStyle(Palette.error) }
             if let switched, switched.failedKeys.count > 1, preparing == nil, playError == nil {
-                Text("\(switched.failedKeys.count) sources wouldn't start on this iPad. They're marked below.").foregroundStyle(Palette.error)
+                Text("\(switched.failedKeys.count) sources wouldn't start on this \(Device.name). They're marked below.").foregroundStyle(Palette.error)
             }
             // From the player: whichever source is picked starts where it left off.
             if switched != nil, preparing == nil,
@@ -271,8 +271,8 @@ struct SourcesScreen: View {
 
     private func likeLabel(_ s: StreamCandidate) -> String? {
         let key = streamKey(s)
-        if failedKeys.contains(key) { return "COULDN'T PLAY ON THIS IPAD" }
-        if let switched, key == switched.stream { return switched.failed ? "COULDN'T PLAY ON THIS IPAD" : "PLAYING NOW · TAP TO CARRY ON" }
+        if failedKeys.contains(key) { return "COULDN'T PLAY ON THIS \(Device.name.uppercased())" }
+        if let switched, key == switched.stream { return switched.failed ? "COULDN'T PLAY ON THIS \(Device.name.uppercased())" : "PLAYING NOW · TAP TO CARRY ON" }
         guard s == liked else { return nil }
         return target.season != nil ? "LIKE THE LAST EPISODE YOU PLAYED" : "LAST PLAYED"
     }

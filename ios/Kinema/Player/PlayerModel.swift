@@ -318,7 +318,7 @@ final class PlayerModel {
         case .sourceOpenFailed?, .sourceRefused?, .sourceCertificateRejected?, .sourceFabricatesRanges?:
             return "The stream stopped responding. The link may have expired: go back and choose the source again."
         case .dolbyVisionRequiresHardware?, .hlsFormatUnsupported?:
-            return "This iPad can't play this file's video or audio. Try a different source."
+            return "This \(Device.name) can't play this file's video or audio. Try a different source."
         default:
             return "Playback failed. Try a different source."
         }

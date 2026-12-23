@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# Build Filora for iPad, sign it with your own Apple ID and install it on your iPad,
-# keeping the app's data.
+# Build Filora for iPad or iPhone, sign it with your own Apple ID and install it on your
+# device, keeping the app's data.
 #
-#   scripts/ipad-install.sh [--team TEAM_ID] [--device NAME_OR_UDID] [--bundle-id ID] [--no-launch]
+#   scripts/ipad-install.sh [--iphone] [--team TEAM_ID] [--device NAME_OR_UDID] [--bundle-id ID] [--no-launch]
 #
 # Before the first run: add your Apple ID in Xcode › Settings › Accounts, connect
-# the iPad by cable once to pair it, and turn on Developer Mode on it. After that it
-# also installs over Wi-Fi, with the iPad unlocked on the same network as this Mac.
+# the device by cable once to pair it, and turn on Developer Mode on it. After that it
+# also installs over Wi-Fi, with the device unlocked on the same network as this Mac.
+#   --iphone     install on the connected iPhone instead of the iPad
 #   --team       your team ID. Without it, the script reads it from the Apple
 #                Development certificate Xcode made for your Apple ID.
-#   --device     the iPad's name or UDID. Without it, the one connected iPad.
+#   --device     the iPad's or iPhone's name or UDID. Without it, the one connected.
 #   --bundle-id  the app ID to sign as. Another Apple ID can't use
 #                com.yeshandev.kinema, so pass your own, e.g. com.yourname.filora.
 #   --no-launch  install without opening the app
-# The same values can come from FILORA_TEAM, FILORA_IPAD and FILORA_BUNDLE_ID.
+# The same values can come from FILORA_TEAM, FILORA_IPAD (FILORA_IPHONE with --iphone)
+# and FILORA_BUNDLE_ID.
 #
 # With a free Apple ID the signature lasts 7 days; run the script again before then
 # to renew it: each run gets a new profile, good for 7 days from that run. Your
@@ -22,19 +24,24 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 team="${FILORA_TEAM:-}"
-device="${FILORA_IPAD:-}"
+device=""
 bundle_id="${FILORA_BUNDLE_ID:-}"
 launch=true
+kind=iPad
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --team) team="${2:?--team needs a value}"; shift 2 ;;
     --device) device="${2:?--device needs a value}"; shift 2 ;;
     --bundle-id) bundle_id="${2:?--bundle-id needs a value}"; shift 2 ;;
+    --iphone) kind=iPhone; shift ;;
     --no-launch) launch=false; shift ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ipad-install.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
 done
+if [[ -z "$device" ]]; then
+  if [[ $kind == iPhone ]]; then device="${FILORA_IPHONE:-}"; else device="${FILORA_IPAD:-}"; fi
+fi
 
 fail() { echo "ipad-install.sh: $*" >&2; exit 1; }
 command -v xcodebuild >/dev/null || fail "Xcode is not installed"
@@ -55,31 +62,33 @@ if [[ -z "$team" ]]; then
   team="${teams[0]}"
 fi
 
-# The iPad, before the slow build, so a missing one fails fast.
+# The device, before the slow build, so a missing one fails fast.
 json="$(mktemp -t filora-devices).json"
 trap 'rm -f "$json"' EXIT
 xcrun devicectl list devices --json-output "$json" >/dev/null 2>&1 || fail "couldn't list devices (xcrun devicectl)"
-read -r udid name < <(python3 -I - "$json" "$device" <<'PY'
+read -r udid name < <(python3 -I - "$json" "$device" "$kind" <<'PY'
 import json, sys
 devices = json.load(open(sys.argv[1]))["result"]["devices"]
-want = sys.argv[2]
-ipads = [d for d in devices
+want, kind = sys.argv[2], sys.argv[3]
+# A device asked for by name can be either; without one, only the kind asked for.
+kinds = ("iPad", "iPhone") if want else (kind,)
+found = [d for d in devices
          if d["hardwareProperties"].get("reality") == "physical"
-         and d["hardwareProperties"].get("deviceType") == "iPad"]
+         and d["hardwareProperties"].get("deviceType") in kinds]
 if want:
-    ipads = [d for d in ipads if want in (d["hardwareProperties"].get("udid"), d["deviceProperties"].get("name"))]
+    found = [d for d in found if want in (d["hardwareProperties"].get("udid"), d["deviceProperties"].get("name"))]
 else:
-    ipads = [d for d in ipads if d["connectionProperties"].get("tunnelState") == "connected"] or ipads
-if len(ipads) != 1:
-    names = ", ".join(d["deviceProperties"]["name"] for d in ipads) or "none"
-    print("-", f"{len(ipads)} iPads found ({names})")
+    found = [d for d in found if d["connectionProperties"].get("tunnelState") == "connected"] or found
+if len(found) != 1:
+    names = ", ".join(d["deviceProperties"]["name"] for d in found) or "none"
+    print("-", f"{len(found)} {' or '.join(kinds)} devices found ({names})")
 else:
-    d = ipads[0]
+    d = found[0]
     print(d["hardwareProperties"]["udid"], d["deviceProperties"]["name"])
 PY
 )
-[[ "$udid" != "-" ]] || fail "$name. Unlock the iPad and keep it on the same Wi-Fi as this Mac (or connect it by cable), or pass --device."
-echo "iPad: $name ($udid), team $team${bundle_id:+, app ID $bundle_id}"
+[[ "$udid" != "-" ]] || fail "$name. Unlock the device and keep it on the same Wi-Fi as this Mac (or connect it by cable), or pass --device."
+echo "Device: $name ($udid), team $team${bundle_id:+, app ID $bundle_id}"
 
 cd "$root/ios"
 xcodegen generate -q
@@ -120,7 +129,7 @@ app="$root/ios/build/dd-device/Build/Products/Release-iphoneos/Kinema.app"
 
 echo "Installing…"
 xcrun devicectl device install app --device "$udid" "$app" >/dev/null 2>>"$log" ||
-  fail "install failed. Is the iPad unlocked, with Developer Mode on? Details in $log"
+  fail "install failed. Is the device unlocked, with Developer Mode on? Details in $log"
 
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")"
 app_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
@@ -131,9 +140,9 @@ echo "Installed Filora $version on $name."
 if $launch; then
   if ! out="$(xcrun devicectl device process launch --device "$udid" "$app_id" 2>&1)"; then
     if [[ "$out" == *"invalid code signature"* || "$out" == *"untrusted"* || "$out" == *"profile has not been explicitly trusted"* ]]; then
-      echo "To open it the first time, trust yourself on the iPad: Settings › General › VPN & Device Management › your Apple ID › Trust."
+      echo "To open it the first time, trust yourself on the device: Settings › General › VPN & Device Management › your Apple ID › Trust."
     else
-      echo "Installed, but couldn't open it (is the iPad locked?). Open Filora on the iPad."
+      echo "Installed, but couldn't open it (is the device locked?). Open Filora on it."
     fi
   fi
 fi

@@ -28,7 +28,7 @@ having. A rule that talks to a service goes in `data/`, other new plain rules in
 
 ```sh
 scripts/tv-install.sh <tv-ip>                     # release build, keeps the app's data
-scripts/ipad-install.sh                           # signed with your Apple ID, on the connected iPad
+scripts/ipad-install.sh                           # signed with your Apple ID, on the connected iPad (--iphone: iPhone)
 scripts/upstream-check.sh                         # Kinema changes to the adapted rules
 (cd android && ./gradlew testDebugUnitTest lintDebug)  # all three modules
 ```
@@ -84,7 +84,7 @@ has no focus handling to keep.
 
 - Features go through a pull request; the builders run once the
   `trigger-pr-builder` label is on. Each builds only its own app: the Android
-  builder runs when `android/` changes, the iPad builder when `ios/` changes, so
+  builder runs when `android/` changes, the iPad and iPhone builder when `ios/` changes, so
   a pull request runs one, the other or both. Small fixes can go straight to
   `main`.
 - Show UI changes with a short GIF, not a set of screenshots: record on the TV

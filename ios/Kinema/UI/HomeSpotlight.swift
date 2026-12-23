@@ -147,7 +147,7 @@ private struct SpotlightPage: View {
                     .padding(.top, 6)
             }
             .frame(maxWidth: 520, alignment: .leading)
-            .padding(.horizontal, Spacing.page + 12)
+            .padding(.horizontal, Device.isPhone ? Spacing.page : Spacing.page + 12)
             .padding(.bottom, 44)
         }
     }
@@ -187,8 +187,9 @@ private struct SpotlightPage: View {
             } label: {
                 Label(label, systemImage: "play.fill")
                     .font(.headline.bold())
+                    .lineLimit(1)
                     .foregroundStyle(Palette.onFocus)
-                    .padding(.horizontal, 26).frame(height: 50)
+                    .padding(.horizontal, Device.isPhone ? 20 : 26).frame(height: 50)
                     .background(Palette.text, in: Capsule())
             }
             .buttonStyle(PressStyle())
@@ -220,7 +221,7 @@ private struct TitleLogo: View {
                     .accessibilityLabel(title.name)
             } else if logo == nil || failed {
                 Text(title.name)
-                    .font(.system(size: 44, weight: .bold))
+                    .font(.system(size: Device.isPhone ? 34 : 44, weight: .bold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)

@@ -16,7 +16,7 @@ struct AboutCard: View {
                     .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 14))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Filora for iPad").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
+                    Text("Filora for \(Device.name)").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
                     Text("Your stories. Your screens.").font(.footnote).foregroundStyle(Palette.muted)
                     HStack(spacing: 8) {
                         Text("Version \(version)")

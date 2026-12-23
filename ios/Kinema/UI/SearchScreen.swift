@@ -6,7 +6,7 @@ import SwiftUI
  * Search as you type: suggestions (recent searches, categories, people, best
  * titles) and the results under the field. Before typing, recent searches and
  * the categories to browse. Ported from android/.../ui/SearchScreen.kt; the
- * iPad keyboard (with dictation) stands in for the TV's own keys and microphone.
+ * system keyboard (with dictation) stands in for the TV's own keys and microphone.
  */
 struct SearchScreen: View {
     @Environment(AppModel.self) private var app
@@ -46,7 +46,7 @@ struct SearchScreen: View {
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Browse by category").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: Spacing.buttons)], spacing: Spacing.buttons) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Spacing.buttons)], spacing: Spacing.buttons) {
                             ForEach(categories, id: \.key) { c in
                                 CategoryTile(category: c, art: categoryArt[c.key]) { app.open(.category(c, nil)) }
                             }

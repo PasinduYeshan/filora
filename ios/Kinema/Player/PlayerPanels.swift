@@ -264,7 +264,7 @@ struct PlayerSyncCard: View {
 
     var body: some View {
         let subtitlesOn = model.labels(.subtitle).contains { $0.track.selected }
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: Device.isPhone ? 12 : 18) {
             HStack {
                 Text("Sync").font(.title3.weight(.bold)).foregroundStyle(Palette.text)
                 Spacer()
@@ -275,12 +275,15 @@ struct PlayerSyncCard: View {
             }
             stepper(.subtitles, "Subtitles", model.subtitleOffsetMs, detail: subtitlesOn ? nil : "Off")
             stepper(.audio, "Audio", model.audioOffsetMs, detail: nil)
-            Text("Subtitles move by 0.25 s, audio by 0.05 s. Hold − or + to move faster. Kept for this title.")
-                .font(.footnote).foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            // On a phone the card would cover the picture it is there to match.
+            if !Device.isPhone {
+                Text("Subtitles move by 0.25 s, audio by 0.05 s. Hold − or + to move faster. Kept for this title.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(20)
-        .frame(width: 380)
+        .padding(Device.isPhone ? 14 : 20)
+        .frame(width: Device.isPhone ? 330 : 380)
         .background(Palette.panel.opacity(0.97), in: RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).stroke(Palette.hairline))
         .accessibilityElement(children: .contain)
@@ -299,7 +302,7 @@ struct PlayerSyncCard: View {
                     .font(.title2.weight(.heavy).monospacedDigit())
                     .foregroundStyle(Palette.text)
                     .contentTransition(.numericText())
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .frame(maxWidth: .infinity, minHeight: Device.isPhone ? 44 : 48)
                     .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
                 stepButton("plus", kind == .audio ? "Audio later" : "Subtitles later", enabled: offset < kind.maxMs) { model.stepSync(kind, 1) }
             }
@@ -310,7 +313,7 @@ struct PlayerSyncCard: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.title3.weight(.bold))
-                .frame(width: 56, height: 48)
+                .frame(width: 56, height: Device.isPhone ? 44 : 48)
                 .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
                 .foregroundStyle(Palette.text)
         }
