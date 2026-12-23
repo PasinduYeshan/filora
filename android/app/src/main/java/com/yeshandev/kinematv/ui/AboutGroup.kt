@@ -34,7 +34,7 @@ import com.yeshandev.kinematv.KinemaApp
 import com.yeshandev.kinematv.data.AppRelease
 import com.yeshandev.kinematv.R
 
-private const val SITE = "https://kinematv.yeshandev.com"
+private const val SITE = "https://filora.yeshandev.com"
 
 /**
  * Settings › About: the app and its version, checking for a newer one, who made it,
@@ -71,7 +71,7 @@ internal fun AboutGroup(app: KinemaApp, updateButton: FocusRequester, onOpenUpda
                     }
                     InfoCard("Source code", Modifier.weight(1f).fillMaxHeight()) {
                         Strong("GitHub")
-                        Small("PasinduYeshan/kinema-tv")
+                        Small("PasinduYeshan/filora")
                     }
                 }
                 InfoCard("Credits", Modifier.fillMaxWidth()) {

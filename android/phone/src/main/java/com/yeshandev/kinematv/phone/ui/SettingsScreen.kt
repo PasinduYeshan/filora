@@ -90,7 +90,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-private const val SITE = "https://kinematv.yeshandev.com"
+private const val SITE = "https://filora.yeshandev.com"
 
 /** The settings pages, each one job. */
 private enum class Group(val label: String, val icon: Int) {

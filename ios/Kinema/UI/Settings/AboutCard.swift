@@ -1,8 +1,8 @@
 // Settings › About, from android/.../ui/AboutGroup.kt at 5570daf. Links in place of the TV's QR code.
 import SwiftUI
 
-private let SITE = URL(string: "https://kinematv.yeshandev.com")!
-private let SOURCE = URL(string: "https://github.com/PasinduYeshan/kinema-tv")!
+private let SITE = URL(string: "https://filora.yeshandev.com")!
+private let SOURCE = URL(string: "https://github.com/PasinduYeshan/filora")!
 
 /// The app and its version, who made it, credits, and where to find help.
 struct AboutCard: View {
@@ -28,8 +28,8 @@ struct AboutCard: View {
                 }
             }
             LabeledContent("Made by", value: "Pasindu Yeshan")
-            Link(destination: SOURCE) { LabeledContent("Source code", value: "PasinduYeshan/kinema-tv") }
-            Link(destination: SITE) { LabeledContent("Help and updates", value: "kinematv.yeshandev.com") }
+            Link(destination: SOURCE) { LabeledContent("Source code", value: "PasinduYeshan/filora") }
+            Link(destination: SITE) { LabeledContent("Help and updates", value: "filora.yeshandev.com") }
             VStack(alignment: .leading, spacing: 4) {
                 Text("CREDITS").font(.caption2.weight(.semibold)).foregroundStyle(Palette.muted)
                 Text("Inspired by Kinema by ThilinaTLM · Catalog from Cinemeta and TMDB · Subtitles from OpenSubtitles.com · Skip times from IntroDB · Player by AetherEngine")
