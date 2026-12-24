@@ -46,8 +46,9 @@ cd "$root/ios"
 xcodegen generate -q
 mkdir -p build
 log="$root/ios/build/mac-install.log"
+# Spotlight skips a folder named .noindex, so a search finds the installed app and not this copy too.
 args=(-project Kinema.xcodeproj -scheme KinemaMac -configuration Release
-  -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath build/dd-mac
+  -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath build/dd-mac.noindex
   'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000')
 identity="$(security find-identity -v -p codesigning | sed -n 's/.*) \([0-9A-F]\{40\}\) "Apple Development.*/\1/p' | head -1)"
 [[ -n "$identity" ]] && args+=(FILORA_SIGN_IDENTITY="$identity")
@@ -57,7 +58,7 @@ if ! xcodebuild "${args[@]}" build >"$log" 2>&1; then
   grep -E "error:" "$log" | sort -u | head -5 >&2
   fail "build failed; the full log is in $log"
 fi
-built="$root/ios/build/dd-mac/Build/Products/Release/Filora.app"
+built="$root/ios/build/dd-mac.noindex/Build/Products/Release/Filora.app"
 codesign --verify --deep --strict "$built" || fail "the built app's signature is broken"
 
 check_target
