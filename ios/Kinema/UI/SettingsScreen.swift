@@ -319,11 +319,13 @@ private struct ChoicePage<Option: Hashable>: View {
 }
 
 /// The debrid services in one list, each with its own key's state, and the key of the one in
-/// use below. A service without a key is shown below first and is used once its key connects,
-/// so playback never moves to an account that doesn't work.
+/// use below. Picking a service without a key marks it and opens its key box. It is used once its
+/// key connects, so playback never moves off an account that works; with no such account, at once.
 private struct DebridPage: View {
     @Environment(AppModel.self) private var app
     @State private var pending: DebridService?
+    /// Goes up with each pick of a service without a key, so its card opens afresh, on the key box.
+    @State private var opened = 0
 
     var body: some View {
         let _ = app.secrets.revision
@@ -332,8 +334,13 @@ private struct DebridPage: View {
         SettingsForm {
             Section {
                 ForEach(DebridService.allCases, id: \.self) { service in
-                    Button { pick(service) } label: { DebridRow(service: service, inUse: service == current) }
-                        .listRowBackground(service == current ? Palette.accentWash : Palette.surface)
+                    Button { pick(service) } label: {
+                        DebridRow(service: service, inUse: service == current, picked: service == shown, adding: service == pending)
+                    }
+                        #if os(macOS)
+                        .buttonStyle(.plain)
+                        #endif
+                        .listRowBackground(service == shown ? Palette.accentWash : Palette.surface)
                 }
             } header: {
                 SectionTitle("Play through")
@@ -349,9 +356,9 @@ private struct DebridPage: View {
                     startEditing: pending == shown,
                     onCancel: { if pending == shown { pending = nil } }
                 )
-                .id(shown)
+                .id("\(shown)#\(opened)")
             } header: {
-                SectionTitle(pending == nil ? "\(shown.label) \(shown.noun)" : "\(shown.label) \(shown.noun) · not in use yet")
+                SectionTitle(shown == current ? "\(shown.label) \(shown.noun)" : "\(shown.label) \(shown.noun) · not in use yet")
             }
         }
         .settingsPage("Debrid")
@@ -368,6 +375,8 @@ private struct DebridPage: View {
             use(service)
         } else {
             pending = service
+            opened += 1
+            if !app.secrets.has(app.settings.state.debrid.secret) { use(service) }
         }
     }
 
@@ -376,11 +385,14 @@ private struct DebridPage: View {
     }
 }
 
-/// One service: a tick when it's in use, its key's state, and what a tap does.
+/// One service: a tick when it's in use, a dot when it's picked but waits for its key, its key's state, and what a tap does.
 private struct DebridRow: View {
     @Environment(AppModel.self) private var app
     let service: DebridService
     let inUse: Bool
+    let picked: Bool
+    /// Its key box is open below.
+    let adding: Bool
 
     var body: some View {
         let hasKey = app.secrets.has(service.secret)
@@ -390,13 +402,16 @@ private struct DebridRow: View {
                 if inUse {
                     Circle().fill(Palette.accent)
                     Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.onAccent)
+                } else if picked {
+                    Circle().strokeBorder(Palette.accent, lineWidth: 2)
+                    Circle().fill(Palette.accent).frame(width: 12, height: 12)
                 } else {
                     Circle().strokeBorder(Palette.outline, lineWidth: 2)
                 }
             }
             .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 3) {
-                Text(service.label).font(inUse ? .body.weight(.semibold) : .body).foregroundStyle(Palette.text)
+                Text(service.label).font(picked ? .body.weight(.semibold) : .body).foregroundStyle(Palette.text)
                 HStack(spacing: 6) {
                     if let dot {
                         Circle().fill(dot).frame(width: 8, height: 8)
@@ -407,14 +422,14 @@ private struct DebridRow: View {
                 }
             }
             Spacer(minLength: 8)
-            Text(inUse ? "In use" : hasKey ? "Use" : "Add \(service.noun)")
+            Text(hasKey ? (inUse ? "In use" : "Use") : adding ? "Adding \(service.noun)" : "Add \(service.noun)")
                 .font(inUse ? .subheadline.weight(.semibold) : .subheadline)
                 .foregroundStyle(inUse || !hasKey ? Palette.accentHigh : Palette.muted)
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(inUse ? .isSelected : [])
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
     private func state(_ hasKey: Bool) -> (Color?, String) {

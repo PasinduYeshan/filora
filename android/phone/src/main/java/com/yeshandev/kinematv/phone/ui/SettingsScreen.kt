@@ -214,7 +214,7 @@ private fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, hel
 }
 
 @Composable
-private fun ChoiceRowCompact(label: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
+private fun ChoiceRowCompact(label: String, detail: String?, selected: Boolean, waiting: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -222,11 +222,14 @@ private fun ChoiceRowCompact(label: String, detail: String?, selected: Boolean, 
     ) {
         Box(
             Modifier.size(20.dp).background(if (selected) Palette.accent else Color.Transparent, CircleShape)
-                .then(if (selected) Modifier else Modifier.border(2.dp, Palette.muted, CircleShape)),
+                .then(if (selected) Modifier else Modifier.border(2.dp, if (waiting) Palette.accent else Palette.muted, CircleShape)),
             contentAlignment = Alignment.Center,
-        ) { if (selected) AppIcon(R.drawable.ic_check, contentDescription = null, tint = Palette.onAccent, size = 12.dp) }
+        ) {
+            if (selected) AppIcon(R.drawable.ic_check, contentDescription = null, tint = Palette.onAccent, size = 12.dp)
+            else if (waiting) Box(Modifier.size(10.dp).background(Palette.accent, CircleShape))
+        }
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = Palette.text, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = Palette.text, fontWeight = if (selected || waiting) FontWeight.SemiBold else FontWeight.Normal)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted) }
         }
     }
@@ -250,10 +253,17 @@ private fun SwitchRow(title: String, body: String, checked: Boolean, onChange: (
 /** The TV's key help ends with a pointer to its phone page; here the phone is the place. */
 private fun phoneHelp(help: String) = help.substringBefore(" Easiest from your phone")
 
+/**
+ * The debrid services and the key of the one picked. Picking a service without a key marks it
+ * and opens its key box. It is used once its key connects, so playback never moves off an
+ * account that works; with no such account, at once.
+ */
 @Composable
 private fun DebridGroup(app: PhoneApp) {
     val prefs by app.settings.state.collectAsState()
     var pending by remember { mutableStateOf<DebridService?>(null) }
+    // Goes up with each pick of a service without a key, so its card opens afresh, on the key box.
+    var opened by remember { mutableIntStateOf(0) }
     var revision by remember { mutableIntStateOf(0) }
     val results = remember { mutableStateMapOf<Secret, Check?>() }
     val hasKey = remember(revision) { DebridService.entries.associateWith { app.secrets.has(it.secret) } }
@@ -271,19 +281,30 @@ private fun DebridGroup(app: PhoneApp) {
                     check is Check.Failed -> "Check failed"
                     else -> "${s.noun.cap()} saved"
                 }
-                ChoiceRowCompact(s.label, if (s == prefs.debrid) "In use · $status" else status, s == prefs.debrid) {
+                ChoiceRowCompact(
+                    s.label,
+                    when {
+                        s == prefs.debrid && hasKey.getValue(s) -> "In use · $status"
+                        s == pending && !hasKey.getValue(s) -> "Add its ${s.noun} below to use it"
+                        else -> status
+                    },
+                    selected = s == prefs.debrid,
+                    waiting = s == pending && s != prefs.debrid,
+                ) {
                     if (hasKey.getValue(s)) {
                         pending = null
                         use(s)
                     } else {
                         pending = s
+                        opened++
+                        if (!hasKey.getValue(prefs.debrid)) use(s)
                     }
                 }
             }
         }
     }
-    Section(if (pending != null) "${shown.label} ${shown.noun} · not in use yet" else "${shown.label} ${shown.noun}") {
-        key(shown) {
+    Section(if (shown != prefs.debrid) "${shown.label} ${shown.noun} · not in use yet" else "${shown.label} ${shown.noun}") {
+        key(shown, opened) {
             AccountCard(
                 app,
                 shown.secret,

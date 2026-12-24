@@ -5,7 +5,7 @@ import SwiftUI
 /// The pages in a sidebar with their stack beside it, and the player over the whole window.
 struct MacRootView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ZStack {
@@ -24,7 +24,7 @@ struct MacRootView: View {
         .onChange(of: app.settingsOpen) { _, open in
             guard open else { return }
             app.settingsOpen = false
-            openSettings()
+            openWindow(id: MacWindow.settingsId)
         }
     }
 

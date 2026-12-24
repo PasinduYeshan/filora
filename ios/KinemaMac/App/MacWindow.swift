@@ -4,6 +4,7 @@ import AppKit
 @MainActor
 enum MacWindow {
     static let mainId = "main"
+    static let settingsId = "settings"
 
     static var main: NSWindow? {
         NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(mainId) == true }

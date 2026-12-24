@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Filora on the Mac: one window to browse and watch in, the system's Settings window, and
+/// Filora on the Mac: one window to browse and watch in, a Settings window, and
 /// menus for the pages and the player. The screens are the iPad's (../Kinema).
 @main
 struct FiloraMacApp: App {
@@ -26,6 +26,7 @@ struct FiloraMacApp: App {
         }
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appSettings) { SettingsItem() }
             CommandGroup(before: .sidebar) { PagesMenu(app: app) }
             CommandMenu("Playback") { PlaybackMenu(player: app.player, playing: app.player?.playing == true, muted: app.player?.volume == 0, hasNext: app.player?.next != nil) }
             CommandGroup(replacing: .help) {
@@ -33,13 +34,20 @@ struct FiloraMacApp: App {
             }
         }
 
-        Settings {
+        // A plain window: the system's own Settings scene centres the toolbar, and with it the back button.
+        Window("Settings", id: MacWindow.settingsId) {
             SettingsSheet()
                 .environment(app)
                 .preferredColorScheme(.dark)
-                .frame(width: 620, height: 640)
+                .frame(width: 620)
+                .frame(minHeight: 480)
         }
+        .defaultSize(width: 620, height: 700)
+        .windowResizability(.contentSize)
         .windowToolbarStyle(.unified)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
     }
 }
 
@@ -51,6 +59,14 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     /// Quitting in the middle of a video keeps its place.
     func applicationWillTerminate(_ notification: Notification) {
         app?.player?.close()
+    }
+}
+
+private struct SettingsItem: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Settings…") { openWindow(id: MacWindow.settingsId) }.keyboardShortcut(",")
     }
 }
 

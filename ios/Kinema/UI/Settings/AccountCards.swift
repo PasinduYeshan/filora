@@ -25,6 +25,7 @@ struct AccountCard: View {
     @State private var error: String?
     @State private var attempt = 0
     @State private var loaded = false
+    @FocusState private var typing: Bool
 
     var body: some View {
         let (dot, headline, detail) = status
@@ -60,18 +61,29 @@ struct AccountCard: View {
                     HStack(spacing: 8) {
                         Group {
                             if show {
-                                TextField("Paste or type the \(noun)", text: $draft)
+                                TextField("Key", text: $draft, prompt: Text("Paste or type the \(noun)"))
                             } else {
-                                SecureField("Paste or type the \(noun)", text: $draft)
+                                SecureField("Key", text: $draft, prompt: Text("Paste or type the \(noun)"))
                             }
                         }
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.body.monospaced())
-                        .padding(10)
-                        .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 8))
+                        .focused($typing)
+                        .entryBox { typing = true }
+                        .accessibilityLabel(secret.label)
                         .onSubmit(save)
-                        Button { show.toggle() } label: { Image(systemName: show ? "eye.slash" : "eye") }
+                        Button {
+                            show.toggle()
+                            #if os(iOS)
+                            // This swaps the field, and the cursor is lost with the old one. Not on the
+                            // Mac, where giving it back selects the key, and the next letter would replace it.
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(50))
+                                typing = true
+                            }
+                            #endif
+                        } label: { Image(systemName: show ? "eye.slash" : "eye") }
                             .accessibilityLabel(show ? "Hide" : "Show")
                     }
                     if let error { Text(error).font(.footnote).foregroundStyle(Palette.error) }
@@ -80,6 +92,7 @@ struct AccountCard: View {
                         Button("Cancel") { editing = false; draft = ""; onCancel() }.buttonStyle(.bordered)
                     }
                 }
+                .task { typing = true }
             }
             Text(help).font(.footnote).foregroundStyle(Palette.muted)
         }
@@ -138,6 +151,8 @@ struct LoginCard: View {
     @State private var error: String?
     @State private var attempt = 0
     @State private var loaded = false
+    @FocusState private var typing: Entry?
+    private enum Entry { case user, password }
 
     var body: some View {
         let (dot, headline, detail) = status
@@ -165,16 +180,17 @@ struct LoginCard: View {
             }
             if editing {
                 VStack(alignment: .leading, spacing: 8) {
-                    TextField("OpenSubtitles username", text: $user)
+                    TextField("OpenSubtitles username", text: $user, prompt: Text("OpenSubtitles username"))
                         .textContentType(.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .padding(10)
-                        .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 8))
-                    SecureField("OpenSubtitles password", text: $password)
+                        .focused($typing, equals: .user)
+                        .entryBox { typing = .user }
+                        .onSubmit { typing = .password }
+                    SecureField("OpenSubtitles password", text: $password, prompt: Text("OpenSubtitles password"))
                         .textContentType(.password)
-                        .padding(10)
-                        .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 8))
+                        .focused($typing, equals: .password)
+                        .entryBox { typing = .password }
                         .onSubmit(save)
                     if let error { Text(error).font(.footnote).foregroundStyle(Palette.error) }
                     HStack(spacing: Spacing.buttons) {
@@ -182,6 +198,7 @@ struct LoginCard: View {
                         Button("Cancel") { editing = false; password = "" }.buttonStyle(.bordered)
                     }
                 }
+                .task { typing = .user }
             }
         }
         .padding(.vertical, 6)
@@ -239,6 +256,20 @@ struct LoginCard: View {
         } catch {
             if !Task.isCancelled { result = .failed(error.localizedDescription.isEmpty ? "OpenSubtitles didn't accept it." : error.localizedDescription) }
         }
+    }
+}
+
+private extension View {
+    /// A box to type in, from its left edge. A form on the Mac would otherwise show the hint as a
+    /// label on the left and put the typing on the right. A click anywhere in it starts typing.
+    func entryBox(_ focus: @escaping () -> Void) -> some View {
+        labelsHidden()
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.leading)
+            .padding(10)
+            .background(Palette.surfaceHigh, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: focus)
     }
 }
 

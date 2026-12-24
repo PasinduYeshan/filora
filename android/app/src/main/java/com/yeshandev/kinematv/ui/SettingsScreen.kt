@@ -237,13 +237,16 @@ internal fun Label(text: String) {
 
 /**
  * The debrid services in one list, each with its own key's state, and the key of
- * the one in use below. A service without a key is shown below first and is used
- * once its key connects, so playback never moves to an account that doesn't work.
+ * the one in use below. Picking a service without a key marks it and opens its key
+ * box. It is used once its key connects, so playback never moves off an account
+ * that works; with no such account, at once.
  */
 @Composable
 private fun DebridGroup(app: KinemaApp) {
     val prefs by app.settings.state.collectAsState()
     var pending by remember { mutableStateOf<DebridService?>(null) }
+    // Goes up with each pick of a service without a key, so its card opens afresh, on the key box.
+    var opened by remember { mutableIntStateOf(0) }
     var revision by remember { mutableIntStateOf(0) }
     val results = remember { mutableStateMapOf<Secret, Check?>() }
     val hasKey = remember(revision) { DebridService.entries.associateWith { app.secrets.has(it.secret) } }
@@ -254,19 +257,21 @@ private fun DebridGroup(app: KinemaApp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Label("Play through")
             DebridService.entries.forEach { s ->
-                DebridRow(s, inUse = s == prefs.debrid, hasKey = hasKey.getValue(s), check = results[s.secret]) {
+                DebridRow(s, inUse = s == prefs.debrid, picked = s == shown, adding = s == pending, hasKey = hasKey.getValue(s), check = results[s.secret]) {
                     if (hasKey.getValue(s)) {
                         pending = null
                         use(s)
                     } else {
                         pending = s
+                        opened++
+                        if (!hasKey.getValue(prefs.debrid)) use(s)
                     }
                 }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Label(if (pending != null) "${shown.label} ${shown.noun} · not in use yet" else "${shown.label} ${shown.noun}")
-            key(shown) {
+            Label(if (shown != prefs.debrid) "${shown.label} ${shown.noun} · not in use yet" else "${shown.label} ${shown.noun}")
+            key(shown, opened) {
                 AccountCard(
                     app,
                     shown.secret,
@@ -292,9 +297,12 @@ private fun DebridGroup(app: KinemaApp) {
     }
 }
 
-/** One service: a tick when it's in use, its key's state, and what OK does. */
+/**
+ * One service: a tick when it's in use, a dot when it's [picked] but waits for its key,
+ * its key's state, and what OK does. [adding] is true while its key box is open below.
+ */
 @Composable
-private fun DebridRow(service: DebridService, inUse: Boolean, hasKey: Boolean, check: Check?, onClick: () -> Unit) {
+private fun DebridRow(service: DebridService, inUse: Boolean, picked: Boolean, adding: Boolean, hasKey: Boolean, check: Check?, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val mark = if (focused) Palette.accentOnFocus else Palette.accent
     val (dot, status) = when {
@@ -306,7 +314,7 @@ private fun DebridRow(service: DebridService, inUse: Boolean, hasKey: Boolean, c
     }
     val quiet = if (focused) Palette.accentOnFocus else Palette.muted
     ListItem(
-        selected = inUse,
+        selected = picked,
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
         leadingContent = {
@@ -315,10 +323,12 @@ private fun DebridRow(service: DebridService, inUse: Boolean, hasKey: Boolean, c
                     Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = if (focused) Palette.focus else Palette.onAccent, modifier = Modifier.size(14.dp))
                 }
             } else {
-                Box(Modifier.size(22.dp).border(2.dp, quiet, CircleShape))
+                Box(Modifier.size(22.dp).border(2.dp, if (picked) mark else quiet, CircleShape), contentAlignment = Alignment.Center) {
+                    if (picked) Box(Modifier.size(10.dp).background(mark, CircleShape))
+                }
             }
         },
-        headlineContent = { Text(service.label, fontWeight = if (inUse) FontWeight.SemiBold else FontWeight.Normal) },
+        headlineContent = { Text(service.label, fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal) },
         supportingContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape)) else Box(Modifier.size(8.dp).border(1.5.dp, quiet, CircleShape))
@@ -328,8 +338,9 @@ private fun DebridRow(service: DebridService, inUse: Boolean, hasKey: Boolean, c
         trailingContent = {
             Text(
                 when {
-                    inUse -> "In use"
+                    hasKey && inUse -> "In use"
                     hasKey -> "OK to use"
+                    adding -> "Adding ${service.noun}"
                     else -> "OK to add a ${service.noun}"
                 },
                 style = MaterialTheme.typography.labelLarge,
