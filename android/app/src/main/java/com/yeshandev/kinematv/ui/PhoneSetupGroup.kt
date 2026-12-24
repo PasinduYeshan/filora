@@ -36,13 +36,18 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.yeshandev.kinematv.KinemaApp
+import com.yeshandev.kinematv.data.Backup
+import com.yeshandev.kinematv.data.BackupDevice
+import com.yeshandev.kinematv.data.BackupException
 import com.yeshandev.kinematv.data.DebridService
 import com.yeshandev.kinematv.data.KeyGroup
 import com.yeshandev.kinematv.data.KeyState
 import com.yeshandev.kinematv.data.KeyStatus
 import com.yeshandev.kinematv.data.PhoneSetupServer
 import com.yeshandev.kinematv.data.PhoneSubmission
+import com.yeshandev.kinematv.data.RestoreResult
 import com.yeshandev.kinematv.data.Secret
+import com.yeshandev.kinematv.data.restore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -57,6 +62,9 @@ import kotlinx.coroutines.withTimeout
  */
 private class KeyBoard(private val app: KinemaApp) {
     val statuses = MutableStateFlow(KeyGroup.entries.map(::stored))
+
+    /** What the last restore from the phone did, for the TV's own screen. */
+    val restored = MutableStateFlow<RestoreResult?>(null)
 
     private fun secrets(group: KeyGroup): List<Secret> = when (group) {
         KeyGroup.Debrid -> listOf(app.settings.state.value.debrid.secret)
@@ -115,6 +123,26 @@ private class KeyBoard(private val app: KinemaApp) {
         runBlocking { check(changed) }
         return statuses.value
     }
+
+    fun backup(): String =
+        Backup.write(app.library.state.value, app.settings.state.value, BackupDevice.Tv, System.currentTimeMillis())
+
+    /** Runs on the page's thread, like [save]. */
+    fun restore(file: String): RestoreResult {
+        val before = app.settings.state.value.debrid
+        val result = try {
+            RestoreResult(true, restore(Backup.read(file), app.library, app.settings, app.secrets, BackupDevice.Tv).summary)
+        } catch (e: BackupException) {
+            RestoreResult(false, e.message.orEmpty())
+        }
+        // The backup can name another debrid service when this TV has no key yet.
+        if (app.settings.state.value.debrid != before) {
+            app.playback.onCredentialChanged()
+            runBlocking { check(listOf(KeyGroup.Debrid)) }
+        }
+        restored.value = result
+        return result
+    }
 }
 
 /**
@@ -126,6 +154,7 @@ private class KeyBoard(private val app: KinemaApp) {
 fun PhoneSetupGroup(app: KinemaApp) {
     val board = remember { KeyBoard(app) }
     val statuses by board.statuses.collectAsState()
+    val restored by board.restored.collectAsState()
     var url by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
 
@@ -137,6 +166,8 @@ fun PhoneSetupGroup(app: KinemaApp) {
             statuses = { board.statuses.value },
             service = { app.settings.state.value.debrid },
             onSave = board::save,
+            backup = board::backup,
+            onRestore = board::restore,
         )
         try {
             server.start()
@@ -150,9 +181,9 @@ fun PhoneSetupGroup(app: KinemaApp) {
 
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Add your keys from your phone", style = MaterialTheme.typography.headlineSmall, color = Palette.text)
+            Text("Keys and backup from your phone", style = MaterialTheme.typography.headlineSmall, color = Palette.text)
             Text(
-                "Scan the code with your phone's camera and paste the keys; they appear here. " +
+                "Scan the code with your phone's camera to paste your keys, or to back up this TV or restore it. " +
                     "Works on your home network while this screen is open.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Palette.muted,
@@ -190,6 +221,7 @@ fun PhoneSetupGroup(app: KinemaApp) {
             // One short line per key, so all of them fit beside the code without scrolling.
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 statuses.forEach { KeyRow(it) }
+                restored?.let { StatusRow(if (it.ok) Palette.ok else Palette.error, if (it.ok) "Backup restored" else "Couldn't restore the backup", it.message) }
             }
         }
     }
@@ -224,6 +256,22 @@ private fun KeyRow(status: KeyStatus) {
             )
         }
         Text(word, style = MaterialTheme.typography.labelLarge, color = if (status.state == KeyState.NotSet) Palette.muted else color)
+    }
+}
+
+/** What a restore did, drawn like a key's row. */
+@Composable
+private fun StatusRow(color: Color, title: String, detail: String) {
+    Row(
+        Modifier.fillMaxWidth().background(Palette.raised, RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(12.dp).background(color, CircleShape))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Palette.text)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

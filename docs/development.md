@@ -80,6 +80,18 @@ has no focus handling to keep.
   and a `kinema://play/<id>?kind=…&s=…&e=…` link; `ResumeLink` parses that
   link and accepts nothing else.
 
+## Backups
+
+- One JSON file, the same for every app: `Backup.kt` in `android/shared` and
+  `Backup.swift` in `ios/KinemaKit` write and read it, and both are tested
+  with `android/shared/src/test/resources/backup.json`. Change them together.
+- It holds `LibraryData` and the settings. Keys, sign-ins and stream links are
+  never in it.
+- Restoring adds to what is there: the watchlists are joined, and the newer
+  progress of each film or episode counts. The settings are replaced.
+- Give a new field a default, so older files still read. Raise `FORMAT` only
+  when an older app would misread the file; it then asks for an update.
+
 ## Pull requests and releases
 
 - Features go through a pull request; the builders run once the

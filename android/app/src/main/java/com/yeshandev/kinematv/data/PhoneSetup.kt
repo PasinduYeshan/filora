@@ -34,20 +34,26 @@ data class KeyStatus(val group: KeyGroup, val state: KeyState, val label: String
 /** What the phone sent: the debrid service picked, and the fields that were filled in. */
 data class PhoneSubmission(val service: DebridService, val keys: Map<Secret, String>)
 
+/** What the phone sees after restoring a backup. */
+data class RestoreResult(val ok: Boolean, val message: String)
+
 /**
  * A small web page on the home network where a phone enters API keys for this
- * TV. It runs only while the TV shows its address, and answers only at a
+ * TV, and downloads or restores its backup. It runs only while the TV shows its address, and answers only at a
  * random one-time path that is in the QR code, so another device on the
  * network can't find it by guessing.
  *
  * [statuses] and [service] describe the TV now, for the page. [onSave] runs on
  * the server's thread, may block while it checks the keys, and returns the
  * statuses to show on the phone afterwards. Empty fields leave a key as it is.
+ * [backup] gives the backup file (see [Backup]) and [onRestore] takes one.
  */
 class PhoneSetupServer(
     private val statuses: () -> List<KeyStatus>,
     private val service: () -> DebridService,
     private val onSave: (PhoneSubmission) -> List<KeyStatus>,
+    private val backup: () -> String,
+    private val onRestore: (String) -> RestoreResult,
 ) {
     private var socket: ServerSocket? = null
     // Two workers and a short queue: a busy page turns extra connections away
@@ -90,7 +96,8 @@ class PhoneSetupServer(
     private fun handle(client: Socket) {
         client.soTimeout = 10_000
         // The whole request must arrive within this, however slowly it trickles in.
-        val deadline = System.nanoTime() + REQUEST_DEADLINE_NS
+        val started = System.nanoTime()
+        val deadline = started + REQUEST_DEADLINE_NS
         val input = BufferedInputStream(client.getInputStream())
         val out = client.getOutputStream()
         val requestLine = readLine(input, deadline) ?: return
@@ -98,6 +105,7 @@ class PhoneSetupServer(
         if (parts.size < 2) return respond(out, 400, "text/plain", "Bad request")
         val (method, path) = parts[0] to parts[1].substringBefore('?')
         var length = 0
+        var type = ""
         var headers = 0
         while (true) {
             val header = readLine(input, deadline) ?: return
@@ -105,10 +113,27 @@ class PhoneSetupServer(
             if (++headers > MAX_HEADERS) return respond(out, 400, "text/plain", "Bad request")
             val name = header.substringBefore(':').trim().lowercase()
             if (name == "content-length") length = header.substringAfter(':').trim().toIntOrNull() ?: 0
+            if (name == "content-type") type = header.substringAfter(':').trim()
         }
-        if (!sameCode(path)) return respond(out, 404, "text/plain", "Not found")
+        // "/<code>", or "/<code>/backup" and "/<code>/restore".
+        val action = path.removePrefix("/").substringAfter('/', "")
+        if (!sameCode(if (action.isEmpty()) path else path.removeSuffix("/$action"))) return respond(out, 404, "text/plain", "Not found")
+        when (action) {
+            "" -> Unit
+            "backup" -> return if (method == "GET") {
+                respond(out, 200, "application/json", backup(), "Content-Disposition: attachment; filename=\"${Backup.fileName(System.currentTimeMillis())}\"\r\n")
+            } else {
+                respond(out, 405, "text/plain", "Method not allowed")
+            }
+            "restore" -> return if (method == "POST") {
+                restore(input, out, length, type, started + UPLOAD_DEADLINE_NS)
+            } else {
+                respond(out, 405, "text/plain", "Method not allowed")
+            }
+            else -> return respond(out, 404, "text/plain", "Not found")
+        }
         when (method) {
-            "GET" -> respond(out, 200, HTML, PhonePage.form(statuses(), service()))
+            "GET" -> respond(out, 200, HTML, PhonePage.form(statuses(), service(), "/$code"))
             "POST" -> {
                 if (length !in 0..MAX_BODY) return respond(out, 413, "text/plain", "Too large")
                 val form = try {
@@ -118,13 +143,25 @@ class PhoneSetupServer(
                 }
                 val submission = submission(form)
                 if (submission.keys.isEmpty() && submission.service == service()) {
-                    respond(out, 200, HTML, PhonePage.form(statuses(), service(), notice = "Paste a key first, then tap Save to TV."))
+                    respond(out, 200, HTML, PhonePage.form(statuses(), service(), "/$code", notice = "Paste a key first, then tap Save to TV."))
                 } else {
                     respond(out, 200, HTML, PhonePage.done(onSave(submission)))
                 }
             }
             else -> respond(out, 405, "text/plain", "Method not allowed")
         }
+    }
+
+    private fun restore(input: InputStream, out: OutputStream, length: Int, type: String, deadline: Long) {
+        if (length !in 0..Backup.MAX_BYTES) return respond(out, 413, "text/plain", "Too large")
+        val body = readBytes(input, length, deadline)
+        val file = if (body.size == length) uploadedFile(type, body) else null
+        val result = when {
+            file == null -> RestoreResult(false, "The file didn't arrive in full. Try again.")
+            file.isEmpty() -> RestoreResult(false, "Choose a backup file first.")
+            else -> onRestore(file.decodeToString())
+        }
+        respond(out, 200, HTML, PhonePage.restored(result, "/$code"))
     }
 
     /** Compares the path with the one-time path in constant time. */
@@ -135,6 +172,7 @@ class PhoneSetupServer(
         private const val MAX_BODY = 64 * 1024
         private const val MAX_HEADERS = 100
         private const val REQUEST_DEADLINE_NS = 15_000_000_000L
+        private const val UPLOAD_DEADLINE_NS = 60_000_000_000L
         /** Only this page's own inline style and script; forms post only back to it. */
         private const val CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " +
             "img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
@@ -165,6 +203,20 @@ class PhoneSetupServer(
                 val value = URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
                 name to value
             }
+
+        /** The one file of a `multipart/form-data` body; null when the body isn't one, or is cut short. */
+        fun uploadedFile(type: String, body: ByteArray): ByteArray? {
+            if (!type.startsWith("multipart/form-data", ignoreCase = true)) return null
+            val boundary = type.substringAfter("boundary=", "").substringBefore(';').trim().trim('"')
+            if (boundary.isEmpty()) return null
+            // One character per byte, so positions in the text are positions in the body.
+            val text = String(body, Charsets.ISO_8859_1)
+            if (!text.startsWith("--$boundary\r\n")) return null
+            val start = text.indexOf("\r\n\r\n").takeIf { it >= 0 }?.plus(4) ?: return null
+            // An empty file's closing boundary shares its line break with the blank line before it.
+            val end = text.indexOf("\r\n--$boundary", start - 2).takeIf { it >= 0 } ?: return null
+            return body.copyOfRange(start, maxOf(start, end))
+        }
 
         /** The TV's IPv4 address on the home network, preferring Wi-Fi and Ethernet. */
         fun lanAddress(): String? = try {
@@ -201,12 +253,12 @@ class PhoneSetupServer(
             return bytes.copyOf(read)
         }
 
-        private fun respond(out: OutputStream, status: Int, type: String, body: String) {
+        private fun respond(out: OutputStream, status: Int, type: String, body: String, extra: String = "") {
             val bytes = body.encodeToByteArray()
             val reason = mapOf(200 to "OK", 400 to "Bad Request", 404 to "Not Found", 405 to "Method Not Allowed", 413 to "Payload Too Large")[status]
             out.write(
                 ("HTTP/1.1 $status $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\n" +
-                    "Cache-Control: no-store\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\n" +
+                    "${extra}Cache-Control: no-store\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\n" +
                     "Referrer-Policy: no-referrer\r\nContent-Security-Policy: $CSP\r\nConnection: close\r\n\r\n").encodeToByteArray(),
             )
             out.write(bytes)
