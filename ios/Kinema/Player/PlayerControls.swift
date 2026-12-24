@@ -72,10 +72,16 @@ struct PlayerControls: View {
             }
             .buttonStyle(.plain)
             Spacer()
+            #if os(macOS)
+            MacVolume(model: model)
+            #endif
             AirPlayButton().frame(width: 44, height: 44)
             if pip.possible {
                 PlayerIconButton(symbol: pip.active ? "pip.exit" : "pip.enter", label: "Picture in Picture", size: 18) { pip.toggle() }
             }
+            #if os(macOS)
+            PlayerIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Full screen", size: 16) { MacWindow.toggleFullScreen() }
+            #endif
         }
     }
 

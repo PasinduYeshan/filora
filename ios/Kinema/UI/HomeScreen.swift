@@ -83,6 +83,7 @@ struct HomeScreen: View {
                 }
                 CatalogCredit()
             }
+            .padding(.top, picks.isEmpty ? Spacing.firstRow : 0)
             .padding(.bottom, 16)
         }
         // The Spotlight runs edge to edge under the tab bar, as on the TV.

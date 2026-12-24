@@ -16,8 +16,11 @@ accepts.
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/shared/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
+| `ios/KinemaKit` | The iPad, iPhone and Mac apps' rules and services, in Swift. No UI. Unit tested. |
+| `ios/Kinema` | The iPad and iPhone app. The Mac app builds these screens and the player too. |
+| `ios/KinemaMac` | Only what the Mac does its own way: window, sidebar, menus, mouse and keys. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
-| `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ios-install.sh`, `release.sh`, `make-gif.swift`. |
+| `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ios-install.sh`, `mac-install.sh`, `release.sh`, `make-gif.swift`. |
 
 `core/` started as a port of Kinema's rules and is changed here directly;
 [upstream.md](upstream.md) shows how to pick up a later Kinema change worth
@@ -29,6 +32,7 @@ having. A rule that talks to a service goes in `data/`, other new plain rules in
 ```sh
 scripts/tv-install.sh <tv-ip>                     # release build, keeps the app's data
 scripts/ios-install.sh                            # signed with your Apple ID, on a connected iPad or iPhone
+scripts/mac-install.sh                            # release build of the Mac app, into Applications
 scripts/upstream-check.sh                         # Kinema changes to the adapted rules
 (cd android && ./gradlew testDebugUnitTest lintDebug)  # all three modules
 ```
@@ -66,6 +70,20 @@ has no focus handling to keep.
 - **Words.** Plain, short, and the same name for a thing everywhere (*Watch
   credits*, *Next episode*).
 
+### The Mac app
+
+- **Share first.** A screen in `ios/Kinema` serves all three. `#if os(macOS)` is for
+  what the Mac can't do or does differently; something larger goes in `ios/KinemaMac`.
+  Build both schemes after changing a shared file.
+- **iOS-only names.** `IOSNames.swift` gives the Mac its own version of SwiftUI names
+  that exist only on iOS, so the shared screens need no `#if` for them.
+- **Player keys** go through `PlayerCommand`. The menu lists them, but SwiftUI refreshes a
+  menu's items only when it opens, so `MacPlayerInput` reads the keys itself.
+- **Sheets** take `.macSheet(width:height:)`; a Mac sheet has no size of its own.
+- **Rows** use `RowScroll`, which adds arrows for a mouse that can't scroll sideways.
+- **Buttons.** The white main button is `.mainButton()`; the system's prominent style loses
+  its contrast when the window is in the background.
+
 ## Privacy
 
 - The debrid stream link stays in memory: never logged, put in a route or
@@ -96,7 +114,7 @@ has no focus handling to keep.
 
 - Features go through a pull request; the builders run once the
   `trigger-pr-builder` label is on. Each builds only its own app: the Android
-  builder runs when `android/` changes, the iPad and iPhone builder when `ios/` changes, so
+  builder runs when `android/` changes, the iPad, iPhone and Mac builder when `ios/` changes, so
   a pull request runs one, the other or both. Small fixes can go straight to
   `main`.
 - Show UI changes with a short GIF, not a set of screenshots: record on the TV

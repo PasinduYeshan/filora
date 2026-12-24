@@ -128,15 +128,59 @@ extension PosterButton where Menu == EmptyView {
     }
 }
 
-/// Shrinks a little while pressed, as cards do on iPad.
+/// Shrinks a little while pressed, as cards do on iPad; on the Mac it also lights up under the pointer.
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        Hovered { over in
+            configuration.label
+                .brightness(over ? 0.08 : 0)
+                .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                .opacity(configuration.isPressed ? 0.85 : 1)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.12), value: over)
+        }
     }
 }
+
+/// Says whether the pointer is over its content on the Mac; never on iOS, where the system has its own pointer effects.
+struct Hovered<Content: View>: View {
+    @ViewBuilder let content: (Bool) -> Content
+
+    #if os(macOS)
+    @State private var over = false
+    @Environment(\.isEnabled) private var enabled
+    var body: some View { content(over && enabled).onHover { over = $0 } }
+    #else
+    var body: some View { content(false) }
+    #endif
+}
+
+extension View {
+    /// The one white button of a page. The Mac's own prominent button turns grey in a window
+    /// that isn't in front, which would leave its dark label unreadable, so there it is drawn here.
+    @ViewBuilder func mainButton() -> some View {
+        #if os(macOS)
+        buttonStyle(MainButtonStyle())
+        #else
+        buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+        #endif
+    }
+}
+
+#if os(macOS)
+private struct MainButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Hovered { over in
+            configuration.label
+                .fontWeight(.semibold)
+                .foregroundStyle(Palette.onAccent)
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .background(configuration.isPressed ? Palette.accentHigh : over ? .white : Palette.accent, in: Capsule())
+                .contentShape(Capsule())
+        }
+    }
+}
+#endif
 
 /// A titled row of posters that scrolls sideways.
 struct Shelf<Menu: View>: View {
@@ -159,7 +203,7 @@ struct Shelf<Menu: View>: View {
                 }
             }
             .padding(.horizontal, Spacing.page)
-            ScrollView(.horizontal, showsIndicators: false) {
+            RowScroll {
                 LazyHStack(alignment: .top, spacing: Spacing.cards) {
                     ForEach(items, id: \.id) { item in
                         PosterButton(title: item, info: info(item), width: PosterSize.width(sizeClass), open: open) { menu(item) }
@@ -243,7 +287,7 @@ struct Message: View {
                 Text(body_).font(.body).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
             }
             if let action, let onAction {
-                Button(action, action: onAction).buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                Button(action, action: onAction).mainButton()
             }
         }
         .frame(maxWidth: 520)

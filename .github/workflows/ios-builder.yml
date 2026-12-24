@@ -1,8 +1,8 @@
 name: iPad builder
-# Builds and tests the iPad and iPhone app for a pull request that changes it, only when a
+# Builds and tests the iPad, iPhone and Mac apps for a pull request that changes it, only when a
 # maintainer adds the "trigger-pr-builder" label, the same label the Android builder
 # uses. While the label stays on, every new push builds again. Nothing is signed:
-# the app is built for the simulator. On a branch without ios/ the steps are skipped.
+# the iPad and iPhone app is built for the simulator. On a branch without ios/ the steps are skipped.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -42,5 +42,13 @@ jobs:
         run: >-
           xcodebuild -project Kinema.xcodeproj -scheme Kinema -configuration Debug
           -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+          'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000'
+      - name: Build the Mac app
+        if: hashFiles('ios/project.yml') != ''
+        working-directory: ios
+        run: >-
+          xcodebuild -project Kinema.xcodeproj -scheme KinemaMac -configuration Debug
+          -destination 'generic/platform=macOS' -derivedDataPath build/dd
           ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
           'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=10000000 -Xfrontend -solver-memory-threshold=2000000000'

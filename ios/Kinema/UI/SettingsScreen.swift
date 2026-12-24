@@ -21,9 +21,11 @@ struct SettingsSheet: View {
         @Bindable var app = app
         NavigationStack(path: $app.settingsPath) {
             SettingsHome()
+                #if os(iOS)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
+                #endif
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .debrid: DebridPage()
@@ -65,7 +67,7 @@ private struct SettingsHome: View {
             } header: {
                 SectionTitle("Accounts")
             } footer: {
-                Text("Keys stay in this \(Device.name)'s Keychain. Tap one to add, replace, check or remove it.")
+                Text("Keys stay in this \(Device.name)'s Keychain. \(Device.tap.capitalized) one to add, replace, check or remove it.")
             }
 
             Section {
@@ -84,7 +86,7 @@ private struct SettingsHome: View {
                     LabeledContent { Text(prefs.skipMode.label) } label: { IconLabel("forward") { Text("Skip intros and recaps") } }
                 }
                 Toggle(isOn: binding(\.externalPlayer)) {
-                    IconLabel("arrow.up.forward.app") { TwoLines("External player", "VLC or Infuse. That app gets the debrid link, and progress isn't tracked.") }
+                    IconLabel("arrow.up.forward.app") { TwoLines("External player", "\(externalPlayers). That app gets the debrid link, and progress isn't tracked.") }
                 }
                 .tint(Palette.switchOn)
             } header: {
@@ -234,15 +236,20 @@ private struct IconLabel<Title: View>: View {
     }
 
     var body: some View {
-        Label {
-            title()
-        } icon: {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.accentHigh)
-                .frame(width: 32, height: 32)
-                .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 9))
-        }
+        #if os(macOS)
+        // A Label on the Mac lines the icon up with the first line, not with both.
+        HStack(spacing: 12) { icon; title() }.padding(.vertical, 3)
+        #else
+        Label { title() } icon: { icon }
+        #endif
+    }
+
+    private var icon: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Palette.accentHigh)
+            .frame(width: 32, height: 32)
+            .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 9))
     }
 }
 
@@ -551,6 +558,12 @@ private func debridHelp(_ service: DebridService) -> String {
     }
 }
 
+#if os(macOS)
+private let externalPlayers = "VLC, IINA or Infuse"
+#else
+private let externalPlayers = "VLC or Infuse"
+#endif
+
 private var appVersion: String {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
 }
@@ -589,6 +602,10 @@ private struct SubtitlesSection: View {
                 HStack {
                     Text("\(i + 1)").foregroundStyle(Palette.muted).frame(width: 22)
                     Text(name(code))
+                    #if os(macOS)
+                    Spacer()
+                    languageButtons(i, code, of: codes.count)
+                    #endif
                 }
             }
             .onMove { from, to in
@@ -611,9 +628,13 @@ private struct SubtitlesSection: View {
         } header: {
             SectionTitle("Subtitle languages, most wanted first")
         } footer: {
+            #if os(iOS)
             Text("Drag to reorder; swipe to remove.")
+            #endif
         }
+        #if os(iOS)
         .environment(\.editMode, .constant(.active))
+        #endif
 
         Section {
             let shown: [String?] = [nil] + uniq(codes + [prefs.audioLanguage].compactMap { $0 })
@@ -659,6 +680,26 @@ private struct SubtitlesSection: View {
         }
     }
 
+    #if os(macOS)
+    /// A form on the Mac has no edit mode, so each language carries its own buttons.
+    private func languageButtons(_ i: Int, _ code: String, of count: Int) -> some View {
+        HStack(spacing: 4) {
+            languageButton("chevron.up", "Move \(name(code)) up", enabled: i > 0) { update { $0.subtitleLanguages.swapAt(i, i - 1) } }
+            languageButton("chevron.down", "Move \(name(code)) down", enabled: i < count - 1) { update { $0.subtitleLanguages.swapAt(i, i + 1) } }
+            // At least one language stays: search needs one.
+            languageButton("xmark", "Remove \(name(code))", enabled: count > 1) { update { $0.subtitleLanguages.remove(at: i) } }
+        }
+    }
+
+    private func languageButton(_ symbol: String, _ label: String, enabled: Bool, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) { Image(systemName: symbol).frame(width: 24, height: 24).contentShape(Rectangle()) }
+            .buttonStyle(.borderless)
+            .disabled(!enabled)
+            .help(label)
+            .accessibilityLabel(label)
+    }
+    #endif
+
     private func name(_ code: String) -> String { languageLabel(code) }
 
     private func update(_ change: @escaping (inout Prefs) -> Void) {
@@ -695,6 +736,7 @@ private struct LanguagePicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .macSheet(width: 420, height: 480)
     }
 }
 

@@ -63,12 +63,7 @@ struct Spotlight: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            TabView(selection: $index) {
-                ForEach(Array(picks.enumerated()), id: \.element.id) { i, pick in
-                    SpotlightPage(pick: pick, detail: details[pick.id]).tag(i)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            pages
             if picks.count > 1 {
                 HStack(spacing: 2) {
                     ForEach(picks.indices, id: \.self) { i in
@@ -103,6 +98,27 @@ struct Spotlight: View {
             withAnimation(.easeInOut(duration: 0.5)) { index = (index + 1) % picks.count }
         }
     }
+
+    #if os(macOS)
+    /// One pick at a time, fading to the next: there is no page swipe with a mouse, so the dots pick.
+    @ViewBuilder private var pages: some View {
+        let shown = min(index, picks.count - 1)
+        if picks.indices.contains(shown) {
+            SpotlightPage(pick: picks[shown], detail: details[picks[shown].id])
+                .id(picks[shown].id)
+                .transition(.opacity)
+        }
+    }
+    #else
+    private var pages: some View {
+        TabView(selection: $index) {
+            ForEach(Array(picks.enumerated()), id: \.element.id) { i, pick in
+                SpotlightPage(pick: pick, detail: details[pick.id]).tag(i)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+    }
+    #endif
 }
 
 private struct SpotlightPage: View {
@@ -208,13 +224,13 @@ private struct TitleLogo: View {
     let logo: String?
 
     @Environment(\.displayScale) private var scale
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var failed = false
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: 380, maxHeight: 110, alignment: .bottomLeading)
@@ -336,7 +352,7 @@ struct UpNextShelf: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Up next").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
                 .padding(.horizontal, Spacing.page)
-            ScrollView(.horizontal, showsIndicators: false) {
+            RowScroll {
                 LazyHStack(alignment: .top, spacing: Spacing.cards) {
                     ForEach(items, id: \.id) { item in
                         Button { app.open(.resume(item)) } label: {
@@ -414,7 +430,7 @@ struct RankedShelf: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
                 .padding(.horizontal, Spacing.page)
-            ScrollView(.horizontal, showsIndicators: false) {
+            RowScroll {
                 LazyHStack(alignment: .top, spacing: Spacing.cards) {
                     ForEach(Array(items.prefix(10).enumerated()), id: \.element.id) { i, item in
                         HStack(alignment: .top, spacing: -16) {

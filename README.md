@@ -9,7 +9,7 @@
 
 **A free, open-source Android TV and Google TV app for movies and series that
 plays through your own Real-Debrid, AllDebrid or TorBox account**, with an Android
-phone app and a native iPad and iPhone app alongside it. It remembers the
+phone app and a native app for iPad, iPhone and Mac alongside it. It remembers the
 version you picked, never plays a guessed file, and turns on subtitles in your
 language. No account with us, no ads, no tracking.
 
@@ -36,6 +36,7 @@ language. No account with us, no ads, no tracking.
 - [Also in the app](#also-in-the-app)
 - [On Android phones](#on-android-phones)
 - [On iPad and iPhone](#on-ipad-and-iphone)
+- [On the Mac](#on-the-mac)
 - [What it doesn't do](#what-it-doesnt-do)
 - [Install](#install)
 - [Getting started](#getting-started)
@@ -272,6 +273,40 @@ library and keys are kept. The app ID must be one of yours, since
 
 ![Filora on an iPad: The Lord of the Rings: The Fellowship of the Ring with its backdrop, 2001, 179 min, IMDb 8.9, its story, Play, and round buttons for Watchlist, Mark watched and About](docs/screenshots/ipad.jpg)
 
+## On the Mac
+
+The Mac app shares its screens, rules and player with the iPad app, in a Mac
+window: the tabs are a sidebar, Settings has its own window (⌘,), and the video
+fills the window or the whole screen. Your keys stay in the Mac's Keychain. It
+needs macOS 15 or later.
+
+There is no download yet; build it with Xcode installed:
+
+```sh
+brew install xcodegen
+scripts/mac-install.sh
+```
+
+It builds the app, signs it and puts it in Applications; run it again to update.
+Your library and keys are kept. `--dir FOLDER` installs it somewhere else.
+
+While a video plays, click it to pause and double-click it for full screen. The keys:
+
+| Key | What it does |
+| --- | --- |
+| Space | Play or pause |
+| ← → | Back or forward 10 seconds |
+| ↑ ↓ | Volume |
+| M | Mute |
+| [ ] | Slower or faster |
+| T | Audio and subtitles |
+| N | Next episode |
+| F | Full screen |
+| Esc | Leave full screen, then close the video |
+
+Elsewhere, ⌘1 to ⌘4 open Home, Movies, Shows and Watchlist, ⌘F opens Search and
+⌘[ goes back.
+
 ## What it doesn't do
 
 - **No debrid account, no playback.** Every stream plays through your
@@ -292,7 +327,8 @@ model and Filora's version from Settings → About.
 Install the APK from
 [GitHub Releases](https://github.com/PasinduYeshan/filora/releases/latest).
 For a phone, see [On Android phones](#on-android-phones); for an iPad or
-iPhone, see [On iPad and iPhone](#on-ipad-and-iphone).
+iPhone, see [On iPad and iPhone](#on-ipad-and-iphone); for a Mac, see
+[On the Mac](#on-the-mac).
 It runs on Android TV and Google TV 7.0 (API 24) or later, on ARM (32 and
 64-bit) and x86_64.
 
@@ -394,10 +430,12 @@ Tests:
 (cd android && ./gradlew testDebugUnitTest)  # rules, parsers, debrid flows (mock server), cache
 ```
 
-**iPad and iPhone.** One native Swift and SwiftUI app, in `ios/` (iPadOS or iOS 18
+**iPad, iPhone and Mac.** One native Swift and SwiftUI app, in `ios/` (iPadOS or iOS 18
 or later). `scripts/ios-install.sh` builds, signs and installs it on a connected
 iPad or iPhone (see [On iPad and iPhone](#on-ipad-and-iphone));
-to work on it in Xcode:
+`scripts/mac-install.sh` does the same for the Mac app (macOS 15 or later).
+To work on them in Xcode, with the `Kinema` scheme for iPad and iPhone and
+`KinemaMac` for the Mac:
 
 ```sh
 brew install xcodegen

@@ -65,7 +65,9 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
         }
         controller = next
         next?.delegate = self
+        #if os(iOS)
         next?.canStartPictureInPictureAutomaticallyFromInline = true
+        #endif
         possibleWatch = next?.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] c, _ in
             let value = c.isPictureInPicturePossible
             Task { @MainActor in self?.possible = value }
@@ -108,6 +110,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     }
 }
 
+#if os(iOS)
 /// The system's AirPlay button.
 struct AirPlayButton: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
@@ -120,3 +123,17 @@ struct AirPlayButton: UIViewRepresentable {
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
+#else
+/// The system's AirPlay button.
+struct AirPlayButton: NSViewRepresentable {
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.isRoutePickerButtonBordered = false
+        view.setRoutePickerButtonColor(.white, for: .normal)
+        view.setRoutePickerButtonColor(NSColor(Palette.accent), for: .active)
+        return view
+    }
+
+    func updateNSView(_ nsView: AVRoutePickerView, context: Context) {}
+}
+#endif

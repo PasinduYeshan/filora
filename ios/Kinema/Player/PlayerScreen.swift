@@ -9,6 +9,8 @@ import SwiftUI
  */
 struct PlayerScreen: View {
     let request: PlayRequest
+    /// How the player goes away where it is no cover that can dismiss itself: on the Mac it lies over the window.
+    var closed: (() -> Void)?
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -26,25 +28,35 @@ struct PlayerScreen: View {
                 content(model)
             }
         }
+        #if os(iOS)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        #endif
         .onAppear {
+            #if os(iOS)
             ScreenTurn.setPlaying(true)
+            #endif
             guard model == nil else { return }
             let m = PlayerModel(app: app, request: request)
-            m.onClose = { [dismiss] in dismiss() }
+            m.onClose = { [dismiss, closed] in if let closed { closed() } else { dismiss() } }
             model = m
+            app.player = m
             pip.attach(app.engine)
             m.start()
         }
         .onDisappear {
+            #if os(iOS)
             ScreenTurn.setPlaying(false)
+            #endif
             pip.detach()
             model?.close()
+            if app.player === model { app.player = nil }
         }
+        #if os(iOS)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model?.backgrounded() } else if phase == .active { model?.foregrounded() }
         }
+        #endif
     }
 
     @ViewBuilder
@@ -94,6 +106,11 @@ struct PlayerScreen: View {
         .task(id: model.showSpeed || model.showTracks) { await model.scheduleHide() }
     }
 
+    #if os(macOS)
+    private func gestures(_ model: PlayerModel, size: CGSize) -> some View {
+        MacPlayerInput(model: model)
+    }
+    #else
     /// Taps, double taps on the sides, and pinch to fill.
     private func gestures(_ model: PlayerModel, size: CGSize) -> some View {
         Color.clear
@@ -128,6 +145,8 @@ struct PlayerScreen: View {
                 }
             )
     }
+
+    #endif
 
     @ViewBuilder
     private func loading(_ model: PlayerModel) -> some View {

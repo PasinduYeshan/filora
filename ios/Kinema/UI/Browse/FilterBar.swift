@@ -115,14 +115,16 @@ struct ChipStyle: ButtonStyle {
     let selected: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(selected ? Palette.onAccent : Palette.text)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(selected ? Palette.accent : Palette.surfaceHigh, in: Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .contentShape(Capsule())
+        Hovered { over in
+            configuration.label
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(selected ? Palette.onAccent : Palette.text)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(selected ? Palette.accent : over ? Palette.outline : Palette.surfaceHigh, in: Capsule())
+                .opacity(configuration.isPressed ? 0.75 : 1)
+                .contentShape(Capsule())
+        }
     }
 }
 

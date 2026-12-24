@@ -6,7 +6,6 @@ import KinemaCore
 import KinemaServices
 import MediaPlayer
 import SwiftUI
-import UIKit
 
 /// What is drawn over the video. Skip: a skip button. Skipped: the note after a part was skipped automatically.
 enum PlayerOverlay: Equatable { case none, controls, info, upNext, skip, skipped }
@@ -166,6 +165,7 @@ final class PlayerModel {
         fallbackTotal = request.triedBefore + request.fallbacks.count
         tried = request.triedBefore
         fromStart = request.fromStart
+        volume = app.engine.volume
         if let carried = app.carriedTracks, carried.titleId == request.target.title.id { restore = carried.tracks }
         app.carriedTracks = nil
         if let carried = app.carriedSpeed, carried.titleId == request.target.title.id { speed = carried.speed }
@@ -180,7 +180,9 @@ final class PlayerModel {
 
     func start() {
         guard tasks["load"] == nil else { return }
+        #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        #endif
         engine.nativeAudioSessionActivationEnabled = true
         engine.ownsVideoNowPlayingSession = true
         engine.ownsVideoNowPlayingCommands = true
@@ -226,7 +228,7 @@ final class PlayerModel {
         engine.setFillPictureArea(nil)
         engine.setSoftwareSubtitleDelay(0)
         engine.setAudioDelay(0)
-        UIApplication.shared.isIdleTimerDisabled = false
+        Device.keepAwake(false)
         SubtitleFiles.clear()
     }
 
@@ -279,7 +281,7 @@ final class PlayerModel {
         let isPlaying = state == .playing
         if isPlaying != playing {
             playing = isPlaying
-            UIApplication.shared.isIdleTimerDisabled = isPlaying
+            Device.keepAwake(isPlaying)
             if !isPlaying { save() }
         }
         switch state {
@@ -526,6 +528,44 @@ final class PlayerModel {
         engine.setRate(s)
         touch()
     }
+
+    /// How loud the video plays, apart from the system's volume: 0 to 1, kept for the next video.
+    private(set) var volume: Float
+    /// What Unmute goes back to.
+    @ObservationIgnored private var volumeBeforeMute: Float = 1
+
+    func setVolume(_ v: Float) {
+        volume = min(max(v, 0), 1)
+        engine.volume = volume
+        if volume > 0 { volumeBeforeMute = volume }
+        touch()
+    }
+
+    func changeVolume(by step: Float) {
+        // On the 5% grid, so up and down come back to the same place.
+        setVolume(((volume + step) * 20).rounded() / 20)
+        pointerMoved()
+    }
+
+    func toggleMute() {
+        setVolume(volume > 0 ? 0 : volumeBeforeMute)
+        pointerMoved()
+    }
+
+    /// The pointer moved over the video, or a key was used: the controls show, and stay while it goes on.
+    func pointerMoved() {
+        guard firstFrame, !ended, error == nil else { return }
+        switch overlay {
+        case .none, .skip: showControls()
+        case .controls:
+            // The pointer reports far more often than the wait needs starting again.
+            let now = Date()
+            if now.timeIntervalSince(lastPointer) > 0.5 { lastPointer = now; touch() }
+        default: break
+        }
+    }
+
+    @ObservationIgnored private var lastPointer = Date.distantPast
 
     func seekBy(_ seconds: Double) { seek(to: engine.currentTime + seconds) }
 

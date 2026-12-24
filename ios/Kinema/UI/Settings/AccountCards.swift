@@ -76,7 +76,7 @@ struct AccountCard: View {
                     }
                     if let error { Text(error).font(.footnote).foregroundStyle(Palette.error) }
                     HStack(spacing: Spacing.buttons) {
-                        Button("Save and check", action: save).buttonStyle(.borderedProminent).foregroundStyle(Palette.onAccent)
+                        Button("Save and check", action: save).mainButton()
                         Button("Cancel") { editing = false; draft = ""; onCancel() }.buttonStyle(.bordered)
                     }
                 }
@@ -178,7 +178,7 @@ struct LoginCard: View {
                         .onSubmit(save)
                     if let error { Text(error).font(.footnote).foregroundStyle(Palette.error) }
                     HStack(spacing: Spacing.buttons) {
-                        Button("Sign in", action: save).buttonStyle(.borderedProminent).foregroundStyle(Palette.onAccent)
+                        Button("Sign in", action: save).mainButton()
                         Button("Cancel") { editing = false; password = "" }.buttonStyle(.bordered)
                     }
                 }
