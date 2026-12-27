@@ -120,7 +120,7 @@ struct SourcesScreen: View {
             .onChange(of: carryOn, initial: true) { _, stream in app.carryOn = stream.map { s in { play(s) } } }
             .onDisappear {
                 app.carryOn = nil
-                if !handedOff { job?.cancel() }
+                if !handedOff { cancelPreparing() }
             }
             .confirmationDialog("Open in", isPresented: Binding(get: { external != nil }, set: { if !$0 { external = nil } }), titleVisibility: .visible) {
                 ForEach(ExternalApp.allCases, id: \.self) { player in
@@ -516,11 +516,14 @@ struct SourcesScreen: View {
         retryNote = nil
         let chain = fallbacksFor(first)
         job?.cancel()
+        // Set before the work starts, so the list isn't seen between the pick and its preparing.
+        preparing = first
         job = Task {
             var stream = first
             var left = chain
             var tried = 0
-            defer { preparing = nil }
+            // Stopped, another pick may be preparing by now.
+            defer { if !Task.isCancelled { preparing = nil } }
             while true {
                 preparing = stream
                 let resolved: Resolved
