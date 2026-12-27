@@ -35,6 +35,7 @@ struct PlayerTrackPanel: View {
                 }
             }
         }
+        .macSheet(width: 720, height: 560)
         .presentationDetents([.large])
         .presentationBackground(Palette.panel)
     }

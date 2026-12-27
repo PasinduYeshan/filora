@@ -21,9 +21,11 @@ struct SettingsSheet: View {
         @Bindable var app = app
         NavigationStack(path: $app.settingsPath) {
             SettingsHome()
+                #if os(iOS)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
+                #endif
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .debrid: DebridPage()
@@ -65,7 +67,7 @@ private struct SettingsHome: View {
             } header: {
                 SectionTitle("Accounts")
             } footer: {
-                Text("Keys stay in this \(Device.name)'s Keychain. Tap one to add, replace, check or remove it.")
+                Text("Keys stay in this \(Device.name)'s Keychain. \(Device.tap.capitalized) one to add, replace, check or remove it.")
             }
 
             Section {
@@ -84,7 +86,7 @@ private struct SettingsHome: View {
                     LabeledContent { Text(prefs.skipMode.label) } label: { IconLabel("forward") { Text("Skip intros and recaps") } }
                 }
                 Toggle(isOn: binding(\.externalPlayer)) {
-                    IconLabel("arrow.up.forward.app") { TwoLines("External player", "VLC or Infuse. That app gets the debrid link, and progress isn't tracked.") }
+                    IconLabel("arrow.up.forward.app") { TwoLines("External player", "\(externalPlayers). That app gets the debrid link, and progress isn't tracked.") }
                 }
                 .tint(Palette.switchOn)
             } header: {
@@ -234,15 +236,20 @@ private struct IconLabel<Title: View>: View {
     }
 
     var body: some View {
-        Label {
-            title()
-        } icon: {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.accentHigh)
-                .frame(width: 32, height: 32)
-                .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 9))
-        }
+        #if os(macOS)
+        // A Label on the Mac lines the icon up with the first line, not with both.
+        HStack(spacing: 12) { icon; title() }.padding(.vertical, 3)
+        #else
+        Label { title() } icon: { icon }
+        #endif
+    }
+
+    private var icon: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Palette.accentHigh)
+            .frame(width: 32, height: 32)
+            .background(Palette.accentWash, in: RoundedRectangle(cornerRadius: 9))
     }
 }
 
@@ -312,11 +319,13 @@ private struct ChoicePage<Option: Hashable>: View {
 }
 
 /// The debrid services in one list, each with its own key's state, and the key of the one in
-/// use below. A service without a key is shown below first and is used once its key connects,
-/// so playback never moves to an account that doesn't work.
+/// use below. Picking a service without a key marks it and opens its key box. It is used once its
+/// key connects, so playback never moves off an account that works; with no such account, at once.
 private struct DebridPage: View {
     @Environment(AppModel.self) private var app
     @State private var pending: DebridService?
+    /// Goes up with each pick of a service without a key, so its card opens afresh, on the key box.
+    @State private var opened = 0
 
     var body: some View {
         let _ = app.secrets.revision
@@ -325,8 +334,13 @@ private struct DebridPage: View {
         SettingsForm {
             Section {
                 ForEach(DebridService.allCases, id: \.self) { service in
-                    Button { pick(service) } label: { DebridRow(service: service, inUse: service == current) }
-                        .listRowBackground(service == current ? Palette.accentWash : Palette.surface)
+                    Button { pick(service) } label: {
+                        DebridRow(service: service, inUse: service == current, picked: service == shown, adding: service == pending)
+                    }
+                        #if os(macOS)
+                        .buttonStyle(.plain)
+                        #endif
+                        .listRowBackground(service == shown ? Palette.accentWash : Palette.surface)
                 }
             } header: {
                 SectionTitle("Play through")
@@ -342,9 +356,9 @@ private struct DebridPage: View {
                     startEditing: pending == shown,
                     onCancel: { if pending == shown { pending = nil } }
                 )
-                .id(shown)
+                .id("\(shown)#\(opened)")
             } header: {
-                SectionTitle(pending == nil ? "\(shown.label) \(shown.noun)" : "\(shown.label) \(shown.noun) · not in use yet")
+                SectionTitle(shown == current ? "\(shown.label) \(shown.noun)" : "\(shown.label) \(shown.noun) · not in use yet")
             }
         }
         .settingsPage("Debrid")
@@ -361,6 +375,8 @@ private struct DebridPage: View {
             use(service)
         } else {
             pending = service
+            opened += 1
+            if !app.secrets.has(app.settings.state.debrid.secret) { use(service) }
         }
     }
 
@@ -369,11 +385,14 @@ private struct DebridPage: View {
     }
 }
 
-/// One service: a tick when it's in use, its key's state, and what a tap does.
+/// One service: a tick when it's in use, a dot when it's picked but waits for its key, its key's state, and what a tap does.
 private struct DebridRow: View {
     @Environment(AppModel.self) private var app
     let service: DebridService
     let inUse: Bool
+    let picked: Bool
+    /// Its key box is open below.
+    let adding: Bool
 
     var body: some View {
         let hasKey = app.secrets.has(service.secret)
@@ -383,13 +402,16 @@ private struct DebridRow: View {
                 if inUse {
                     Circle().fill(Palette.accent)
                     Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.onAccent)
+                } else if picked {
+                    Circle().strokeBorder(Palette.accent, lineWidth: 2)
+                    Circle().fill(Palette.accent).frame(width: 12, height: 12)
                 } else {
                     Circle().strokeBorder(Palette.outline, lineWidth: 2)
                 }
             }
             .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 3) {
-                Text(service.label).font(inUse ? .body.weight(.semibold) : .body).foregroundStyle(Palette.text)
+                Text(service.label).font(picked ? .body.weight(.semibold) : .body).foregroundStyle(Palette.text)
                 HStack(spacing: 6) {
                     if let dot {
                         Circle().fill(dot).frame(width: 8, height: 8)
@@ -400,14 +422,14 @@ private struct DebridRow: View {
                 }
             }
             Spacer(minLength: 8)
-            Text(inUse ? "In use" : hasKey ? "Use" : "Add \(service.noun)")
+            Text(hasKey ? (inUse ? "In use" : "Use") : adding ? "Adding \(service.noun)" : "Add \(service.noun)")
                 .font(inUse ? .subheadline.weight(.semibold) : .subheadline)
                 .foregroundStyle(inUse || !hasKey ? Palette.accentHigh : Palette.muted)
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(inUse ? .isSelected : [])
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
     private func state(_ hasKey: Bool) -> (Color?, String) {
@@ -551,6 +573,12 @@ private func debridHelp(_ service: DebridService) -> String {
     }
 }
 
+#if os(macOS)
+private let externalPlayers = "VLC, IINA or Infuse"
+#else
+private let externalPlayers = "VLC or Infuse"
+#endif
+
 private var appVersion: String {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
 }
@@ -589,6 +617,10 @@ private struct SubtitlesSection: View {
                 HStack {
                     Text("\(i + 1)").foregroundStyle(Palette.muted).frame(width: 22)
                     Text(name(code))
+                    #if os(macOS)
+                    Spacer()
+                    languageButtons(i, code, of: codes.count)
+                    #endif
                 }
             }
             .onMove { from, to in
@@ -611,9 +643,13 @@ private struct SubtitlesSection: View {
         } header: {
             SectionTitle("Subtitle languages, most wanted first")
         } footer: {
+            #if os(iOS)
             Text("Drag to reorder; swipe to remove.")
+            #endif
         }
+        #if os(iOS)
         .environment(\.editMode, .constant(.active))
+        #endif
 
         Section {
             let shown: [String?] = [nil] + uniq(codes + [prefs.audioLanguage].compactMap { $0 })
@@ -659,6 +695,26 @@ private struct SubtitlesSection: View {
         }
     }
 
+    #if os(macOS)
+    /// A form on the Mac has no edit mode, so each language carries its own buttons.
+    private func languageButtons(_ i: Int, _ code: String, of count: Int) -> some View {
+        HStack(spacing: 4) {
+            languageButton("chevron.up", "Move \(name(code)) up", enabled: i > 0) { update { $0.subtitleLanguages.swapAt(i, i - 1) } }
+            languageButton("chevron.down", "Move \(name(code)) down", enabled: i < count - 1) { update { $0.subtitleLanguages.swapAt(i, i + 1) } }
+            // At least one language stays: search needs one.
+            languageButton("xmark", "Remove \(name(code))", enabled: count > 1) { update { $0.subtitleLanguages.remove(at: i) } }
+        }
+    }
+
+    private func languageButton(_ symbol: String, _ label: String, enabled: Bool, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) { Image(systemName: symbol).frame(width: 24, height: 24).contentShape(Rectangle()) }
+            .buttonStyle(.borderless)
+            .disabled(!enabled)
+            .help(label)
+            .accessibilityLabel(label)
+    }
+    #endif
+
     private func name(_ code: String) -> String { languageLabel(code) }
 
     private func update(_ change: @escaping (inout Prefs) -> Void) {
@@ -695,6 +751,7 @@ private struct LanguagePicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .macSheet(width: 420, height: 480)
     }
 }
 

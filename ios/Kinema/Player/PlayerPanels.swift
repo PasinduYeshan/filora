@@ -72,7 +72,9 @@ struct PlayerInfoPanel: View {
 
 struct PlayerRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(configuration.isPressed ? Color.white.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        Hovered { over in
+            configuration.label.background(Color.white.opacity(configuration.isPressed ? 0.14 : over ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 }
 
@@ -213,12 +215,12 @@ struct PlayerFinishedScreen: View {
                     HStack(spacing: Spacing.buttons) {
                         if let next = model.next {
                             Button("Next episode") { model.goNext(next, auto: true) }
-                                .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                                .mainButton()
                             Button("Back to the show") { model.toTitle() }
                                 .buttonStyle(.bordered).tint(.white)
                         } else {
                             Button(episode != nil ? "Back to the show" : "Back") { episode != nil ? model.toTitle() : model.exit() }
-                                .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                                .mainButton()
                         }
                         Button { model.watchAgain() } label: { Label("Watch again", systemImage: "arrow.counterclockwise") }
                             .buttonStyle(.bordered).tint(.white)
@@ -247,7 +249,7 @@ struct PlayerErrorScreen: View {
                 Text(message).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 480)
                 HStack(spacing: Spacing.buttons) {
                     Button("Other sources") { model.toSources(failedNow: !model.firstFrame) }
-                        .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                        .mainButton()
                     Button("Back") { model.exit() }.buttonStyle(.bordered).tint(.white)
                 }
                 .padding(.top, 6)
@@ -273,7 +275,7 @@ struct PlayerSyncCard: View {
                 Button("Reset both") { model.resetSync() }
                     .disabled(model.subtitleOffsetMs == 0 && model.audioOffsetMs == 0)
                 Button("Done") { model.showSync = false }
-                    .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                    .mainButton()
             }
             stepper(.subtitles, "Subtitles", model.subtitleOffsetMs, detail: subtitlesOn ? nil : "Off")
             stepper(.audio, "Audio", model.audioOffsetMs, detail: nil)

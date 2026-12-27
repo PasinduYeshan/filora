@@ -147,7 +147,8 @@ struct CategoryTile: View {
             ZStack(alignment: .bottomLeading) {
                 Palette.surface
                 if let art, let url = URL(string: art) {
-                    RemoteImage(url: url, points: 360)
+                    // Laid over, so a wide still never makes the tile wider than its column.
+                    Color.clear.overlay { RemoteImage(url: url, points: 360) }.clipped()
                     LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: Palette.background.opacity(0.88), location: 1)], startPoint: .top, endPoint: .bottom)
                 }
                 Text(category.label)
@@ -185,7 +186,7 @@ struct CategoryRow: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Browse by category").font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
                 .padding(.horizontal, Spacing.page)
-            ScrollView(.horizontal, showsIndicators: false) {
+            RowScroll {
                 HStack(spacing: Spacing.buttons) {
                     ForEach(categories, id: \.key) { c in
                         CategoryTile(category: c, art: art[c.key], height: 118) { app.open(.category(c, nil)) }.frame(width: 210)

@@ -65,7 +65,9 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
         }
         controller = next
         next?.delegate = self
+        #if os(iOS)
         next?.canStartPictureInPictureAutomaticallyFromInline = true
+        #endif
         possibleWatch = next?.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] c, _ in
             let value = c.isPictureInPicturePossible
             Task { @MainActor in self?.possible = value }
@@ -108,6 +110,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     }
 }
 
+#if os(iOS)
 /// The system's AirPlay button.
 struct AirPlayButton: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
@@ -120,3 +123,35 @@ struct AirPlayButton: UIViewRepresentable {
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
+#else
+/// The AirPlay button while the system's player shows the video; there is nothing to send on the engine's own route.
+struct MacAirPlay: View {
+    let engine: AetherEngine
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        ZStack {
+            if let player { AirPlayButton(player: player).frame(width: 44, height: 44) }
+        }
+        .onReceive(engine.$currentAVPlayer.receive(on: RunLoop.main)) { player = $0 }
+    }
+}
+
+/// The system's AirPlay button. On the Mac it sends the player it is given.
+private struct AirPlayButton: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.isRoutePickerButtonBordered = false
+        view.setRoutePickerButtonColor(.white, for: .normal)
+        view.setRoutePickerButtonColor(NSColor(Palette.accent), for: .active)
+        view.player = player
+        return view
+    }
+
+    func updateNSView(_ nsView: AVRoutePickerView, context: Context) {
+        if nsView.player !== player { nsView.player = player }
+    }
+}
+#endif

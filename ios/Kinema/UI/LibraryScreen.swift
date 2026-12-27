@@ -32,7 +32,7 @@ struct LibraryScreen: View {
             if saved.isEmpty && library.history.isEmpty {
                 Message(
                     "Your watchlist is empty",
-                    body: "Open a title and tap Watchlist to keep it here. What you watch is listed here too.",
+                    body: "Open a title and \(Device.tap) Watchlist to keep it here. What you watch is listed here too.",
                     action: "Browse titles"
                 ) { app.tab = .home }
                 .frame(maxHeight: .infinity)
@@ -51,7 +51,7 @@ struct LibraryScreen: View {
                         } else {
                             let shown = saved.filter { current.kind == nil || $0.kind == current.kind }
                             if shown.isEmpty {
-                                Text(current == .movies ? "No movies in your watchlist yet." : current == .shows ? "No shows in your watchlist yet." : "Your watchlist is empty. Open a title and tap Watchlist to keep it here.")
+                                Text(current == .movies ? "No movies in your watchlist yet." : current == .shows ? "No shows in your watchlist yet." : "Your watchlist is empty. Open a title and \(Device.tap) Watchlist to keep it here.")
                                     .foregroundStyle(Palette.muted)
                                     .padding(.horizontal, Spacing.page)
                             } else {

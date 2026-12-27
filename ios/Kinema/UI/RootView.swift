@@ -27,45 +27,11 @@ struct RootView: View {
 
     private func stack(_ tab: AppTab) -> some View {
         NavigationStack(path: Binding(get: { app.paths[tab] ?? [] }, set: { app.paths[tab] = $0 })) {
-            page(tab)
-                .toolbar { SettingsGear(needsSetup: needsSetup) { app.openSettings() } }
-                .navigationDestination(for: Route.self, destination: destination)
+            RootPage(tab: tab)
+                .toolbar { SettingsGear(needsSetup: app.needsSetup) { app.openSettings() } }
+                .navigationDestination(for: Route.self) { RoutePage(route: $0) }
                 .background(Palette.background.ignoresSafeArea())
         }
-    }
-
-    /// No debrid account, or its last check failed: Filora can't play yet, and the gear says so.
-    private var needsSetup: Bool {
-        let _ = app.secrets.revision
-        let secret = app.settings.state.debrid.secret
-        if !app.secrets.has(secret) { return true }
-        if case .failed = app.accountChecks[secret] { return true }
-        return false
-    }
-
-    @ViewBuilder private func page(_ tab: AppTab) -> some View {
-        switch tab {
-        case .home: HomeScreen()
-        case .movies: BrowseScreen(kind: .movie)
-        case .shows: BrowseScreen(kind: .series)
-        case .watchlist: LibraryScreen()
-        case .search: SearchScreen()
-        }
-    }
-
-    @ViewBuilder private func destination(_ route: Route) -> some View {
-        Group {
-            switch route {
-            case .title(let ref): DetailScreen(ref: ref)
-            case .resume(let ref): ResumeScreen(ref: ref)
-            case .sources(let target, let autoPlay, let fromStart, let choose): SourcesScreen(target: target, autoPlay: autoPlay, fromStart: fromStart, choose: choose)
-            case .category(let category, let kind): CategoryScreen(category: category, kind: kind)
-            }
-        }
-        .background(Palette.background.ignoresSafeArea())
-        // A page that takes another's place in the stack, as the next episode's sources do,
-        // starts afresh instead of carrying on with what the page before it had loaded.
-        .id(route)
     }
 }
 

@@ -369,7 +369,7 @@ private struct EpisodeSection: View {
         let episodes = d.episodesIn(season)
         VStack(alignment: .leading, spacing: 14) {
             ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
+                RowScroll {
                     HStack(spacing: Spacing.buttons) {
                         ForEach(seasons, id: \.self) { s in
                             Button { season = s } label: {
@@ -396,7 +396,7 @@ private struct EpisodeSection: View {
                 }
             }
             .padding(.horizontal, Spacing.page - 10)
-            Text("Touch and hold an episode to mark it watched or unwatched.")
+            Text("\(Device.hold) an episode to mark it watched or unwatched.")
                 .font(.caption).foregroundStyle(Palette.muted)
                 .padding(.horizontal, Spacing.page)
         }
@@ -515,6 +515,7 @@ private struct ExtraSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .macSheet(width: 760, height: 580)
         .presentationDetents([.large])
         .task {
             switch extra {

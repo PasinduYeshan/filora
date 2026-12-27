@@ -38,6 +38,12 @@ enum Spacing {
     static let buttons: CGFloat = 12
     /// The page's side margin.
     static let page: CGFloat = Device.isPhone ? 16 : 28
+    /// Above a page's first row: a Mac window's toolbar sits right on it.
+    #if os(macOS)
+    static let firstRow: CGFloat = 12
+    #else
+    static let firstRow: CGFloat = 0
+    #endif
     /// Between cards in a row.
     static let cards: CGFloat = 14
     /// Between sections of a page.

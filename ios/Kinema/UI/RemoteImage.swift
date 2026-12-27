@@ -1,6 +1,5 @@
 import ImageIO
 import SwiftUI
-import UIKit
 
 /// Posters and backdrops: fetched once, decoded off the main thread at the size
 /// they are drawn, and kept in memory and on disk. A row of posters scrolls
@@ -8,12 +7,12 @@ import UIKit
 actor ImagePipeline {
     static let shared = ImagePipeline()
 
-    nonisolated(unsafe) private let memory: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
+    nonisolated(unsafe) private let memory: NSCache<NSString, PlatformImage> = {
+        let cache = NSCache<NSString, PlatformImage>()
         cache.totalCostLimit = 160 * 1024 * 1024
         return cache
     }()
-    private var running: [String: Task<UIImage?, Never>] = [:]
+    private var running: [String: Task<PlatformImage?, Never>] = [:]
     private let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.urlCache = URLCache(memoryCapacity: 16 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
@@ -22,16 +21,16 @@ actor ImagePipeline {
         return URLSession(configuration: config)
     }()
 
-    nonisolated func cached(_ url: URL, pixels: CGFloat) -> UIImage? {
+    nonisolated func cached(_ url: URL, pixels: CGFloat) -> PlatformImage? {
         memory.object(forKey: Self.key(url, pixels))
     }
 
-    func image(_ url: URL, pixels: CGFloat) async -> UIImage? {
+    func image(_ url: URL, pixels: CGFloat) async -> PlatformImage? {
         let key = Self.key(url, pixels)
         if let hit = memory.object(forKey: key) { return hit }
         if let task = running[key as String] { return await task.value }
         let session = self.session
-        let task = Task<UIImage?, Never>.detached(priority: .userInitiated) {
+        let task = Task<PlatformImage?, Never>.detached(priority: .userInitiated) {
             guard let (data, _) = try? await session.data(from: url) else { return nil }
             return Self.decode(data, maxPixels: pixels)
         }
@@ -39,7 +38,7 @@ actor ImagePipeline {
         let image = await task.value
         running[key as String] = nil
         if let image {
-            memory.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
+            memory.setObject(image, forKey: key, cost: image.decodedBytes)
         }
         return image
     }
@@ -49,7 +48,7 @@ actor ImagePipeline {
     }
 
     /// A thumbnail no longer than `maxPixels` on its long side, already decoded.
-    private nonisolated static func decode(_ data: Data, maxPixels: CGFloat) -> UIImage? {
+    private nonisolated static func decode(_ data: Data, maxPixels: CGFloat) -> PlatformImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -58,7 +57,7 @@ actor ImagePipeline {
             kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixels),
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: cg)
+        return PlatformImage(cgImage: cg)
     }
 }
 
@@ -70,13 +69,13 @@ struct RemoteImage: View {
     var contentMode: ContentMode = .fill
 
     @Environment(\.displayScale) private var scale
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         ZStack {
             Palette.surface
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
                     .transition(.opacity)

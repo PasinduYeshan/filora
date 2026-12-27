@@ -90,6 +90,13 @@ final class AppModel {
     /// The video playing, shown full screen over everything.
     var playing: PlayRequest?
 
+    /// The session of the video playing, for the menus on the Mac.
+    var player: PlayerModel?
+    /// What Unmute goes back to on the Mac, kept from one video to the next.
+    @ObservationIgnored var volumeBeforeMute: Float = 1
+    /// Set by a list opened from the player: Back carries on with the video.
+    @ObservationIgnored var carryOn: (() -> Void)?
+
     /// The source the player left for the list (Other sources, or after it failed). Read once by that list.
     var switched: Switched?
     /// The audio and subtitle tracks of the episode just left for the next one, by title ID.
@@ -127,7 +134,38 @@ final class AppModel {
         Task.detached(priority: .utility) { secrets.warm() }
     }
 
+    /// No debrid account, or its last check failed: Filora can't play yet, and the way to Settings says so.
+    var needsSetup: Bool {
+        let _ = secrets.revision
+        let secret = settings.state.debrid.secret
+        if !secrets.has(secret) { return true }
+        if case .failed = accountChecks[secret] { return true }
+        return false
+    }
+
     // MARK: Navigation
+
+    /// Shows a tab; picking the one already open goes back to its first page.
+    func go(_ tab: AppTab) {
+        if self.tab == tab {
+            paths[tab] = []
+            return
+        }
+        #if os(macOS)
+        // The Mac builds a page anew when you come back to it: a list that started a source by itself doesn't again.
+        paths[self.tab] = paths[self.tab]?.map { route in
+            guard case .sources(let target, _, let fromStart, _) = route else { return route }
+            return .sources(target, fromStart: fromStart, choose: true)
+        }
+        #endif
+        self.tab = tab
+    }
+
+    /// One page back on this tab.
+    func back() {
+        if let carryOn { return carryOn() }
+        if paths[tab]?.isEmpty == false { paths[tab]?.removeLast() }
+    }
 
     /// Opens Settings, at `page` when one is given.
     func openSettings(_ page: SettingsPage? = nil) {

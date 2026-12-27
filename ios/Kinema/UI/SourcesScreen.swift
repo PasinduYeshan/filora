@@ -2,7 +2,6 @@
 import KinemaCore
 import KinemaServices
 import SwiftUI
-import UIKit
 
 /// The label shown in the quality column and on the filters: 2160p reads as 4K.
 private func qualityLabel(_ s: StreamCandidate, _ info: ReleaseInfo) -> String {
@@ -118,10 +117,15 @@ struct SourcesScreen: View {
             }
             .task(id: "\(attempt)|\(app.playback.debridReady())") { await load() }
             .onChange(of: decideKey) { autoStart() }
-            .onDisappear { if !handedOff { cancelPreparing() } }
+            .onChange(of: carryOn, initial: true) { _, stream in app.carryOn = stream.map { s in { play(s) } } }
+            .onDisappear {
+                app.carryOn = nil
+                if !handedOff { cancelPreparing() }
+            }
             .confirmationDialog("Open in", isPresented: Binding(get: { external != nil }, set: { if !$0 { external = nil } }), titleVisibility: .visible) {
-                Button("VLC") { openExternal(.vlc) }
-                Button("Infuse") { openExternal(.infuse) }
+                ForEach(ExternalApp.allCases, id: \.self) { player in
+                    Button(player.name) { openExternal(player) }
+                }
                 Button("Cancel", role: .cancel) { external = nil }
             } message: {
                 Text("That app gets the debrid link, and progress isn't tracked.")
@@ -272,7 +276,7 @@ struct SourcesScreen: View {
     private func likeLabel(_ s: StreamCandidate) -> String? {
         let key = streamKey(s)
         if failedKeys.contains(key) { return "COULDN'T PLAY ON THIS \(Device.name.uppercased())" }
-        if let switched, key == switched.stream { return switched.failed ? "COULDN'T PLAY ON THIS \(Device.name.uppercased())" : "PLAYING NOW · TAP TO CARRY ON" }
+        if let switched, key == switched.stream { return switched.failed ? "COULDN'T PLAY ON THIS \(Device.name.uppercased())" : "PLAYING NOW · \(Device.tap.uppercased()) TO CARRY ON" }
         guard s == liked else { return nil }
         return target.season != nil ? "LIKE THE LAST EPISODE YOU PLAYED" : "LAST PLAYED"
     }
@@ -565,10 +569,10 @@ struct SourcesScreen: View {
     }
 
     private func openExternal(_ app_: ExternalApp) {
-        guard let link = external, let url = app_.url(for: link.url) else { return }
+        guard let link = external else { return }
         external = nil
-        UIApplication.shared.open(url) { ok in
-            if !ok { playError = "\(app_.name) isn't installed. Install it, or turn off External player in Settings." }
+        Task {
+            if await !app_.open(link.url) { playError = "\(app_.name) isn't installed. Install it, or turn off External player in Settings." }
         }
     }
 
@@ -616,8 +620,9 @@ struct SourcesScreen: View {
 
 private struct ExternalLink { let url: URL }
 
+#if os(iOS)
 /// Video players that take a link from another app.
-private enum ExternalApp {
+private enum ExternalApp: CaseIterable {
     case vlc, infuse
     var name: String { self == .vlc ? "VLC" : "Infuse" }
     func url(for link: URL) -> URL? {
@@ -633,7 +638,51 @@ private enum ExternalApp {
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return c.url
     }
+
+    /// False when the app isn't installed.
+    @MainActor func open(_ link: URL) async -> Bool {
+        guard let url = url(for: link) else { return false }
+        return await UIApplication.shared.open(url)
+    }
 }
+#else
+/// Video players that take a link from another app.
+private enum ExternalApp: CaseIterable {
+    case vlc, iina, infuse
+
+    var name: String {
+        switch self {
+        case .vlc: "VLC"
+        case .iina: "IINA"
+        case .infuse: "Infuse"
+        }
+    }
+
+    private var bundleId: String {
+        switch self {
+        case .vlc: "org.videolan.vlc"
+        case .iina: "com.colliderli.iina"
+        case .infuse: "com.firecore.infuse"
+        }
+    }
+
+    /// False when the app isn't installed.
+    @MainActor func open(_ link: URL) async -> Bool {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else { return false }
+        var url = link
+        if self == .infuse {
+            var c = URLComponents()
+            c.scheme = "infuse"; c.host = "x-callback-url"; c.path = "/play"
+            c.queryItems = [URLQueryItem(name: "url", value: link.absoluteString)]
+            // `+` and `&` inside the link must not split the query.
+            c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            guard let made = c.url else { return false }
+            url = made
+        }
+        return (try? await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())) != nil
+    }
+}
+#endif
 
 /// A position as 23:41, or 1:02:11 past an hour.
 private func clock(_ ms: Int) -> String {
@@ -745,8 +794,10 @@ private struct SourceRow: View {
 /// Lights the row while pressed, as a list row does.
 private struct SourcePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Palette.surfaceHigh : .clear, in: RoundedRectangle(cornerRadius: 12))
+        Hovered { over in
+            configuration.label
+                .background(configuration.isPressed ? Palette.surfaceHigh : over ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 12))
+        }
     }
 }
 

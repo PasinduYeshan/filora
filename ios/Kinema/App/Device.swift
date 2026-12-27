@@ -6,6 +6,12 @@ import UIKit
 enum Device {
     static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
     static let name = isPhone ? "iPhone" : "iPad"
+    /// How the text says to pick something, and to open its menu.
+    static let tap = "tap"
+    static let hold = "Touch and hold"
+
+    /// Keeps the screen on while a video plays.
+    static func keepAwake(_ on: Bool) { UIApplication.shared.isIdleTimerDisabled = on }
 }
 
 /// Which way the screen may turn. An iPad turns freely. An iPhone does too while you browse,
