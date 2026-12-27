@@ -13,6 +13,8 @@ struct MacPlayerInput: View {
     @State private var last: CGPoint?
     /// A click waiting to see whether a second one makes it a double click.
     @State private var click: Task<Void, Never>?
+    /// The click just made has played or paused already.
+    @State private var toggled = false
 
     var body: some View {
         GeometryReader { geo in
@@ -40,11 +42,10 @@ struct MacPlayerInput: View {
                 MainActor.assumeIsolated { handled(event) } ? nil : event
             }
         }
-        .onChange(of: model.overlay, initial: true) { _, overlay in
+        .onChange(of: chromeShown, initial: true) { _, shown in
             // Only the picture while it plays: the window's buttons and the pointer go with the controls.
-            let shown = overlay != .none && overlay != .skip && overlay != .skipped
-            MacWindow.showButtons(shown || !model.firstFrame)
-            if !shown, model.firstFrame { NSCursor.setHiddenUntilMouseMoves(true) }
+            MacWindow.showButtons(shown)
+            if !shown { NSCursor.setHiddenUntilMouseMoves(true) }
         }
         .onDisappear {
             click?.cancel()
@@ -55,14 +56,27 @@ struct MacPlayerInput: View {
         }
     }
 
+    private var chromeShown: Bool {
+        switch model.overlay {
+        case .none, .skip, .skipped: !model.firstFrame || model.ended || model.error != nil
+        default: true
+        }
+    }
+
     /// A click plays or pauses after a short wait, so a double click goes full screen without a stop in the video.
     private func clicked(count: Int) {
         click?.cancel()
         click = nil
         if count > 1 {
-            if count == 2 { MacWindow.toggleFullScreen() }
+            if count == 2 {
+                // A slower double click: its first click had stopped or started the video, so that is put back.
+                if toggled { model.togglePause() }
+                MacWindow.toggleFullScreen()
+            }
+            toggled = false
             return
         }
+        toggled = false
         if model.showSync {
             model.showSync = false
             return
@@ -71,6 +85,7 @@ struct MacPlayerInput: View {
             try? await Task.sleep(for: .seconds(min(NSEvent.doubleClickInterval, 0.25)))
             guard !Task.isCancelled, model.firstFrame, model.overlay != .info, !model.ended else { return }
             model.togglePause()
+            toggled = true
             model.pointerMoved()
         }
     }

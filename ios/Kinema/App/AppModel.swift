@@ -92,6 +92,10 @@ final class AppModel {
 
     /// The session of the video playing, for the menus on the Mac.
     var player: PlayerModel?
+    /// What Unmute goes back to on the Mac, kept from one video to the next.
+    @ObservationIgnored var volumeBeforeMute: Float = 1
+    /// Set by a list opened from the player: Back carries on with the video.
+    @ObservationIgnored var carryOn: (() -> Void)?
 
     /// The source the player left for the list (Other sources, or after it failed). Read once by that list.
     var switched: Switched?
@@ -143,11 +147,23 @@ final class AppModel {
 
     /// Shows a tab; picking the one already open goes back to its first page.
     func go(_ tab: AppTab) {
-        if self.tab == tab { paths[tab] = [] } else { self.tab = tab }
+        if self.tab == tab {
+            paths[tab] = []
+            return
+        }
+        #if os(macOS)
+        // The Mac builds a page anew when you come back to it: a list that started a source by itself doesn't again.
+        paths[self.tab] = paths[self.tab]?.map { route in
+            guard case .sources(let target, _, let fromStart, _) = route else { return route }
+            return .sources(target, fromStart: fromStart, choose: true)
+        }
+        #endif
+        self.tab = tab
     }
 
     /// One page back on this tab.
     func back() {
+        if let carryOn { return carryOn() }
         if paths[tab]?.isEmpty == false { paths[tab]?.removeLast() }
     }
 

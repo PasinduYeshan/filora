@@ -117,7 +117,11 @@ struct SourcesScreen: View {
             }
             .task(id: "\(attempt)|\(app.playback.debridReady())") { await load() }
             .onChange(of: decideKey) { autoStart() }
-            .onDisappear { if !handedOff { job?.cancel() } }
+            .onChange(of: carryOn, initial: true) { _, stream in app.carryOn = stream.map { s in { play(s) } } }
+            .onDisappear {
+                app.carryOn = nil
+                if !handedOff { job?.cancel() }
+            }
             .confirmationDialog("Open in", isPresented: Binding(get: { external != nil }, set: { if !$0 { external = nil } }), titleVisibility: .visible) {
                 ForEach(ExternalApp.allCases, id: \.self) { player in
                     Button(player.name) { openExternal(player) }

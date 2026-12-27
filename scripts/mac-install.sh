@@ -62,7 +62,11 @@ built="$root/ios/build/dd-mac.noindex/Build/Products/Release/Filora.app"
 codesign --verify --deep --strict "$built" || fail "the built app's signature is broken"
 
 check_target
+# Copied in full first, so a copy that fails leaves the installed app as it was.
+staged="$(mktemp -d "$(dirname "$app")/.filora-install.XXXXXX")"
+trap 'rm -rf "${staged:?}"' EXIT
+ditto "$built" "$staged/Filora.app"
 [[ -e "$app" ]] && rm -rf "${app:?}"
-ditto "$built" "$app"
+mv "$staged/Filora.app" "$app"
 echo "Installed Filora $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist") in $dir."
 if $launch; then open "$app"; fi

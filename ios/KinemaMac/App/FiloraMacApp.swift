@@ -22,7 +22,12 @@ struct FiloraMacApp: App {
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
         .onChange(of: phase, initial: true) { _, now in
-            if now == .active { app.library.reread() }
+            // Data the Mac couldn't read at launch, such as with the Keychain locked, is read again.
+            if now == .active {
+                app.library.reread()
+                app.settings.reread()
+                app.secrets.reread()
+            }
         }
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -56,9 +61,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// Quitting in the middle of a video keeps its place.
+    /// Quitting in the middle of a video keeps its place, and a change made just before is saved.
     func applicationWillTerminate(_ notification: Notification) {
         app?.player?.close()
+        app?.library.flush()
     }
 }
 

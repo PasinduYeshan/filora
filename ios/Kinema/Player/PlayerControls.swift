@@ -75,7 +75,11 @@ struct PlayerControls: View {
             #if os(macOS)
             MacVolume(model: model)
             #endif
+            #if os(macOS)
+            MacAirPlay(engine: model.engine)
+            #else
             AirPlayButton().frame(width: 44, height: 44)
+            #endif
             if pip.possible {
                 PlayerIconButton(symbol: pip.active ? "pip.exit" : "pip.enter", label: "Picture in Picture", size: 18) { pip.toggle() }
             }

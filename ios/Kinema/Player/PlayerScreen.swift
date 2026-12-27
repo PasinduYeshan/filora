@@ -51,6 +51,8 @@ struct PlayerScreen: View {
             pip.detach()
             model?.close()
             if app.player === model { app.player = nil }
+            // The window closed with the video on: opened again, it shows the pages.
+            closed?()
         }
         #if os(iOS)
         .onChange(of: scenePhase) { _, phase in

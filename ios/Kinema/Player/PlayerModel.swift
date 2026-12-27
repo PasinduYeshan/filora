@@ -548,13 +548,12 @@ final class PlayerModel {
 
     /// How loud the video plays, apart from the system's volume: 0 to 1, kept for the next video.
     private(set) var volume: Float
-    /// What Unmute goes back to.
-    @ObservationIgnored private var volumeBeforeMute: Float = 1
 
     func setVolume(_ v: Float) {
         volume = min(max(v, 0), 1)
         engine.volume = volume
-        if volume > 0 { volumeBeforeMute = volume }
+        // What Unmute goes back to: something that can be heard, also when the slider was dragged to nothing.
+        if volume >= 0.1 { app.volumeBeforeMute = volume }
         touch()
     }
 
@@ -565,13 +564,13 @@ final class PlayerModel {
     }
 
     func toggleMute() {
-        setVolume(volume > 0 ? 0 : volumeBeforeMute)
+        setVolume(volume > 0 ? 0 : app.volumeBeforeMute)
         pointerMoved()
     }
 
     /// The pointer moved over the video, or a key was used: the controls show, and stay while it goes on.
     func pointerMoved() {
-        guard firstFrame, !ended, error == nil else { return }
+        guard firstFrame, !ended, error == nil, !showSync else { return }
         switch overlay {
         case .none, .skip: showControls()
         case .controls:
