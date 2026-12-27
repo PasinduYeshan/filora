@@ -174,11 +174,16 @@ fun HomeScreen(
     val savedShows = remember(saved) { saved.filter { it.kind == Kind.Series } }
     val continuingIds = remember(continuing) { continuing.map { it.id }.toSet() }
     val fresh = savedShows.filter { it.id !in continuingIds && watchlistInfo(library, it, details[it.id], now).highlight }
-    val picks = remember(continuing, fresh, trendingShows, trendingMovies, library.titles) {
-        val inLibrary = library.titles.map { it.title.id }.toSet() + continuingIds
+    // Saved from the Spotlight itself: they stay in it, so the page doesn't change under the focus.
+    var savedHere by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // A trending title by the ID its details give, which is the one the library has.
+    val knownIds = details.mapValues { it.value.ref.id }
+    val picks = remember(continuing, fresh, trendingShows, trendingMovies, library.titles, savedHere, knownIds) {
+        val inLibrary = library.titles.map { it.title.id }.toSet() - savedHere + continuingIds
+        fun isNew(t: TitleRef) = t.id !in inLibrary && knownIds[t.id] !in inLibrary
         // Up to two to carry on, one new episode, then trending movies and shows in turn: ten in all.
-        val movies = trendingMovies.orEmpty().filter { it.id !in inLibrary }
-        val shows = trendingShows.orEmpty().filter { it.id !in inLibrary }
+        val movies = trendingMovies.orEmpty().filter(::isNew)
+        val shows = trendingShows.orEmpty().filter(::isNew)
         buildList {
             continuing.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.Continue)) }
             fresh.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.NewEpisode)) }
@@ -226,7 +231,7 @@ fun HomeScreen(
                 Spotlight(
                     picks, details, library, open, openResume, play,
                     onArt = onArt,
-                    onToggleWatchlist = { app.library.toggle(it) },
+                    onToggleWatchlist = { savedHere = savedHere + it.id; app.library.toggle(it) },
                     primary = nextRow,
                     onInside = { inSpotlight[0] = it },
                     // Coming up from further down, the list may not be at its first item yet: once
@@ -349,7 +354,7 @@ private fun SimilarShelf(app: KinemaApp, title: TitleRef, open: (TitleRef) -> Un
     LaunchedEffect(title.id) {
         items = try { app.catalog.similar(title) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
     }
-    val list = items?.filter { it.id != title.id && library.titles.none { s -> s.title.id == it.id } }
+    val list = items?.filter { it.id != title.id && library.titles.none { s -> s.title.id == app.catalog.resolved(it).id } }
     if (!list.isNullOrEmpty()) Shelf("Because you watched ${title.name}", list, open, info = { resumeInfo(library, it) })
 }
 

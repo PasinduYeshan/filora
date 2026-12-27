@@ -1,5 +1,6 @@
 package com.yeshandev.kinematv.ui
 
+import androidx.media3.common.AudioAttributes
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.draw.clip
@@ -327,6 +328,8 @@ fun PlayerScreen(
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
+            // Stops another app's music, and pauses when something else needs the sound.
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .build()
             .apply {
                 val prefs = app.settings.state.value
@@ -388,6 +391,7 @@ fun PlayerScreen(
      * from the same place. When none is left, the list opens with them all marked.
      */
     fun tryNext() {
+        app.playback.forget(stream)
         failedKeys = failedKeys + streamKey(stream)
         tryJob = scope.launch {
             while (true) {
@@ -674,7 +678,13 @@ fun PlayerScreen(
                     restore = null
                     val plan = carryTracks(previous, list.map { it.track })
                     plan.audio?.let(::selectAudio)
-                    if (pendingAdded == null) plan.subtitle?.let { selectSubtitle(it) }
+                    val subtitles = previous.filter { it.role == Role.SUBTITLE }
+                    when {
+                        pendingAdded != null -> Unit
+                        plan.subtitle != null -> selectSubtitle(plan.subtitle)
+                        // Turned off by hand in the last episode, so they stay off.
+                        subtitles.isNotEmpty() && subtitles.none { it.selected } && app.settings.state.value.autoSubtitles -> selectSubtitle(null)
+                    }
                 }
                 pendingAdded?.let { id ->
                     val added = list.firstOrNull { p -> p.track.external && p.group.getTrackFormat(p.index).id?.endsWith(id) == true }
@@ -733,6 +743,7 @@ fun PlayerScreen(
                 }
                 reconnecting = false
                 overlay = Overlay.None
+                app.playback.forget(stream)
                 error = when (e.errorCode) {
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
@@ -809,7 +820,7 @@ fun PlayerScreen(
 
     // Which segment is playing. Rather than checking on a timer, this wakes at the
     // next start or end (at most 30 s apart), and again after a seek, pause or play.
-    LaunchedEffect(segments, playing, positionJumps) {
+    LaunchedEffect(segments, playing, positionJumps, speed) {
         if (segments.isEmpty()) {
             active = null
             return@LaunchedEffect
@@ -825,7 +836,7 @@ fun PlayerScreen(
             active = SkipRule.activeAt(usable, p)
             if (!player.isPlaying) return@LaunchedEffect
             val at = SkipRule.nextChange(usable, p) ?: return@LaunchedEffect
-            delay((at - p).coerceIn(100, 30_000))
+            delay(((at - p) / speed).toLong().coerceIn(100, 30_000))
         }
     }
 
@@ -986,10 +997,13 @@ fun PlayerScreen(
             .onPreviewKeyEvent { event ->
                 // Back is handled here, both key down and up, so a focused control can't
                 // swallow the first press by clearing its own focus.
+                // Held down, the remote repeats the key: one press does one thing.
+                val repeated = event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount > 0
                 if (event.key == Key.Back) {
-                    if (event.type == KeyEventType.KeyDown) back()
+                    if (event.type == KeyEventType.KeyDown && !repeated) back()
                     return@onPreviewKeyEvent true
                 }
+                if (repeated && (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter)) return@onPreviewKeyEvent true
                 // While another source prepares, the note's button takes the keys.
                 if (event.type != KeyEventType.KeyDown || finished || trying != null) return@onPreviewKeyEvent false
                 when (event.key) {
@@ -1629,7 +1643,7 @@ private fun PillButton(
         onClick = onClick,
         modifier = modifier.height(38.dp).onFocusChanged { focused = it.isFocused },
         shape = ButtonDefaults.shape(shape),
-        scale = ButtonDefaults.scale(focusedScale = 1.06f),
+        scale = ButtonDefaults.scale(focusedScale = FOCUS_GROWTH),
         contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.colors(
             containerColor = Color.Black.copy(alpha = 0.55f),

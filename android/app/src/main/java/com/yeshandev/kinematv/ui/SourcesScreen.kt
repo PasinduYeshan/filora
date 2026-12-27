@@ -307,7 +307,7 @@ fun SourcesScreen(
 
     // Opened from the player's Sources: Back goes back to the video, as OK on the source
     // playing now does, from the same minute. After a source failed, Back leaves as before.
-    val carryOn = switched?.takeIf { !it.failed }?.let { sw -> streams?.firstOrNull { streamKey(it) == sw.stream } }
+    val carryOn = switched?.takeIf { !it.failed && it.stream !in failedKeys }?.let { sw -> streams?.firstOrNull { streamKey(it) == sw.stream } }
     BackHandler(enabled = carryOn != null && preparing == null && !filtersOpen && !handedOff) { carryOn?.let(::play) }
 
     // From the next-episode countdown: start the release like the last one played, when
