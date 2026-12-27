@@ -28,42 +28,55 @@ data class TitleProgress(
 fun episodeLabel(season: Int?, episode: Int?): String? =
     if (season != null && episode != null) "S$season E$episode" else null
 
-private fun LibraryData.playbacks(id: String): List<Pair<TitleProgress, Long>> =
-    byTitle[id].orEmpty().map { (key, p) ->
+private fun playbacks(entries: List<Map.Entry<String, Progress>>): List<Pair<TitleProgress, Long>> =
+    entries.map { (key, p) ->
         val k = parseProgressKey(key)
         TitleProgress(k.season, k.episode, p.positionMs, p.durationMs, p.watched) to p.updatedAt
     }
 
-/** When a movie or episode of the title was last finished (played to the end or marked); null if never. */
-fun LibraryData.lastFinishedAt(id: String): Long? =
-    byTitle[id].orEmpty().filter { it.value.watched }.maxOfOrNull { it.value.updatedAt }
-
 /**
- * True for a playback that stopped partway and still resumes. One left before a later
+ * The playbacks of a title that stopped partway and still resume. One left before another
  * episode was finished does not: that series carries on after the finished one instead.
+ * Marking an earlier episode watched, without playing it, leaves a paused later one be.
  */
-fun LibraryData.resumable(id: String, p: Progress): Boolean =
-    !p.watched && p.positionMs > 0 && p.updatedAt > (lastFinishedAt(id) ?: Long.MIN_VALUE)
+private fun resumable(entries: List<Map.Entry<String, Progress>>): List<Map.Entry<String, Progress>> {
+    val finished = entries.filter { it.value.watched }
+    return entries.filter { (key, p) ->
+        !p.watched && p.positionMs > 0 && finished.none { (other, q) ->
+            q.updatedAt >= p.updatedAt && !(q.onlyMarked && isEarlier(other, key))
+        }
+    }
+}
+
+/** Marked watched from a list, not played: such an entry has no position or length. */
+private val Progress.onlyMarked get() = watched && positionMs == 0L && durationMs == null
+
+private fun isEarlier(key: String, than: String): Boolean {
+    val a = parseProgressKey(key)
+    val b = parseProgressKey(than)
+    return compareValuesBy(a, b, { it.season }, { it.episode }) < 0
+}
+
+/** Whether this movie or episode of the title stopped partway and still resumes. */
+fun LibraryData.resumable(id: String, season: Int?, episode: Int?): Boolean {
+    val key = progressKey(id, season, episode)
+    return resumable(byTitle[id].orEmpty()).any { it.key == key }
+}
 
 /** The resumable playback of a title (any episode) touched last: where Continue watching resumes. */
-fun LibraryData.resumePoint(id: String): TitleProgress? {
-    val finishedAt = lastFinishedAt(id) ?: Long.MIN_VALUE
-    return playbacks(id).filter { it.first.unfinished && it.second > finishedAt }.maxByOrNull { it.second }?.first
-}
+fun LibraryData.resumePoint(id: String): TitleProgress? =
+    playbacks(resumable(byTitle[id].orEmpty())).maxByOrNull { it.second }?.first
 
 /** The playback of a title touched last, finished or not; null when it was never played. */
 fun LibraryData.lastPlayed(id: String): TitleProgress? =
-    playbacks(id).filter { it.first.unfinished || it.first.watched }.maxByOrNull { it.second }?.first
+    playbacks(byTitle[id].orEmpty()).filter { it.first.unfinished || it.first.watched }.maxByOrNull { it.second }?.first
 
 /** Titles with a resumable position, newest first, without the ones taken off the row. */
 fun LibraryData.continueWatching(): List<TitleRef> {
     val latest = HashMap<String, Long>()
     for ((id, entries) in byTitle) {
         if (id in hiddenFromContinue) continue
-        val finishedAt = entries.filter { it.value.watched }.maxOfOrNull { it.value.updatedAt } ?: Long.MIN_VALUE
-        entries.filter { !it.value.watched && it.value.positionMs > 0 && it.value.updatedAt > finishedAt }
-            .maxOfOrNull { it.value.updatedAt }
-            ?.let { latest[id] = it }
+        resumable(entries).maxOfOrNull { it.value.updatedAt }?.let { latest[id] = it }
     }
     val known = (history.map { it.title } + recent + titles.map { it.title }).reversed().associateBy { it.id }
     return latest.entries.sortedByDescending { it.value }.mapNotNull { known[it.key] }

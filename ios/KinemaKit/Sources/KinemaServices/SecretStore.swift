@@ -31,7 +31,8 @@ public enum Secret: String, CaseIterable, Sendable {
 
 /** Where secrets are kept: the Keychain in the app, memory in tests. */
 public protocol SecretBackend: Sendable {
-    func read(_ key: String) -> String?
+    /** The value, nil when there is none. Throws when it can't be read now, as before the device is first unlocked. */
+    func read(_ key: String) throws -> String?
     func write(_ key: String, _ value: String?)
 }
 
@@ -54,12 +55,14 @@ public struct KeychainBackend: SecretBackend {
         ]
     }
 
-    public func read(_ key: String) -> String? {
+    public func read(_ key: String) throws -> String? {
         var q = query(key)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = out as? Data else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
         return String(data: data, encoding: .utf8)
     }
 
@@ -102,6 +105,8 @@ public final class MemoryBackend: SecretBackend, @unchecked Sendable {
 public final class SecretStore: Observable, Sendable {
     private let backend: SecretBackend
     private let known = Locked<[Secret: String?]>([:])
+    /** True after a read that failed, until [reread]. */
+    private let unread = Locked(false)
     private let registrar = ObservationRegistrar()
     private let revisionValue = Locked(0)
 
@@ -118,9 +123,24 @@ public final class SecretStore: Observable, Sendable {
     public func get(_ secret: Secret) -> String? {
         registrar.access(self, keyPath: \.revision)
         if let cached = known.withLock({ $0[secret] }) { return cached }
-        let value = backend.read(secret.key)
+        let value: String?
+        do {
+            value = try backend.read(secret.key)
+        } catch {
+            // Asked for again later, not kept as missing.
+            unread.withLock { $0 = true }
+            return nil
+        }
         known.withLock { $0[secret] = .some(value) }
         return value
+    }
+
+    /** Reads again the secrets that couldn't be read before, and tells the views that asked for them. */
+    public func reread() {
+        guard unread.current else { return }
+        unread.withLock { $0 = false }
+        warm()
+        registrar.withMutation(of: self, keyPath: \.revision) { revisionValue.withLock { $0 += 1 } }
     }
 
     /** Reads every secret once, so screens never wait on the Keychain. Call off the main thread. */

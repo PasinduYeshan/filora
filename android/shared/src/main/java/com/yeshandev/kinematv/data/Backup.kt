@@ -106,7 +106,7 @@ fun LibraryData.restoring(saved: LibraryData, now: Long): LibraryData {
         val mine = joined[key]
         if (mine == null || p.updatedAt > mine.updatedAt) joined[key] = p
     }
-    val played = (history + from.history.ifEmpty { from.seededHistory() })
+    val played = (history + if (from.historyStarted || from.history.isNotEmpty()) from.history else from.seededHistory())
         .sortedByDescending { it.at }
         .distinctBy { Triple(it.title.id, it.season, it.episode) }
         .take(HISTORY_MAX)
@@ -126,7 +126,8 @@ fun LibraryData.restoring(saved: LibraryData, now: Long): LibraryData {
         history = played,
         historyStarted = true,
         genres = (from.genres + genres).filterKeys { it in inHistory },
-        sync = join(sync, from.sync),
+        // No timing here for a title played here since means it was set back to none.
+        sync = sync + from.sync.filterKeys { savedIsNewer(it) || (it !in sync && it !in byTitle) },
     )
 }
 

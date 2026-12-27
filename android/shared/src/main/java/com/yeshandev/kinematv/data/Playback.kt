@@ -162,6 +162,9 @@ class Playback(private val settings: Settings, private val secrets: SecretStore)
 
     private fun baseName(file: DebridFile) = file.path.substringAfterLast('/')
 
+    /** Drops what is kept for [stream] after its link stopped working, so choosing it again asks for a new one. */
+    fun forget(stream: StreamCandidate) = cache.forget(client(settings.state.value.debrid).name, stream.infoHash)
+
     fun onCredentialChanged() = cache.reset()
 
     private companion object {
