@@ -1,5 +1,10 @@
 package com.yeshandev.kinematv.phone.ui
 
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.keepScreenOn
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.derivedStateOf
 import android.content.pm.ActivityInfo
 import android.graphics.Typeface
 import android.net.Uri
@@ -164,6 +169,9 @@ private const val SUBTITLE_DIR = "subtitles"
 /** A sheet over the video. */
 private enum class Sheet { Tracks, Search, Speed }
 
+/** Players on screen: two for a moment while one episode gives way to the next. Main thread only. */
+private var playersUp = 0
+
 /** What the subtitle search found, or why it couldn't. */
 private sealed interface SubtitleSearch {
     data object Searching : SubtitleSearch
@@ -232,6 +240,8 @@ fun PlayerScreen(
     var fit by remember { mutableStateOf(PictureFit.Fit) }
     // The Sync sheet at the side, over the video, so the picture and lines can be watched as they move.
     var timingOpen by remember { mutableStateOf(false) }
+    // A sheet is open, or the seek bar is being dragged.
+    val choosing by remember { derivedStateOf { sheet != null || timingOpen || scrubbing != null } }
     var firstFrameShown by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var segments by remember { mutableStateOf<List<Segment>>(emptyList()) }
@@ -266,20 +276,24 @@ fun PlayerScreen(
     val view = LocalView.current
     DisposableEffect(activity) {
         val window = activity?.window
-        val before = activity?.requestedOrientation
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
         bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars?.hide(WindowInsetsCompat.Type.systemBars())
+        playersUp++
         onDispose {
+            // The next episode's player may be up already while this one fades away.
+            if (--playersUp > 0) return@onDispose
             bars?.show(WindowInsetsCompat.Type.systemBars())
-            activity?.requestedOrientation = before ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
+    // Play from beginning counts once: if Android rebuilds the screen, it carries on from what was saved since.
+    var begun by rememberSaveable { mutableStateOf(false) }
     val startAt = remember {
         val saved = app.library.progress(target.title.id, target.season, target.episode)
-        if (!request.fromStart && saved != null && !saved.watched && saved.positionMs > 5_000) saved.positionMs else 0L
+        if ((!request.fromStart || begun) && saved != null && !saved.watched && saved.positionMs > 5_000) saved.positionMs else 0L
     }
     fun mediaItem(link: String) = MediaItem.Builder()
         .setUri(link)
@@ -323,6 +337,7 @@ fun PlayerScreen(
         // Nothing seen yet: what was saved before stays as it is.
         if (d == null && (p <= 0 || p == startAt)) return
         app.library.record(target.title, target.season, target.episode, p, d, watched = qualifiesWatched(p, d) || leftAtCredits)
+        begun = true
     }
 
     /** Plays, unless the app was left meanwhile: then it stays paused for when it is opened again. */
@@ -345,6 +360,7 @@ fun PlayerScreen(
 
     /** The source playing wouldn't start: the next fallback plays from the same place; with none left, the list. */
     fun tryNext() {
+        app.playback.forget(stream)
         failedKeys = failedKeys + streamKey(stream)
         tryJob = scope.launch {
             while (true) {
@@ -544,7 +560,13 @@ fun PlayerScreen(
                     restore = null
                     val plan = carryTracks(previous, list.map { it.track })
                     plan.audio?.let(::selectAudio)
-                    if (pendingAdded == null) plan.subtitle?.let { selectSubtitle(it) }
+                    val subtitles = previous.filter { it.role == Role.SUBTITLE }
+                    when {
+                        pendingAdded != null -> Unit
+                        plan.subtitle != null -> selectSubtitle(plan.subtitle)
+                        // Turned off by hand in the last episode, so they stay off.
+                        subtitles.isNotEmpty() && subtitles.none { it.selected } && app.settings.state.value.autoSubtitles -> selectSubtitle(null)
+                    }
                 }
                 pendingAdded?.let { id ->
                     val added = list.firstOrNull { p -> p.track.external && p.group.getTrackFormat(p.index).id?.endsWith(id) == true }
@@ -564,10 +586,11 @@ fun PlayerScreen(
                 if (state == Player.STATE_ENDED) {
                     save()
                     app.library.record(target.title, target.season, target.episode, player.duration.coerceAtLeast(0), player.duration.takeIf { it > 0 }, watched = true)
-                    if (upNext) {
+                    if (upNext && !choosing) {
                         upNextLeft = 0
                         return
                     }
+                    upNext = false
                     controls = false
                     ended = true
                 }
@@ -594,6 +617,7 @@ fun PlayerScreen(
                 }
                 reconnecting = false
                 controls = false
+                app.playback.forget(stream)
                 error = when (e.errorCode) {
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
@@ -633,10 +657,12 @@ fun PlayerScreen(
     }
 
     // The controls hide after a few seconds of playback with nothing touched.
+    val accessibility = remember { context.getSystemService(AccessibilityManager::class.java) }
     LaunchedEffect(controls, playing, interaction, scrubbing, sheet) {
         if (controls && playing && scrubbing == null && sheet == null) {
             delay(CONTROLS_TIMEOUT_MS)
-            controls = false
+            // With TalkBack they stay, so they can be read and reached.
+            if (accessibility?.isTouchExplorationEnabled != true) controls = false
         }
     }
 
@@ -654,7 +680,7 @@ fun PlayerScreen(
         while (true) {
             val d = player.duration
             val nearEnd = d != C.TIME_UNSET && d > UP_NEXT_BEFORE_END_MS * 4 && d - player.currentPosition <= UP_NEXT_BEFORE_END_MS
-            if ((active?.kind == SegmentKind.Credits || nearEnd) && player.isPlaying) {
+            if ((active?.kind == SegmentKind.Credits || nearEnd) && player.isPlaying && !choosing) {
                 upNextLeft = UP_NEXT_SECONDS
                 upNext = true
                 return@LaunchedEffect
@@ -668,7 +694,8 @@ fun PlayerScreen(
         next?.let { n -> if (prefs.skipMode != SkipMode.Off) launch { quietly { app.introDb.segments(n.title, n.season, n.episode) } } }
         while (upNextLeft > 0) {
             delay(1_000)
-            if (player.isPlaying && upNextLeft > 0) upNextLeft--
+            // Not while a sheet covers the card or the bar is dragged.
+            if (player.isPlaying && !choosing && upNextLeft > 0) upNextLeft--
         }
         next?.let { goNext(it, auto = true) }
     }
@@ -679,7 +706,7 @@ fun PlayerScreen(
     }
 
     // Which segment is playing: wakes at the next start or end, and after a seek, pause or play.
-    LaunchedEffect(segments, playing, positionJumps) {
+    LaunchedEffect(segments, playing, positionJumps, speed) {
         if (segments.isEmpty()) {
             active = null
             return@LaunchedEffect
@@ -695,7 +722,7 @@ fun PlayerScreen(
             active = SkipRule.activeAt(usable, p)
             if (!player.isPlaying) return@LaunchedEffect
             val at = SkipRule.nextChange(usable, p) ?: return@LaunchedEffect
-            delay((at - p).coerceIn(100, 30_000))
+            delay(((at - p) / speed).toLong().coerceIn(100, 30_000))
         }
     }
 
@@ -726,11 +753,6 @@ fun PlayerScreen(
         fellBack = false
     }
 
-    DisposableEffect(view, playing) {
-        view.keepScreenOn = playing
-        onDispose { view.keepScreenOn = false }
-    }
-
     // Leaving the app pauses, so the film doesn't play on unseen, and saves.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         player.pause()
@@ -757,6 +779,9 @@ fun PlayerScreen(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            // On while it loads or reconnects too, not only while the picture moves.
+            .then(if (wantsToPlay && !finished) Modifier.keepScreenOn() else Modifier)
+            .semantics { if (!finished && !controls) onClick("Show controls") { showControls(); true } }
             .pointerInput(finished) {
                 if (finished) return@pointerInput
                 detectTapGestures(
@@ -865,7 +890,8 @@ fun PlayerScreen(
                         PillButton("Watch credits", filled = false) { creditsDismissed = true }
                         PillButton(if (n != null) "Next episode" else s.kind.skipLabel) { if (n != null) goNext(n) else skip(s) }
                     }
-                s != null && s.kind != SegmentKind.Credits && s !in autoSkipped -> PillButton(s.kind.skipLabel) { skip(s) }
+                // Played again after it was skipped, it gets the button too.
+                s != null && s.kind != SegmentKind.Credits -> PillButton(s.kind.skipLabel) { skip(s) }
             }
         }
 

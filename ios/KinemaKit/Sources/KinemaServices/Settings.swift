@@ -205,12 +205,16 @@ extension Prefs {
 public final class Settings: Observable, @unchecked Sendable {
     private let file: URL?
     private let storage: Locked<Prefs>
+    /** True while the saved file is there but can't be read, as before the device is first unlocked. Nothing is written over it then. */
+    private let unread: Locked<Bool>
     private let registrar = ObservationRegistrar()
 
     /** [dir] nil keeps the settings in memory only (tests, previews). */
     public init(dir: URL?) {
         file = dir?.appendingPathComponent("settings.json")
-        storage = Locked(Self.read(file))
+        let saved = Self.read(file)
+        unread = Locked(saved == nil)
+        storage = Locked(saved ?? Prefs())
     }
 
     public var state: Prefs {
@@ -218,10 +222,31 @@ public final class Settings: Observable, @unchecked Sendable {
         return storage.current
     }
 
-    private static func read(_ file: URL?) -> Prefs {
-        guard let file, let data = try? Data(contentsOf: file),
-              let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return Prefs() }
+    /** The saved settings, the defaults when there are none yet; nil when the file is there but can't be read now. */
+    private static func read(_ file: URL?) -> Prefs? {
+        guard let file else { return Prefs() }
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch let e as CocoaError where e.code == .fileReadNoSuchFile || e.code == .fileNoSuchFile {
+            return Prefs()
+        } catch {
+            return nil
+        }
+        guard let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return Prefs() }
         return Prefs(raw: raw, over: Prefs())
+    }
+
+    /** Reads the saved file if it couldn't be read before. */
+    public func reread() {
+        guard unread.current, let saved = Self.read(file) else { return }
+        registrar.withMutation(of: self, keyPath: \.state) {
+            unread.withLock { waiting in
+                guard waiting else { return }
+                waiting = false
+                storage.withLock { $0 = saved }
+            }
+        }
     }
 
     private static func encode(_ p: Prefs) -> Data? {
@@ -229,13 +254,14 @@ public final class Settings: Observable, @unchecked Sendable {
     }
 
     public func update(_ transform: (Prefs) -> Prefs) {
+        reread()
         let next = registrar.withMutation(of: self, keyPath: \.state) {
             storage.withLock { p -> Prefs in
                 p = transform(p)
                 return p
             }
         }
-        if let file, let data = Self.encode(next) {
+        if let file, !unread.current, let data = Self.encode(next) {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }

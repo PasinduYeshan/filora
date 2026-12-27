@@ -70,6 +70,26 @@ private let file: Data = {
         #expect(d.restoring(saved, now: now) == d)
     }
 
+    @Test func aClearedHistoryStaysCleared() {
+        var saved = LibraryData(progress: ["tt0000001": WatchProgress(positionMs: 700_000, updatedAt: 300)], recent: [film], historyStarted: true)
+        #expect(LibraryData(historyStarted: true).restoring(saved, now: now).history.isEmpty)
+        // One from before there was a history gets its first from the progress.
+        saved.historyStarted = false
+        #expect(LibraryData(historyStarted: true).restoring(saved, now: now).history.count == 1)
+    }
+
+    @Test func timingSetBackToNoneSinceStaysThatWay() {
+        func played(_ at: Int, _ sync: [String: SyncOffsets] = [:]) -> LibraryData {
+            var d = LibraryData(progress: ["tt0000001": WatchProgress(positionMs: 700_000, updatedAt: at)])
+            d.sync = sync
+            return d
+        }
+        let offsets = ["tt0000001": SyncOffsets(subtitleMs: 500)]
+        #expect(played(500).restoring(played(300, offsets), now: now).sync.isEmpty)
+        #expect(played(300).restoring(played(500, offsets), now: now).sync == offsets)
+        #expect(LibraryData().restoring(played(300, offsets), now: now).sync == offsets)
+    }
+
     @Test func settingsComeWithItButAnUnknownValueDoesNot() throws {
         let saved = try Backup(reading: file).settings
         var here = Prefs()

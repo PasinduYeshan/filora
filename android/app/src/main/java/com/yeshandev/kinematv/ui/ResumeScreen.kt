@@ -70,7 +70,7 @@ fun ResumeScreen(
     }
     val d = detail
     val episode = d?.episodes?.firstOrNull { it.season == target.season && it.episode == target.episode }
-    val next = target.season?.let { s -> target.episode?.let { e -> d?.episodeAfter(s, e) } }
+    val next = target.season?.let { s -> target.episode?.let { e -> d?.playableAfter(s, e) } }
     val nextTarget = next?.let { PlayTarget(ref, it.season, it.episode) }
     val progress = library.entry(ref.id, target.season, target.episode)
     val resumable = progress != null && !progress.watched && progress.positionMs > 0
@@ -81,8 +81,8 @@ fun ResumeScreen(
     val label = episodeLabel(target.season, target.episode)
 
     val first = remember { FocusRequester() }
-    // The first action has focus; it changes once the details say whether there is a next episode.
-    LaunchedEffect(resumable, nextTarget != null) { runCatching { first.requestFocus() } }
+    // The first action has focus. For a finished one it changes once the details say whether there is a next episode.
+    LaunchedEffect(resumable, !resumable && nextTarget != null) { runCatching { first.requestFocus() } }
 
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         d?.background?.let {

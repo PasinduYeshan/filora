@@ -28,6 +28,7 @@ class PhoneSetupServerTest {
         server = PhoneSetupServer(
             statuses = { tv },
             service = { DebridService.AllDebrid },
+            hasKey = { it != DebridService.TorBox },
             onSave = { submission ->
                 saved += submission
                 tv = tv.map { if (it.group == KeyGroup.Tmdb) it.copy(state = KeyState.Failed, detail = "Invalid token") else it }
@@ -36,7 +37,7 @@ class PhoneSetupServerTest {
             backup = { """{"name":"é"}""" },
             onRestore = { file ->
                 restored += file
-                if (file == "bad") RestoreResult(false, "This file isn't <one>.") else RestoreResult(true, "2 titles added.")
+                if (file == "{bad") RestoreResult(false, "This file isn't <one>.") else RestoreResult(true, "2 titles added.")
             },
         ).start()
     }
@@ -92,6 +93,19 @@ class PhoneSetupServerTest {
         assertTrue(html.contains("Paste a key first"))
     }
 
+    @Test fun pickingAServiceWithNoKeyAsksForItsKey() {
+        val html = post("service" to "TorBox")
+        assertTrue(saved.isEmpty())
+        assertTrue(html.contains("Paste a key first"))
+    }
+
+    @Test fun aFileThatIsNoBackupIsRefusedUnread() {
+        val (code, page) = upload(ByteArray(1_000_000) { (it % 251).toByte() })
+        assertEquals(200, code)
+        assertTrue(page.contains("a Filora backup"))
+        assertTrue(restored.isEmpty())
+    }
+
     @Test fun pickingTheOtherServiceAloneIsSent() {
         post("service" to "RealDebrid")
         assertEquals(listOf(PhoneSubmission(DebridService.RealDebrid, emptyMap())), saved)
@@ -143,7 +157,7 @@ class PhoneSetupServerTest {
         assertEquals(200, code)
         assertEquals(listOf(file), restored)
         assertTrue(html.contains("Restored to your TV") && html.contains("2 titles added."))
-        val refused = upload("bad".toByteArray()).second
+        val refused = upload("{bad".toByteArray()).second
         assertTrue(refused.contains("Couldn't restore") && refused.contains("&lt;one&gt;"))
     }
 

@@ -113,7 +113,7 @@ fun TitleScreen(
                 Text(ref.name, style = MaterialTheme.typography.headlineSmall, color = Palette.text, modifier = Modifier.padding(horizontal = Spacing.page))
                 Loading("Loading…")
             }
-            else -> TitleBody(app, d, complete, library, onPlay, onChoose, onOpenTitle)
+            else -> TitleBody(app, d, complete, library, onPlay, onChoose, onOpenTitle, onRetry = { complete = false; attempt++ })
         }
         // Over the picture, so the page keeps its full height for the title.
         IconButton(
@@ -134,6 +134,8 @@ private fun TitleBody(
     onPlay: (PlayTarget, Boolean) -> Unit,
     onChoose: (PlayTarget) -> Unit,
     onOpenTitle: (TitleRef) -> Unit,
+    /** Loads the page again, after its episodes didn't load. */
+    onRetry: () -> Unit,
 ) {
     val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
@@ -251,6 +253,9 @@ private fun TitleBody(
         }
         if (!showEpisodes && !complete && title.kind == Kind.Series) {
             item(key = "loading-episodes") { Loading("Loading episodes…") }
+        }
+        if (complete && !notOut && title.kind == Kind.Series && d.episodes.isEmpty()) {
+            item(key = "no-episodes") { Message("Couldn't load the episodes", action = "Try again", onAction = onRetry) }
         }
         if (showEpisodes) {
             item(key = "seasons") {

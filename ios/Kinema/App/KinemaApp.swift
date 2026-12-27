@@ -14,7 +14,11 @@ struct KinemaApp: App {
                 .tint(Palette.accent)
         }
         .onChange(of: phase, initial: true) { _, now in
-            if now == .active { app.library.reread() }
+            if now == .active {
+                app.library.reread()
+                app.settings.reread()
+                app.secrets.reread()
+            }
         }
     }
 }
