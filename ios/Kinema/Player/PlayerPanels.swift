@@ -223,8 +223,10 @@ struct PlayerFinishedScreen: View {
                         Button { model.watchAgain() } label: { Label("Watch again", systemImage: "arrow.counterclockwise") }
                             .buttonStyle(.bordered).tint(.white)
                     }
+                    .lineLimit(1)
                     .padding(.top, 12)
                 }
+                .layoutPriority(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 48)

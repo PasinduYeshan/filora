@@ -118,7 +118,7 @@ struct SourcesScreen: View {
             }
             .task(id: "\(attempt)|\(app.playback.debridReady())") { await load() }
             .onChange(of: decideKey) { autoStart() }
-            .onDisappear { if !handedOff { job?.cancel() } }
+            .onDisappear { if !handedOff { cancelPreparing() } }
             .confirmationDialog("Open in", isPresented: Binding(get: { external != nil }, set: { if !$0 { external = nil } }), titleVisibility: .visible) {
                 Button("VLC") { openExternal(.vlc) }
                 Button("Infuse") { openExternal(.infuse) }
@@ -512,11 +512,14 @@ struct SourcesScreen: View {
         retryNote = nil
         let chain = fallbacksFor(first)
         job?.cancel()
+        // Set before the work starts, so the list isn't seen between the pick and its preparing.
+        preparing = first
         job = Task {
             var stream = first
             var left = chain
             var tried = 0
-            defer { preparing = nil }
+            // Stopped, another pick may be preparing by now.
+            defer { if !Task.isCancelled { preparing = nil } }
             while true {
                 preparing = stream
                 let resolved: Resolved

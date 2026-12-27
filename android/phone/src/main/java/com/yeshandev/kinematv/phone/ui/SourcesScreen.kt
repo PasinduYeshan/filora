@@ -67,6 +67,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -208,6 +209,8 @@ fun SourcesScreen(
         playError = null
         retryNote = null
         val chain = fallbacksFor(first)
+        // Set before the work starts, so the list isn't seen between the pick and its preparing.
+        preparing = first
         job = scope.launch {
             var stream = first
             val left = chain.toMutableList()
@@ -250,7 +253,8 @@ fun SourcesScreen(
                     return@launch
                 }
             } finally {
-                preparing = null
+                // Stopped, another pick may be preparing by now.
+                if (isActive) preparing = null
             }
         }
     }
