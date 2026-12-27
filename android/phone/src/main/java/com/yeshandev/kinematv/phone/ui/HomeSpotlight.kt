@@ -77,12 +77,10 @@ data class SpotlightPick(val title: TitleRef, val reason: SpotlightReason)
 
 /**
  * The Spotlight's picks, movies before shows: the last title watched, a new episode from the
- * watchlist, the top trending movie and show not in the library, the second Up next title,
+ * watchlist, the top trending movie and show, the second Up next title,
  * then more trending titles until there are five. Six at most.
  */
-fun spotlightPicks(continuing: List<TitleRef>, fresh: List<TitleRef>, movies: List<TitleRef>, shows: List<TitleRef>, inLibrary: Set<String>): List<SpotlightPick> {
-    val m = movies.filter { it.id !in inLibrary }
-    val s = shows.filter { it.id !in inLibrary }
+fun spotlightPicks(continuing: List<TitleRef>, fresh: List<TitleRef>, m: List<TitleRef>, s: List<TitleRef>): List<SpotlightPick> {
     return buildList {
         continuing.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.Continue)) }
         fresh.firstOrNull()?.let { add(SpotlightPick(it, SpotlightReason.NewEpisode)) }

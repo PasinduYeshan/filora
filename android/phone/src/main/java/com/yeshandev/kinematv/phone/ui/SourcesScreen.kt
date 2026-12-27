@@ -1,5 +1,6 @@
 package com.yeshandev.kinematv.phone.ui
 
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -256,7 +257,7 @@ fun SourcesScreen(
 
     // Opened from the player's Sources: Back goes back to the video, as a tap on the source
     // playing now does, from the same minute. After a source failed, Back leaves as before.
-    val carryOn = switched?.takeIf { !it.failed }?.let { sw -> streams?.firstOrNull { streamKey(it) == sw.stream } }
+    val carryOn = switched?.takeIf { !it.failed && it.stream !in failedKeys }?.let { sw -> streams?.firstOrNull { streamKey(it) == sw.stream } }
     BackHandler(enabled = carryOn != null && preparing == null && !handedOff) { carryOn?.let(::play) }
 
     var autoStarted by remember { mutableStateOf(false) }
@@ -506,7 +507,8 @@ private fun Badge(text: String, background: Color, color: Color, modifier: Modif
  */
 @Composable
 private fun Preparing(target: PlayTarget, poster: String?, status: String, note: String?, onCancel: () -> Unit, cancelLabel: String) {
-    Box(Modifier.fillMaxSize().background(Palette.background).clickable(enabled = false) {}) {
+    // Without it the screen could go off, and the app pause, before there is a picture.
+    Box(Modifier.fillMaxSize().keepScreenOn().background(Palette.background).clickable(enabled = false) {}) {
         if (poster != null) {
             AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), alpha = 0.25f)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 1f to Palette.background)))

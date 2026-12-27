@@ -1,5 +1,10 @@
 package com.yeshandev.kinematv.phone.ui
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsetsSides
 import com.yeshandev.kinematv.data.episodeLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -202,7 +207,7 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
         )
-        Box(Modifier.weight(1f)) { content() }
+        Box(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) { content() }
     }
 }
 
@@ -247,7 +252,7 @@ private fun Tabs(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> 
         },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).fillMaxSize()) {
             val shown = tab
             tabState.SaveableStateProvider(shown) {
                 when (shown) {
