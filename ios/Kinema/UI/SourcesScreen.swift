@@ -165,7 +165,7 @@ struct SourcesScreen: View {
     }
     /// The source the player left for this list, when Back should carry on with it.
     private var carryOn: StreamCandidate? {
-        guard let s = switched, !s.failed, preparing == nil, !handedOff else { return nil }
+        guard let s = switched, !s.failed, !failedKeys.contains(s.stream), preparing == nil, !handedOff else { return nil }
         return rows?.first { streamKey($0.stream) == s.stream }?.stream
     }
 
@@ -383,7 +383,7 @@ struct SourcesScreen: View {
                 }
             }
         }
-        .frame(minWidth: 360, idealWidth: 400, minHeight: 460)
+        .frame(minWidth: 360, idealWidth: 400, minHeight: Device.isPhone ? nil : 460)
         .presentationDetents([.medium, .large])
     }
 
@@ -571,13 +571,14 @@ struct SourcesScreen: View {
 
     // MARK: Starting by itself
 
-    private var decideKey: String { "\(rows?.count ?? -1)#\(ready?.count ?? -1)" }
+    private var decideKey: String { "\(rows?.count ?? -1)#\(ready?.count ?? -1)#\(app.settingsOpen)" }
 
     /// From the next-episode countdown: start the release like the last one played. With Play set
     /// to Best 4K or Best 1080p, start the best within that quality; set to your account, the best
     /// one already in the debrid account. Otherwise, or with no pick, the list stays up.
     private func autoStart() {
-        guard let all = rows?.map(\.stream), !autoStarted, !accountMiss else { return }
+        // Not under Settings, where a key was just added: the player opens over this page once it closes.
+        guard let all = rows?.map(\.stream), !autoStarted, !accountMiss, !app.settingsOpen else { return }
         let prefs = app.settings.state
         let cap = prefs.playMode.maxResolution
         func fits(_ s: StreamCandidate) -> Bool { SourceRules.withinQuality(s.quality ?? app.playback.info(s).resolution, cap) }

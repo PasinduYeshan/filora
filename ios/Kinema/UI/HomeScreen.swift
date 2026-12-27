@@ -14,6 +14,8 @@ struct HomeScreen: View {
     @State private var trendingShows: [TitleRef] = []
     // Details give the backdrops, episode names and new episodes; most are cached already.
     @State private var details: [String: TitleDetail] = [:]
+    /// Saved from the Spotlight itself: they stay in it, so the page doesn't change under the finger.
+    @State private var savedHere: Set<String> = []
     @State private var now = Int(Date().timeIntervalSince1970 * 1000)
 
     var body: some View {
@@ -29,10 +31,12 @@ struct HomeScreen: View {
         let trending = app.catalog.listingSource(.trending) != nil
         let topRated = app.catalog.listingSource(.topRated) != nil
         let categories = app.catalog.categories()
+        let inLibrary = Set(saved.map(\.id)).subtracting(savedHere).union(continuingIds)
+        // A trending title counts by the ID its details give too, which is the one the library has.
+        let isNew: (TitleRef) -> Bool = { !inLibrary.contains($0.id) && !inLibrary.contains(details[$0.id]?.ref.id ?? $0.id) }
         let picks = spotlightPicks(
             continuing: continuing, fresh: fresh,
-            movies: trending ? trendingMovies : [], shows: trending ? trendingShows : [],
-            inLibrary: Set(saved.map(\.id)).union(continuingIds)
+            movies: trending ? trendingMovies.filter(isNew) : [], shows: trending ? trendingShows.filter(isNew) : []
         )
         // Rows from what was watched: titles like the last one, and the genres watched most.
         let watched = library.historyTitles()
@@ -45,7 +49,7 @@ struct HomeScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.section) {
                 if !picks.isEmpty {
-                    Spotlight(picks: picks, details: details)
+                    Spotlight(picks: picks, details: details) { savedHere.insert($0.id); app.library.toggle($0) }
                 }
                 if !continuing.isEmpty {
                     UpNextShelf(items: continuing, details: details, onRemove: { removing = $0 })
@@ -135,7 +139,7 @@ private struct SimilarShelf: View {
     var body: some View {
         let library = app.library.state
         let saved = Set(library.titles.map(\.title.id))
-        let list = items?.filter { $0.id != title.id && !saved.contains($0.id) } ?? []
+        let list = items?.filter { $0.id != title.id && !saved.contains(app.catalog.resolved($0).id) } ?? []
         Group {
             if !list.isEmpty {
                 Shelf(title: "Because you watched \(title.name)", items: list, open: app.openTitle, info: { resumeInfo(library, $0) }) { WatchlistMenu(title: $0) }
