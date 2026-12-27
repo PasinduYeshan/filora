@@ -25,12 +25,10 @@ struct SpotlightPick: Identifiable, Equatable {
 
 /**
  * The Spotlight's picks, movies before shows: the last title watched, a new episode from the
- * watchlist, the top trending movie and show not in the library, the second Up next title, then
+ * watchlist, the top trending movie and show, the second Up next title, then
  * trending movies and shows in turn. Ten at most.
  */
-func spotlightPicks(continuing: [TitleRef], fresh: [TitleRef], movies: [TitleRef], shows: [TitleRef], inLibrary: Set<String>) -> [SpotlightPick] {
-    let movies = movies.filter { !inLibrary.contains($0.id) }
-    let shows = shows.filter { !inLibrary.contains($0.id) }
+func spotlightPicks(continuing: [TitleRef], fresh: [TitleRef], movies: [TitleRef], shows: [TitleRef]) -> [SpotlightPick] {
     var picks: [SpotlightPick] = []
     if let t = continuing.first { picks.append(SpotlightPick(title: t, reason: .continuing)) }
     if let t = fresh.first { picks.append(SpotlightPick(title: t, reason: .newEpisode)) }
@@ -55,6 +53,8 @@ private let spotlightAdvance: Duration = .seconds(8)
 struct Spotlight: View {
     let picks: [SpotlightPick]
     let details: [String: TitleDetail]
+    /// The + button: a title added or taken off the watchlist here.
+    let onToggle: (TitleRef) -> Void
 
     @State private var index = 0
     @State private var width: CGFloat = 0
@@ -104,7 +104,7 @@ struct Spotlight: View {
     @ViewBuilder private var pages: some View {
         let shown = min(index, picks.count - 1)
         if picks.indices.contains(shown) {
-            SpotlightPage(pick: picks[shown], detail: details[picks[shown].id])
+            SpotlightPage(pick: picks[shown], detail: details[picks[shown].id], onToggle: onToggle)
                 .id(picks[shown].id)
                 .transition(.opacity)
         }
@@ -113,7 +113,7 @@ struct Spotlight: View {
     private var pages: some View {
         TabView(selection: $index) {
             ForEach(Array(picks.enumerated()), id: \.element.id) { i, pick in
-                SpotlightPage(pick: pick, detail: details[pick.id]).tag(i)
+                SpotlightPage(pick: pick, detail: details[pick.id], onToggle: onToggle).tag(i)
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
@@ -124,6 +124,7 @@ struct Spotlight: View {
 private struct SpotlightPage: View {
     let pick: SpotlightPick
     let detail: TitleDetail?
+    let onToggle: (TitleRef) -> Void
 
     @Environment(AppModel.self) private var app
 
@@ -188,7 +189,7 @@ private struct SpotlightPage: View {
 
     @ViewBuilder
     private func buttons(_ title: TitleRef, resume: TitleProgress?, library: LibraryData) -> some View {
-        let start = pick.reason == .trending ? startOf(detail, library) : nil
+        let start = pick.reason != .continuing ? startOf(detail, library) : nil
         let label: String = switch pick.reason {
         case .continuing: resume?.episodeLabel.map { "Resume \($0)" } ?? "Resume"
         case .newEpisode: nextLabel(detail, library).map { "Play \($0)" } ?? "Play"
@@ -197,7 +198,7 @@ private struct SpotlightPage: View {
         HStack(spacing: Spacing.buttons) {
             // Play: carry on for something started, else straight to the sources of the film or the next episode.
             Button {
-                if pick.reason != .trending { app.open(.resume(title)) }
+                if pick.reason == .continuing { app.open(.resume(title)) }
                 else if let start { app.open(.sources(start)) }
                 else { app.openTitle(title) }
             } label: {
@@ -212,7 +213,7 @@ private struct SpotlightPage: View {
             // Saved under the ID its details give, as the title's page saves it.
             let entry = library.titles.contains { $0.title.id == title.id } ? title : app.catalog.resolved(title)
             let saved = library.titles.contains { $0.title.id == entry.id }
-            RoundButton(systemImage: saved ? "checkmark" : "plus", label: saved ? "In watchlist" : "Add to watchlist") { app.library.toggle(entry) }
+            RoundButton(systemImage: saved ? "checkmark" : "plus", label: saved ? "In watchlist" : "Add to watchlist") { onToggle(entry) }
             RoundButton(systemImage: "info", label: title.kind == .series ? "Episodes and details" : "Details") { app.openTitle(title) }
         }
     }

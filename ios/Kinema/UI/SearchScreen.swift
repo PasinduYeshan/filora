@@ -15,6 +15,7 @@ struct SearchScreen: View {
     @State private var people: [Category] = []
     @State private var categoryArt: [String: String] = [:]
     @State private var error: String?
+    @State private var attempt = 0
     @State private var busy = false
     @State private var filter: Kind?
 
@@ -72,7 +73,10 @@ struct SearchScreen: View {
                                 .id("\(text)|\(filter?.rawValue ?? "all")")
                         }
                     } else if let error {
-                        Message("Search failed", body: error)
+                        Message("Search failed", body: error, action: "Try again") {
+                            self.error = nil
+                            attempt += 1
+                        }
                     } else {
                         Loading(label: busy ? "Searching…" : "")
                     }
@@ -84,7 +88,7 @@ struct SearchScreen: View {
         .navigationTitle("Search")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title, category or person")
         .onSubmit(of: .search) { keep() }
-        .task(id: "\(text)|\(app.settings.state.providers.map(\.rawValue))") { await search(text) }
+        .task(id: "\(text)|\(app.settings.state.providers.map(\.rawValue))|\(attempt)") { await search(text) }
     }
 
     private func search(_ text: String) async {

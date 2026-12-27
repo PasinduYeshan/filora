@@ -46,11 +46,13 @@ data class RestoreResult(val ok: Boolean, val message: String)
  * [statuses] and [service] describe the TV now, for the page. [onSave] runs on
  * the server's thread, may block while it checks the keys, and returns the
  * statuses to show on the phone afterwards. Empty fields leave a key as it is.
+ * [hasKey] says whether the TV has a debrid service's key.
  * [backup] gives the backup file (see [Backup]) and [onRestore] takes one.
  */
 class PhoneSetupServer(
     private val statuses: () -> List<KeyStatus>,
     private val service: () -> DebridService,
+    private val hasKey: (DebridService) -> Boolean,
     private val onSave: (PhoneSubmission) -> List<KeyStatus>,
     private val backup: () -> String,
     private val onRestore: (String) -> RestoreResult,
@@ -142,7 +144,8 @@ class PhoneSetupServer(
                     return respond(out, 400, "text/plain", "Bad request")
                 }
                 val submission = submission(form)
-                if (submission.keys.isEmpty() && submission.service == service()) {
+                // Nothing pasted, and no other service to switch to: there is nothing to save.
+                if (submission.keys.isEmpty() && (submission.service == service() || !hasKey(submission.service))) {
                     respond(out, 200, HTML, PhonePage.form(statuses(), service(), "/$code", notice = "Paste a key first, then tap Save to TV."))
                 } else {
                     respond(out, 200, HTML, PhonePage.done(onSave(submission)))
@@ -159,6 +162,8 @@ class PhoneSetupServer(
         val result = when {
             file == null -> RestoreResult(false, "The file didn't arrive in full. Try again.")
             file.isEmpty() -> RestoreResult(false, "Choose a backup file first.")
+            // A photo or video picked by mistake isn't turned into text first: that could be more than the TV's memory.
+            !startsAsJson(file) -> RestoreResult(false, "This file isn't a Filora backup.")
             else -> onRestore(file.decodeToString())
         }
         respond(out, 200, HTML, PhonePage.restored(result, "/$code"))
@@ -209,13 +214,23 @@ class PhoneSetupServer(
             if (!type.startsWith("multipart/form-data", ignoreCase = true)) return null
             val boundary = type.substringAfter("boundary=", "").substringBefore(';').trim().trim('"')
             if (boundary.isEmpty()) return null
-            // One character per byte, so positions in the text are positions in the body.
-            val text = String(body, Charsets.ISO_8859_1)
-            if (!text.startsWith("--$boundary\r\n")) return null
-            val start = text.indexOf("\r\n\r\n").takeIf { it >= 0 }?.plus(4) ?: return null
+            if (body.indexOf("--$boundary\r\n") != 0) return null
+            val start = body.indexOf("\r\n\r\n").takeIf { it >= 0 }?.plus(4) ?: return null
             // An empty file's closing boundary shares its line break with the blank line before it.
-            val end = text.indexOf("\r\n--$boundary", start - 2).takeIf { it >= 0 } ?: return null
+            val end = body.indexOf("\r\n--$boundary", start - 2).takeIf { it >= 0 } ?: return null
             return body.copyOfRange(start, maxOf(start, end))
+        }
+
+        private fun startsAsJson(file: ByteArray): Boolean =
+            file.take(64).firstOrNull { it !in BLANKS } == '{'.code.toByte()
+
+        /** White space, and the mark some editors put before a text file. */
+        private val BLANKS = setOf(0x20, 0x09, 0x0A, 0x0D, 0xEF, 0xBB, 0xBF).map { it.toByte() }.toSet()
+
+        /** Where [text] is in these bytes at or after [from], or -1. In place: a copy as text could be 16 MB. */
+        private fun ByteArray.indexOf(text: String, from: Int = 0): Int {
+            val wanted = text.toByteArray(Charsets.ISO_8859_1)
+            return (from..size - wanted.size).firstOrNull { at -> wanted.indices.all { this[at + it] == wanted[it] } } ?: -1
         }
 
         /** The TV's IPv4 address on the home network, preferring Wi-Fi and Ethernet. */

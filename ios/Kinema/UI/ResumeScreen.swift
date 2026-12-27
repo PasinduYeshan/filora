@@ -43,7 +43,7 @@ struct ResumeScreen: View {
         let d = detail
         let episode = d?.episodes.first { $0.season == target.season && $0.episode == target.episode }
         let next: PlayTarget? = {
-            guard let s = target.season, let e = target.episode, let n = d?.episodeAfter(s, e) else { return nil }
+            guard let s = target.season, let e = target.episode, let n = d?.playableAfter(s, e) else { return nil }
             return PlayTarget(title: ref, season: n.season, episode: n.episode)
         }()
         let progress = library.entry(ref.id, season: target.season, episode: target.episode)

@@ -165,6 +165,7 @@ fun PhoneSetupGroup(app: KinemaApp) {
         val server = PhoneSetupServer(
             statuses = { board.statuses.value },
             service = { app.settings.state.value.debrid },
+            hasKey = { app.secrets.has(it.secret) },
             onSave = board::save,
             backup = board::backup,
             onRestore = board::restore,

@@ -21,7 +21,7 @@ fun continuePoint(d: TitleDetail, library: LibraryData): Episode? {
     // Only episodes that still resume: one paused before a later episode was finished is left behind.
     val checkpoints = d.episodes.mapNotNull { e ->
         library.entry(title.id, e.season, e.episode)
-            ?.takeIf { library.resumable(title.id, it) }
+            ?.takeIf { library.resumable(title.id, e.season, e.episode) }
             ?.let { Checkpoint(e.season.toUInt(), e.episode.toUInt(), it.updatedAt) }
     }
     val point = continueEpisode(marks, checkpoints, counts) ?: return null

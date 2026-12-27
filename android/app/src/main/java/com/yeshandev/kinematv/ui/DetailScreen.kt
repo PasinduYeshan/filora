@@ -133,7 +133,7 @@ fun DetailScreen(app: KinemaApp, ref: TitleRef, onPlay: (PlayTarget) -> Unit, on
     when {
         error != null && d == null -> Message("Couldn't load ${ref.name}", error, action = "Try again", onAction = { attempt++ }, takeFocus = true)
         d == null -> DetailPlaceholder(ref)
-        else -> DetailBody(app, d, complete, library, onPlay, onChoose, onOpenTitle)
+        else -> DetailBody(app, d, complete, library, onPlay, onChoose, onOpenTitle, onRetry = { complete = false; attempt++ })
     }
 }
 
@@ -158,6 +158,8 @@ private fun DetailBody(
     onPlay: (PlayTarget) -> Unit,
     onChoose: (PlayTarget) -> Unit,
     onOpenTitle: (TitleRef) -> Unit,
+    /** Loads the page again, after its episodes didn't load. */
+    onRetry: () -> Unit,
 ) {
     val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
@@ -382,6 +384,9 @@ private fun DetailBody(
                 item {
                     Text("Loading episodes…", color = Palette.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 48.dp, top = 28.dp))
                 }
+            }
+            if (complete && !notOut && title.kind == Kind.Series && d.episodes.isEmpty()) {
+                item { Message("Couldn't load the episodes", action = "Try again", onAction = onRetry) }
             }
             if (showEpisodes) {
                 item {

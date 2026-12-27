@@ -121,12 +121,26 @@ private func with(_ d: LibraryData, _ change: (inout LibraryData) -> Void) -> Li
         )
         #expect(d.resumePoint("tt5") == nil)
         #expect(d.continueWatching().isEmpty)
-        #expect(!d.resumable("tt5", try #require(d.entry("tt5", season: 1, episode: 1))))
+        #expect(!d.resumable("tt5", season: 1, episode: 1))
         // Played again after that, it resumes.
         let again = with(d) { $0.progress["tt5:1:1"] = p(400_000, 3_600_000, at: 100) }
         #expect(again.resumePoint("tt5")?.episodeLabel == "S1 E1")
         #expect(again.continueWatching().map(\.id) == ["tt5"])
-        #expect(again.resumable("tt5", try #require(again.entry("tt5", season: 1, episode: 1))))
+        #expect(again.resumable("tt5", season: 1, episode: 1))
+    }
+
+    @Test func markingAnEarlierEpisodeWatchedKeepsALaterPause() {
+        let d = LibraryData(
+            progress: ["tt1:1:3": p(600_000, 1_800_000, at: 30), "tt1:1:1": p(0, nil, watched: true, at: 40)],
+            recent: [ref("tt1")]
+        )
+        #expect(d.resumePoint("tt1")?.episodeLabel == "S1 E3")
+        #expect(d.continueWatching().map(\.id) == ["tt1"])
+        #expect(d.resumable("tt1", season: 1, episode: 3))
+        // Played to the end, not marked: the show carries on from there.
+        let played = with(d) { $0.progress["tt1:1:1"] = p(1_700_000, 1_800_000, watched: true, at: 40) }
+        #expect(played.resumePoint("tt1") == nil)
+        #expect(played.continueWatching().isEmpty)
     }
 
     @Test func markingALaterEpisodeWatchedLeavesAnEarlierPauseBehind() {

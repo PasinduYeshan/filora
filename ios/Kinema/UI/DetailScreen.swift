@@ -18,7 +18,10 @@ struct DetailScreen: View {
     var body: some View {
         Group {
             if let d = detail {
-                DetailBody(d: d, complete: complete)
+                DetailBody(d: d, complete: complete) {
+                    complete = false
+                    attempt += 1
+                }
             } else if let error {
                 Message("Couldn't load \(ref.name)", body: error, action: "Try again") { attempt += 1 }
                     .frame(maxHeight: .infinity)
@@ -75,6 +78,8 @@ private enum Extra: String, Identifiable {
 private struct DetailBody: View {
     let d: TitleDetail
     let complete: Bool
+    /// Loads the page again, after its episodes didn't load.
+    let onRetry: () -> Void
 
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -136,6 +141,10 @@ private struct DetailBody: View {
 
                 if title.kind == .series && !showEpisodes && !complete {
                     Text("Loading episodes…").foregroundStyle(Palette.muted).padding(.horizontal, Spacing.page).padding(.top, Spacing.section)
+                }
+                if title.kind == .series && complete && !notOut && d.episodes.isEmpty {
+                    Message("Couldn't load the episodes", action: "Try again", onAction: onRetry)
+                        .padding(.top, Spacing.section)
                 }
                 if showEpisodes, let shownSeason {
                     EpisodeSection(

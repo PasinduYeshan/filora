@@ -142,6 +142,9 @@ final class PlayerModel {
     @ObservationIgnored private let fromStart: Bool
     /// The app was left with the video paused: nothing that finishes meanwhile starts it.
     @ObservationIgnored private var away = false
+    /// The video is being rebuilt after a while away, and whether Play was pressed meanwhile.
+    @ObservationIgnored private var restoring = false
+    @ObservationIgnored private var playAfterRestore = false
     /// Left for the next episode while the credits ran: this one was watched.
     @ObservationIgnored private var leftAtCredits = false
     /// After a seek away from the end, the next-episode card waits for the player to catch up.
@@ -312,6 +315,8 @@ final class PlayerModel {
         }
         save()
         overlay = .none
+        // Choosing it again asks for a new link.
+        app.playback.forget(stream)
         error = describe(engine.errorInfo?.kind, message)
     }
 
@@ -349,7 +354,8 @@ final class PlayerModel {
     func save() {
         let p = engine.currentTime
         let d = engine.duration > 0 ? engine.duration : nil
-        guard p > 0 || d != nil, !ended else { return }
+        // Left before there was a picture: what was saved before stands.
+        guard p > 0 || (d != nil && firstFrame), !ended else { return }
         let positionMs = Int(p * 1000), durationMs = d.map { Int($0 * 1000) }
         app.library.record(target.title, season: target.season, episode: target.episode, positionMs: positionMs, durationMs: durationMs, watched: leftAtCredits || qualifiesWatched(positionMs, durationMs))
     }
@@ -361,6 +367,7 @@ final class PlayerModel {
      * from the same place. When none is left, the list opens with them all marked.
      */
     private func tryNext() {
+        app.playback.forget(stream)
         failedKeys.insert(streamKey(stream))
         tasks["try"]?.cancel()
         tasks["try"] = Task { [weak self] in
@@ -426,7 +433,7 @@ final class PlayerModel {
         let startOver = fromStart && !firstFrame
         leave { path in
             Self.dropPlayPages(&path)
-            path.append(.sources(target, fromStart: startOver))
+            path.append(.sources(target, fromStart: startOver, choose: true))
         }
     }
 
@@ -499,13 +506,23 @@ final class PlayerModel {
 
     func togglePause() {
         if ended { return }
+        if restoring {
+            playAfterRestore.toggle()
+            touch()
+            return
+        }
         if playing { engine.pause() } else { engine.play() }
         touch()
     }
 
+    /// The furthest a seek goes is a second before the end, and the last second plays out: the engine
+    /// parks a seek to the very end, so the video would never finish, and Play would start it over.
+    private func reachable(_ seconds: Double) -> Double {
+        max(0, duration > 0 ? min(seconds, duration - 1) : seconds)
+    }
+
     func seek(to seconds: Double) {
-        let end = duration > 0 ? duration : .greatestFiniteMagnitude
-        let to = min(max(seconds, 0), end)
+        let to = reachable(seconds)
         position = to
         leaveUpNext(to)
         Task { await engine.seek(to: to) }
@@ -720,7 +737,7 @@ final class PlayerModel {
         if auto && (overlay == .none || overlay == .controls) {
             autoSkipped.insert(s)
             skipShownFor = s
-            Task { await engine.seek(to: Double(s.endMs) / 1000) }
+            Task { await engine.seek(to: reachable(Double(s.endMs) / 1000)) }
             overlay = .skipped
         } else if overlay == .none {
             skipShownFor = s
@@ -730,7 +747,7 @@ final class PlayerModel {
 
     func skip(_ s: Segment) {
         // Credits: to the end, the finished screen, as if they had played.
-        let to = s.kind == .credits && duration > 0 ? duration : Double(s.endMs) / 1000
+        let to = reachable(s.kind == .credits && duration > 0 ? duration : Double(s.endMs) / 1000)
         overlay = .none
         Task {
             await engine.seek(to: to)
@@ -762,6 +779,10 @@ final class PlayerModel {
             if let subtitle = plan.subtitle {
                 engine.selectSubtitleTrack(index: subtitle)
                 forcedChecked = true
+            } else {
+                // Turned off by hand in the last episode, so they stay off.
+                let subtitles = previous.filter { $0.role == .subtitle }
+                if prefs.autoSubtitles, !subtitles.isEmpty, !subtitles.contains(where: \.selected) { engine.clearSubtitle() }
             }
         }
         // Auto subtitles off still shows a forced track for dialogue in another language, as on Android.
@@ -967,5 +988,25 @@ final class PlayerModel {
     }
 
     /// Back in the app: a video paused by leaving stays paused until Play.
-    func foregrounded() { away = false }
+    /// After a while away the engine has let go of the video; it is rebuilt where it was.
+    func foregrounded() {
+        away = false
+        guard !closed, !ended, error == nil, !restoring, engine.needsForegroundVideoRestore else { return }
+        restoring = true
+        playAfterRestore = false
+        tasks["restore"] = Task { [weak self] in
+            guard let self else { return }
+            defer { restoring = false }
+            do {
+                try await engine.reloadAtCurrentPosition()
+                guard !closed else { return }
+                if speed != 1 { engine.setRate(speed) }
+                if playAfterRestore && !away { engine.play() } else { engine.pause() }
+            } catch is CancellationError {
+                return
+            } catch {
+                if !closed { failed(error.localizedDescription) }
+            }
+        }
+    }
 }

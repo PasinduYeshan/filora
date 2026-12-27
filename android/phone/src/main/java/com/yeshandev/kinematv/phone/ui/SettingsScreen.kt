@@ -1,5 +1,11 @@
 package com.yeshandev.kinematv.phone.ui
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -125,8 +131,12 @@ fun SettingsScreen(app: PhoneApp, onBack: () -> Unit, startOn: String? = null) {
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
         )
+        // The list keeps its place; each page opens at its top.
+        val listScroll = rememberScrollState()
+        val pageScroll = key(group) { rememberScrollState() }
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = Spacing.page).padding(bottom = 32.dp),
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding()
+                .verticalScroll(if (group == null) listScroll else pageScroll).navigationBarsPadding().padding(horizontal = Spacing.page).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(Spacing.section),
         ) {
             when (group) {

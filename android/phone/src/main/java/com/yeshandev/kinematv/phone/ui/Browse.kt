@@ -125,8 +125,14 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Un
     val continuingIds = remember(continuing) { continuing.map { it.id }.toSet() }
     val savedShows = remember(library.titles) { library.titles.map { it.title }.filter { it.kind == Kind.Series } }
     val fresh = savedShows.filter { it.id !in continuingIds && watchlistInfo(library, it, details[it.id], now).highlight }
-    val picks = remember(continuing, fresh, trendingMovies, trendingShows, library.titles) {
-        spotlightPicks(continuing, fresh, trendingMovies.orEmpty(), trendingShows.orEmpty(), library.titles.map { it.title.id }.toSet() + continuingIds)
+    // Saved from the Spotlight itself: they stay in it, so the page doesn't change under the finger.
+    var savedHere by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // A trending title by the ID its details give, which is the one the library has.
+    val knownIds = details.mapValues { it.value.ref.id }
+    val picks = remember(continuing, fresh, trendingMovies, trendingShows, library.titles, savedHere, knownIds) {
+        val inLibrary = library.titles.map { it.title.id }.toSet() - savedHere + continuingIds
+        fun isNew(t: TitleRef) = t.id !in inLibrary && knownIds[t.id] !in inLibrary
+        spotlightPicks(continuing, fresh, trendingMovies.orEmpty().filter(::isNew), trendingShows.orEmpty().filter(::isNew))
     }
     val wanted = remember(picks, continuing, savedShows) { (picks.map { it.title } + continuing + savedShows).distinctBy { it.id } }
     LaunchedEffect(wanted.map { it.id }) {
@@ -142,7 +148,7 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Un
     // Movies come before shows on Home.
     LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
         if (picks.isNotEmpty()) {
-            item(key = "spotlight") { Spotlight(picks, details, library, open, play, onToggleWatchlist = { app.library.toggle(it) }) }
+            item(key = "spotlight") { Spotlight(picks, details, library, open, play, onToggleWatchlist = { savedHere = savedHere + it.id; app.library.toggle(it) }) }
         }
         if (continuing.isNotEmpty()) {
             item(key = "continue") { UpNextShelf(continuing, details, library, open, onLongPress = { removing = it }) }
@@ -224,7 +230,7 @@ private fun SimilarShelf(app: PhoneApp, title: TitleRef, open: (TitleRef) -> Uni
     val library by app.library.state.collectAsState()
     var items by remember(title.id) { mutableStateOf<List<TitleRef>?>(null) }
     LaunchedEffect(title.id) { items = quietly { app.catalog.similar(title) }.orEmpty() }
-    val list = items?.filter { it.id != title.id && library.titles.none { s -> s.title.id == it.id } }
+    val list = items?.filter { it.id != title.id && library.titles.none { s -> s.title.id == app.catalog.resolved(it).id } }
     if (!list.isNullOrEmpty()) Shelf("Because you watched ${title.name}", list, open, info = { resumeInfo(library, it) })
 }
 

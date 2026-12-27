@@ -110,14 +110,15 @@ extension LibraryData {
         next.titles = Self.newestFirst(titles + from.titles.filter { listed.insert($0.title.id).inserted }, \.addedAt)
         next.progress = progress.merging(from.progress) { mine, theirs in theirs.updatedAt > mine.updatedAt ? theirs : mine }
         var seen = Set<String>()
-        let played = Self.newestFirst(history + (from.history.isEmpty ? from.seededHistory() : from.history), \.at)
+        let played = Self.newestFirst(history + (from.historyStarted || !from.history.isEmpty ? from.history : from.seededHistory()), \.at)
             .filter { seen.insert(progressKey($0.title.id, season: $0.season, episode: $0.episode)).inserted }
         next.history = Array(played.prefix(HISTORY_MAX))
         next.historyStarted = true
         var known = Set<String>()
         next.recent = Array((recent + from.recent).filter { known.insert($0.id).inserted }.prefix(30))
         next.lastRelease = join(lastRelease, from.lastRelease)
-        next.sync = join(sync, from.sync)
+        // No timing here for a title played here since means it was set back to none.
+        next.sync = sync.merging(from.sync.filter { savedIsNewer($0.key) || (sync[$0.key] == nil && byTitle[$0.key] == nil) }) { _, new in new }
         next.hiddenFromContinue = hiddenFromContinue.union(from.hiddenFromContinue).filter { id in
             if savedIsNewer(id) { return from.hiddenFromContinue.contains(id) }
             if here[id] ?? .min > there[id] ?? .min { return hiddenFromContinue.contains(id) }

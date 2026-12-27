@@ -1,5 +1,6 @@
 package com.yeshandev.kinematv.phone.ui
 
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -93,6 +94,8 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    // Not the last search's titles under this one's words.
+                    results = null
                     error = e.message ?: "Search failed."
                 } finally {
                     busy = false
@@ -120,7 +123,7 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
         contentPadding = PaddingValues(start = Spacing.page, end = Spacing.page, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().imePadding(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "box") {
             OutlinedTextField(

@@ -172,6 +172,11 @@ public final class Playback: Sendable {
         }
     }
 
+    /** Drops what is kept for [stream] after its link stopped working, so choosing it again asks for a new one. */
+    public func forget(_ stream: StreamCandidate) {
+        cache.forget(client(settings.state.debrid).name, stream.infoHash)
+    }
+
     private func choose(_ target: PlayTarget, _ prepared: Prepared, _ service: DebridService, _ stream: StreamCandidate) throws -> DebridFile {
         guard let imdb = target.title.imdbId else { throw PlaybackException("This title has no IMDb ID, so it has no sources.") }
         let choice = try chooseFile(

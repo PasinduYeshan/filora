@@ -41,36 +41,48 @@ public func episodeLabel(_ season: Int?, _ episode: Int?) -> String? {
 }
 
 public extension LibraryData {
-    private func playbacks(_ id: String) -> [(TitleProgress, Int)] {
-        (byTitle[id] ?? []).map { kp in
+    private func playbacks(_ entries: [KeyedProgress]) -> [(TitleProgress, Int)] {
+        entries.map { kp in
             let k = parseProgressKey(kp.key)
             let p = kp.value
             return (TitleProgress(season: k.season, episode: k.episode, positionMs: p.positionMs, durationMs: p.durationMs, watched: p.watched), p.updatedAt)
         }
     }
 
-    /** When a movie or episode of the title was last finished (played to the end or marked); nil if never. */
-    func lastFinishedAt(_ id: String) -> Int? {
-        (byTitle[id] ?? []).filter { $0.value.watched }.map(\.value.updatedAt).max()
+    /**
+     * The playbacks of a title that stopped partway and still resume. One left before another
+     * episode was finished does not: that series carries on after the finished one instead.
+     * Marking an earlier episode watched, without playing it, leaves a paused later one be.
+     */
+    private func resumable(_ entries: [KeyedProgress]) -> [KeyedProgress] {
+        /** Marked watched from a list, not played: such an entry has no position or length. */
+        func onlyMarked(_ p: WatchProgress) -> Bool { p.watched && p.positionMs == 0 && p.durationMs == nil }
+        func isEarlier(_ key: String, than other: String) -> Bool {
+            let (a, b) = (parseProgressKey(key), parseProgressKey(other))
+            return (a.season ?? -1, a.episode ?? -1) < (b.season ?? -1, b.episode ?? -1)
+        }
+        let finished = entries.filter(\.value.watched)
+        return entries.filter { e in
+            !e.value.watched && e.value.positionMs > 0 && !finished.contains {
+                $0.value.updatedAt >= e.value.updatedAt && !(onlyMarked($0.value) && isEarlier($0.key, than: e.key))
+            }
+        }
     }
 
-    /**
-     * True for a playback that stopped partway and still resumes. One left before a later
-     * episode was finished does not: that series carries on after the finished one instead.
-     */
-    func resumable(_ id: String, _ p: WatchProgress) -> Bool {
-        !p.watched && p.positionMs > 0 && p.updatedAt > (lastFinishedAt(id) ?? Int.min)
+    /** Whether this movie or episode of the title stopped partway and still resumes. */
+    func resumable(_ id: String, season: Int?, episode: Int?) -> Bool {
+        let key = progressKey(id, season: season, episode: episode)
+        return resumable(byTitle[id] ?? []).contains { $0.key == key }
     }
 
     /** The resumable playback of a title (any episode) touched last: where Continue watching resumes. */
     func resumePoint(_ id: String) -> TitleProgress? {
-        let finishedAt = lastFinishedAt(id) ?? Int.min
-        return lastBy(playbacks(id).filter { $0.0.unfinished && $0.1 > finishedAt })
+        lastBy(playbacks(resumable(byTitle[id] ?? [])))
     }
 
     /** The playback of a title touched last, finished or not; nil when it was never played. */
     func lastPlayed(_ id: String) -> TitleProgress? {
-        lastBy(playbacks(id).filter { $0.0.unfinished || $0.0.watched })
+        lastBy(playbacks(byTitle[id] ?? []).filter { $0.0.unfinished || $0.0.watched })
     }
 
     /** Kotlin's maxByOrNull: the first of the latest. */
@@ -85,8 +97,7 @@ public extension LibraryData {
         var latest: [String: Int] = [:]
         for (id, entries) in byTitle {
             if hiddenFromContinue.contains(id) { continue }
-            let finishedAt = entries.filter { $0.value.watched }.map(\.value.updatedAt).max() ?? Int.min
-            if let at = entries.filter({ !$0.value.watched && $0.value.positionMs > 0 && $0.value.updatedAt > finishedAt }).map(\.value.updatedAt).max() {
+            if let at = resumable(entries).map(\.value.updatedAt).max() {
                 latest[id] = at
             }
         }

@@ -12,7 +12,7 @@ func continuePoint(_ d: TitleDetail, _ library: LibraryData) -> Episode? {
     }
     // Only episodes that still resume: one paused before a later episode was finished is left behind.
     let checkpoints = d.episodes.compactMap { e -> Checkpoint? in
-        guard let p = library.entry(title.id, season: e.season, episode: e.episode), library.resumable(title.id, p) else { return nil }
+        guard let p = library.entry(title.id, season: e.season, episode: e.episode), library.resumable(title.id, season: e.season, episode: e.episode) else { return nil }
         return Checkpoint(season: e.season, episode: e.episode, updatedAt: p.updatedAt)
     }
     guard let point = continueEpisode(marks, checkpoints, counts) else { return nil }

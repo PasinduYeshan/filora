@@ -115,7 +115,8 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
     val listening = voice.state == Mic.Listening
     val micLine = micMessage(voice.state)?.takeIf { voice.state != Mic.NotHeard || query.isBlank() }
 
-    LaunchedEffect(text, prefs.providers) {
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(text, prefs.providers, attempt) {
         if (!searching) {
             results = null
             people = emptyList()
@@ -136,6 +137,8 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    // Not the last search's titles under this one's words.
+                    results = null
                     error = e.message ?: "Search failed."
                 } finally {
                     busy = false
@@ -333,7 +336,7 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
                 }
                 val r = shown
                 when {
-                    r == null && error != null -> Message("Search failed", error)
+                    r == null && error != null -> Message("Search failed", error, action = "Try again", onAction = { error = null; attempt++ })
                     r == null -> Loading(if (busy) "Searching…" else "")
                     r.isEmpty() && merged.isNullOrEmpty() -> Message("No titles match \"$text\"", "Check the spelling, or try a category or a person.")
                     r.isEmpty() -> Message("No ${if (filter == Kind.Movie) "movies" else "shows"} match \"$text\"", "Try All.")

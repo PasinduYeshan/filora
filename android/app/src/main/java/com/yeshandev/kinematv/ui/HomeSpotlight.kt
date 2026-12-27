@@ -178,7 +178,7 @@ fun Spotlight(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Play: carry on for something started, else straight to the sources of the film or the next episode.
-                val start = if (pick.reason == SpotlightReason.Trending) startOf(detail, library) else null
+                val start = if (pick.reason != SpotlightReason.Continue) startOf(detail, library) else null
                 val label = when {
                     pick.reason == SpotlightReason.Continue -> resume?.episodeLabel?.let { "Resume $it" } ?: "Resume"
                     pick.reason == SpotlightReason.NewEpisode -> nextLabel(detail, library)?.let { "Play $it" } ?: "Play"
@@ -188,7 +188,7 @@ fun Spotlight(
                     onClick = {
                         target?.note(SPOTLIGHT, title.id)
                         when {
-                            pick.reason != SpotlightReason.Trending -> openResume(title)
+                            pick.reason == SpotlightReason.Continue -> openResume(title)
                             start != null -> play(start)
                             else -> open(title)
                         }

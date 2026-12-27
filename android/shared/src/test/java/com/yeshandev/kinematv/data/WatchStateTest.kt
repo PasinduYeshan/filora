@@ -93,18 +93,32 @@ class WatchStateTest {
         )
         assertNull(d.resumePoint("tt5"))
         assertTrue(d.continueWatching().isEmpty())
-        assertFalse(d.resumable("tt5", d.entry("tt5", 1, 1)!!))
+        assertFalse(d.resumable("tt5", 1, 1))
         // Played again after that, it resumes.
         val again = d.copy(progress = d.progress + ("tt5:1:1" to p(400_000, 3_600_000, at = 100)))
         assertEquals("S1 E1", again.resumePoint("tt5")!!.episodeLabel)
         assertEquals(listOf("tt5"), again.continueWatching().map { it.id })
-        assertTrue(again.resumable("tt5", again.entry("tt5", 1, 1)!!))
+        assertTrue(again.resumable("tt5", 1, 1))
     }
 
     @Test fun markingALaterEpisodeWatchedLeavesAnEarlierPauseBehind() {
         val d = data.copy(progress = data.progress + ("tt1:1:6" to p(0, null, watched = true, at = 40)))
         assertNull(d.resumePoint("tt1"))
         assertEquals("S1 E3", data.resumePoint("tt1")!!.episodeLabel)
+    }
+
+    @Test fun markingAnEarlierEpisodeWatchedKeepsALaterPause() {
+        val d = LibraryData(
+            progress = mapOf("tt1:1:3" to p(600_000, 1_800_000, at = 30), "tt1:1:1" to p(0, null, watched = true, at = 40)),
+            recent = listOf(ref("tt1")),
+        )
+        assertEquals("S1 E3", d.resumePoint("tt1")!!.episodeLabel)
+        assertEquals(listOf("tt1"), d.continueWatching().map { it.id })
+        assertTrue(d.resumable("tt1", 1, 3))
+        // Played to the end, not marked: the show carries on from there.
+        val played = d.copy(progress = d.progress + ("tt1:1:1" to p(1_700_000, 1_800_000, watched = true, at = 40)))
+        assertNull(played.resumePoint("tt1"))
+        assertTrue(played.continueWatching().isEmpty())
     }
 
     @Test fun aMovieHasNoEpisodeLabel() {

@@ -67,6 +67,22 @@ class BackupTest {
         assertEquals("a second time changes nothing", d, d.restoring(Backup.read(file).library, now))
     }
 
+    @Test fun aClearedHistoryStaysCleared() {
+        val saved = LibraryData(progress = mapOf("tt0000001" to Progress(700_000, null, false, 300)), recent = listOf(film), historyStarted = true)
+        assertTrue(LibraryData(historyStarted = true).restoring(saved, now).history.isEmpty())
+        // One from before there was a history gets its first from the progress.
+        assertEquals(1, LibraryData(historyStarted = true).restoring(saved.copy(historyStarted = false), now).history.size)
+    }
+
+    @Test fun timingSetBackToNoneSinceStaysThatWay() {
+        fun played(at: Long, sync: Map<String, SyncOffsets> = emptyMap()) =
+            LibraryData(progress = mapOf("tt0000001" to Progress(700_000, null, false, at)), sync = sync)
+        val offsets = mapOf("tt0000001" to SyncOffsets(subtitleMs = 500))
+        assertTrue(played(500).restoring(played(300, offsets), now).sync.isEmpty())
+        assertEquals(offsets, played(300).restoring(played(500, offsets), now).sync)
+        assertEquals(offsets, LibraryData().restoring(played(300, offsets), now).sync)
+    }
+
     @Test fun settingsComeWithItButAnUnknownValueDoesNot() {
         val saved = Backup.read(file).settings
         val p = Prefs(skipMode = SkipMode.Auto).restoring(saved, sameDevice = true, keepDebrid = false)

@@ -55,7 +55,7 @@ public final class Cinemeta: MetadataSource {
         let body: JSON
         do {
             body = try await Http.getJson(get("meta", type(ref.kind), "\(imdb).json"), service: name, maxBytes: Self.CAP, using: .catalog)
-        } catch ProviderException.service {
+        } catch ProviderException.service(_, let detail) where detail == Http.notFound {
             return nil
         }
         guard let meta = body["meta"] else { return nil }
