@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import com.yeshandev.kinematv.data.AudioDecoder
 import com.yeshandev.kinematv.model.TitleDetail
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -232,7 +233,7 @@ fun SourcesScreen(
 
     /** True when the built-in player can play its audio, or an external player is on. */
     fun plays(s: StreamCandidate): Boolean =
-        prefs.externalPlayer || SourceRules.builtInAudio(listOfNotNull(app.playback.info(s).audio, s.name, s.filename).joinToString(" "))
+        prefs.externalPlayer || AudioDecoder.plays(listOfNotNull(app.playback.info(s).audio, s.name, s.filename).joinToString(" "))
 
     /** The sources to try in turn if [stream] won't start. */
     fun fallbacksFor(stream: StreamCandidate): List<StreamCandidate> = SourceRules.fallbacks(
@@ -329,7 +330,7 @@ fun SourcesScreen(
     LaunchedEffect(streams, ready) {
         val all = streams ?: return@LaunchedEffect
         if (autoStarted || accountMiss) return@LaunchedEffect
-        // DTS and TrueHD are passed over: the built-in player may not play them; an external player can.
+        // A release whose sound the built-in player can't play is passed over; an external player can.
         // Best 1080p never starts a 4K release; a lower quality is fine when there is no 1080p.
         val cap = prefs.playMode.maxResolution
         val fits = { s: StreamCandidate -> SourceRules.withinQuality(s.quality ?: app.playback.info(s).resolution, cap) }

@@ -302,7 +302,9 @@ fun PlayerScreen(
 
     val player = remember {
         val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Http.media))
+        // Sound the phone can't decode (DTS, TrueHD) goes to the app's own decoder.
         val renderers = AudioDelayRenderersFactory(context, audioDelay).setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         ExoPlayer.Builder(context, SubtitleTimingRenderers(renderers, timing))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)

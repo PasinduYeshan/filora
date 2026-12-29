@@ -37,6 +37,21 @@ distributed under the ISC License:
   OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
   PERFORMANCE OF THIS SOFTWARE.
 
+Media3 FFmpeg renderer
+----------------------
+android/ffmpeg/src/main/java and android/ffmpeg/src/main/cpp are from AndroidX
+Media3 (https://github.com/androidx/media), Copyright The Android Open Source
+Project, licensed under the Apache License, Version 2.0.
+
+FFmpeg
+------
+The Android apps include libffmpegJNI.so, which contains code of FFmpeg 6.1.7
+(https://ffmpeg.org), licensed under the GNU Lesser General Public License,
+version 2.1 or later: see android/ffmpeg/COPYING.LGPLv2.1. FFmpeg is unchanged.
+Its source is https://ffmpeg.org/releases/ffmpeg-6.1.7.tar.xz, and
+scripts/build-ffmpeg.sh builds the library from it, so you can replace it with
+a version of your own. FFmpeg is a trademark of Fabrice Bellard.
+
 TMDB
 ----
 This product uses the TMDB API but is not endorsed or certified by TMDB. TMDB's

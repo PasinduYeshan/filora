@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.yeshandev.kinematv.core.ReleaseInfo
 import com.yeshandev.kinematv.core.languageName
+import com.yeshandev.kinematv.data.AudioDecoder
 import com.yeshandev.kinematv.data.PlayMode
 import com.yeshandev.kinematv.data.SavedRelease
 import com.yeshandev.kinematv.data.episodeLabel
@@ -192,7 +193,7 @@ fun SourcesScreen(
 
     /** True when the built-in player can play its audio, or an external player is on. */
     fun plays(s: StreamCandidate): Boolean =
-        prefs.externalPlayer || SourceRules.builtInAudio(listOfNotNull(app.playback.info(s).audio, s.name, s.filename).joinToString(" "))
+        prefs.externalPlayer || AudioDecoder.plays(listOfNotNull(app.playback.info(s).audio, s.name, s.filename).joinToString(" "))
 
     fun fallbacksFor(stream: StreamCandidate): List<StreamCandidate> = SourceRules.fallbacks(
         streams.orEmpty(),

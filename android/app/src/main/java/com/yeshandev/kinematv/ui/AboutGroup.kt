@@ -75,7 +75,7 @@ internal fun AboutGroup(app: KinemaApp, updateButton: FocusRequester, onOpenUpda
                     }
                 }
                 InfoCard("Credits", Modifier.fillMaxWidth()) {
-                    Small("Inspired by Kinema by ThilinaTLM · Catalog from Cinemeta and TMDB · Subtitles from OpenSubtitles.com · Skip times from IntroDB · Player by Media3 · Icons by Lucide")
+                    Small("Inspired by Kinema by ThilinaTLM · Catalog from Cinemeta and TMDB · Subtitles from OpenSubtitles.com · Skip times from IntroDB · Player by Media3 · DTS and TrueHD by FFmpeg (LGPL 2.1) · Icons by Lucide")
                     Text(
                         "This product uses the TMDB API but is not endorsed or certified by TMDB.",
                         style = MaterialTheme.typography.labelSmall,
