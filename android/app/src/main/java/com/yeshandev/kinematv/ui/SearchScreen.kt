@@ -19,7 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -85,7 +86,8 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
     val text = query.trim()
     val searching = text.length >= 2
     var results by remember { mutableStateOf(app.catalog.cachedSearch(text)) }
-    var people by remember { mutableStateOf<List<Category.Person>>(emptyList()) }
+    // Null until the first answer.
+    var people by remember { mutableStateOf(app.catalog.cachedPeople(text)) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf<Kind?>(null) }
@@ -102,14 +104,12 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
     val keyboard = LocalSoftwareKeyboardController.current
     val firstKey = remember { FocusRequester() }
     val keyboardKey = remember { FocusRequester() }
-    // Where focus goes back to after a title or category: saved, since this screen is rebuilt on return.
-    var returnTo by rememberSaveable { mutableStateOf<String?>(null) }
-    val requesters = remember { HashMap<String, FocusRequester>() }
-    fun requester(id: String) = requesters.getOrPut(id) { FocusRequester() }
     // Back from the results goes up to the chosen All/Movies/Shows chip, not out of Search.
     val filterFocus = remember { FocusRequester() }
     var inResults by remember { mutableStateOf(false) }
     BackHandler(enabled = inResults && searching) { runCatching { filterFocus.requestFocus() } }
+    // Back stops typing in the box instead of leaving Search, also where Back isn't sent as a key.
+    BackHandler(enabled = typing) { keyboardKey.requestFocus() }
 
     val voice = rememberVoiceSearch(onPartial = { query = it }, onResult = { query = it })
     val listening = voice.state == Mic.Listening
@@ -150,31 +150,36 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
     val merged = remember(results, text) { results?.let { mergeResults(it.first, it.second, text) } }
     val shown = remember(merged, filter) { merged?.filter { filter == null || it.kind == filter } }
     val list = remember(text, recent, kinds, merged, people) {
-        suggestions(text, recent, kinds, merged.orEmpty(), people)
+        suggestions(text, recent, kinds, merged.orEmpty(), people.orEmpty())
     }
 
     // A search that led somewhere is kept, so it is one press next time.
     val keep = { if (searching) app.recentSearches.add(text) }
-    val pick: (Suggestion, String) -> Unit = { s, id ->
+    val target = LocalBackTarget.current
+    val pick: (Suggestion, Int) -> Unit = { s, index ->
+        if (s !is Suggestion.Recent) {
+            target?.note(SUGGESTIONS, suggestionId(s), index)
+            keep()
+        }
         when (s) {
             is Suggestion.Recent -> query = s.text
-            is Suggestion.OfCategory -> { returnTo = id; keep(); openCategory(s.category, s.kind) }
-            is Suggestion.Person -> { returnTo = id; keep(); openCategory(s.person, null) }
-            is Suggestion.Title -> { returnTo = id; keep(); open(s.ref) }
+            is Suggestion.OfCategory -> openCategory(s.category, s.kind)
+            is Suggestion.Person -> openCategory(s.person, null)
+            is Suggestion.Title -> open(s.ref)
         }
     }
 
-    // Focus on opening: back where it was, else the first key.
+    // Focus on opening: the first key, unless it goes back to what was opened from here.
     LaunchedEffect(Unit) {
-        val back = returnTo
-        if (back != null) {
-            repeat(30) {
-                withFrameNanos { }
-                if (runCatching { requester(back).requestFocus() }.isSuccess) return@LaunchedEffect
-            }
-        }
+        if (target?.wanted != null) return@LaunchedEffect
         withFrameNanos { }
-        runCatching { firstKey.requestFocus() }
+        firstKey.requestFocus()
+    }
+    // With the search it was found by failing this time, the first key after all.
+    LaunchedEffect(error) {
+        if (error == null || target?.wanted == null) return@LaunchedEffect
+        target.done()
+        firstKey.requestFocus()
     }
     LaunchedEffect(typing) {
         if (typing) {
@@ -290,9 +295,11 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
                 if (!searching && list.isNotEmpty()) {
                     Text("Recent searches", style = MaterialTheme.typography.labelMedium, color = Palette.muted, modifier = Modifier.padding(start = 10.dp, bottom = 4.dp))
                 }
-                list.forEach { s ->
-                    val id = "s:${suggestionId(s)}"
-                    key(id) { SuggestionRow(s, onClick = { pick(s, id) }, modifier = Modifier.focusRequester(requester(id))) }
+                val answered = !searching || (people != null && (results != null || error != null))
+                val back = rememberBackFocus(SUGGESTIONS, { list.map(::suggestionId) }, complete = answered)
+                list.forEachIndexed { i, s ->
+                    val id = suggestionId(s)
+                    key(id) { SuggestionRow(s, onClick = { pick(s, i) }, modifier = Modifier.backFocus(back, id)) }
                 }
                 if (!searching && list.isNotEmpty()) {
                     SuggestionRow(null, onClick = { app.recentSearches.clear(); runCatching { firstKey.requestFocus() } })
@@ -304,6 +311,7 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
         Column(Modifier.weight(1f).fillMaxSize()) {
             if (!searching) {
                 Text("Browse by category", style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.height(36.dp).padding(top = 6.dp))
+                val back = rememberBackFocus(TILES, { categories.map { it.key } })
                 // Sixteen tiles at most: plain rows, no lazy grid.
                 Column(
                     Modifier.padding(top = 8.dp, end = 8.dp).focusRestorer().verticalScroll(rememberScrollState()),
@@ -312,9 +320,14 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
                     categories.chunked(4).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             row.forEach { c ->
-                                val id = "c:${c.key}"
-                                key(id) {
-                                    CategoryTile(c, onClick = { returnTo = id; openCategory(c, null) }, art = categoryArt[c.key], height = 96.dp, modifier = Modifier.weight(1f).focusRequester(requester(id)))
+                                key(c.key) {
+                                    CategoryTile(
+                                        c,
+                                        onClick = { target?.note(TILES, c.key, categories.indexOf(c)); openCategory(c, null) },
+                                        art = categoryArt[c.key],
+                                        height = 96.dp,
+                                        modifier = Modifier.weight(1f).backFocus(back, c.key),
+                                    )
                                 }
                             }
                             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -342,19 +355,21 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
                     r.isEmpty() -> Message("No ${if (filter == Kind.Movie) "movies" else "shows"} match \"$text\"", "Try All.")
                     // Each search and filter has its own grid, so new results start at the top.
                     else -> key(text, filter) {
+                        val grid = rememberLazyGridState()
+                        val back = rememberBackFocus(RESULTS, { r.map { it.id } }) { grid.show(it) }
                         LazyVerticalGrid(
+                            state = grid,
                             columns = GridCells.Fixed(4),
                             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp, end = 8.dp),
                             modifier = Modifier.focusRestorer().onFocusChanged { inResults = it.hasFocus },
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            items(r, key = { it.id }) { t ->
-                                val id = "t:${t.id}"
+                            itemsIndexed(r, key = { _, t -> t.id }) { i, t ->
                                 PosterCard(
                                     t,
-                                    onClick = { returnTo = id; keep(); open(t) },
-                                    modifier = Modifier.focusRequester(requester(id)),
+                                    onClick = { target?.note(RESULTS, t.id, i); keep(); open(t) },
+                                    modifier = Modifier.backFocus(back, t.id),
                                     info = PosterInfo(caption = resultCaption(t)),
                                 )
                             }
@@ -365,6 +380,11 @@ fun SearchScreen(app: KinemaApp, open: (TitleRef) -> Unit, openCategory: (Catego
         }
     }
 }
+
+/** The names in a [BackTarget] of what Search opens from. */
+private const val SUGGESTIONS = "suggestions"
+private const val TILES = "categories"
+private const val RESULTS = "results"
 
 private fun suggestionId(s: Suggestion): String = when (s) {
     is Suggestion.Recent -> "r:${s.text}"

@@ -55,7 +55,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -200,12 +199,11 @@ private const val SUBTITLE_DIR = "subtitles"
 fun PlayerScreen(
     app: KinemaApp,
     request: PlayRequest,
+    /** Leaves the player for the title's page. */
     onExit: () -> Unit,
     onNext: (PlayTarget, Boolean) -> Unit,
     /** The list in place of the player: [stream] is the source left, [failed] when it couldn't play. */
     onSources: (stream: StreamCandidate, failed: Boolean, failedKeys: Set<String>) -> Unit,
-    /** Leaves the player for the title's page. */
-    onTitle: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -1150,7 +1148,7 @@ fun PlayerScreen(
                 onAudio = { overlay = Overlay.Audio },
                 speed = speed,
                 onPlayback = { overlay = Overlay.Playback },
-                onEpisodes = if (target.title.kind == Kind.Series) onTitle else null,
+                onEpisodes = if (target.title.kind == Kind.Series) onExit else null,
                 qualityNow = qualityOf(app, stream),
                 onSources = { toSources() },
                 onNext = ::goNext,
@@ -1249,7 +1247,7 @@ fun PlayerScreen(
                 },
                 onNext = ::goNext,
                 onSources = { toSources() },
-                onTitle = onTitle,
+                onTitle = onExit,
             )
             Overlay.UpNext -> next?.let { n ->
                 UpNextCard(
@@ -1501,17 +1499,6 @@ private fun Modifier.reportsTop(): Modifier = composed {
 }
 
 /** "S1:E3 · Episode title" for an episode, null for a movie. */
-/**
- * Focus for a row in a lazy list, which is composed only once the list is
- * measured: try again on the next few frames instead of giving up.
- */
-private suspend fun FocusRequester.requestWhenComposed() {
-    repeat(10) {
-        if (runCatching { requestFocus() }.isSuccess) return
-        withFrameNanos { }
-    }
-}
-
 internal fun episodeLine(target: PlayTarget, detail: TitleDetail?): String? {
     val s = target.season ?: return null
     val e = target.episode ?: return null
@@ -1875,8 +1862,7 @@ private fun InfoPanel(
             PanelAction(R.drawable.ic_restart, "Play from beginning", onRestart)
             if (next != null) PanelAction(R.drawable.ic_skip_next, "Next episode  ·  ${episodeLabel(next.season, next.episode) ?: next.title.name}", { onNext(next) })
             PanelAction(R.drawable.ic_sources, "Other sources", onSources)
-            // Back already leaves the player; this leaves it for the title's page, the way
-            // the Resume screen does.
+            // Where Back leads too, by name, as on the Resume screen.
             PanelAction(R.drawable.ic_info, if (target.title.kind == Kind.Series) "Episodes and more" else "More about this film", onTitle)
         }
     }

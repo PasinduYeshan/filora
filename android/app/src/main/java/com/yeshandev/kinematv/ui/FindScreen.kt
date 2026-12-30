@@ -74,12 +74,11 @@ fun FindScreen(app: KinemaApp, start: Filters, firstKind: Kind?, open: (TitleRef
     val sorts = remember(kind, filters, prefs.providers) { app.catalog.findSorts(kind, filters) }
     var chosenSort by rememberSaveable { mutableStateOf(Sort.Popular) }
     val sort = chosenSort.takeIf { it in sorts } ?: sorts.firstOrNull()
-    var openedId by rememberSaveable { mutableStateOf<String?>(null) }
     // Focus goes to the first poster only when the page opens; after a filter changes it stays put.
     var settled by rememberSaveable { mutableStateOf(false) }
     var total by remember { mutableStateOf<Int?>(null) }
 
-    fun change(f: Filters) { filtersKey = f.key; openedId = null; total = null }
+    fun change(f: Filters) { filtersKey = f.key; total = null }
 
     // Back from anywhere in the grid goes to the chosen Movies/Shows chip.
     val kindFocus = remember { FocusRequester() }
@@ -101,7 +100,7 @@ fun FindScreen(app: KinemaApp, start: Filters, firstKind: Kind?, open: (TitleRef
                 listOf(Kind.Movie, Kind.Series).forEach { option ->
                     FilterChip(
                         selected = option == kind,
-                        onClick = { if (option != kind) { kind = option; openedId = null; total = null } },
+                        onClick = { if (option != kind) { kind = option; total = null } },
                         colors = chipColors(),
                         scale = chipScale(),
                         modifier = (if (option == kind) Modifier.focusRequester(kindFocus) else Modifier)
@@ -115,7 +114,7 @@ fun FindScreen(app: KinemaApp, start: Filters, firstKind: Kind?, open: (TitleRef
         FilterBar(
             app, kind, filters, sorts, sort,
             onFilters = ::change,
-            onSort = { chosenSort = it; openedId = null },
+            onSort = { chosenSort = it },
             modifier = Modifier.padding(start = 48.dp, end = 48.dp, top = 16.dp).focusProperties { up = kindFocus },
             firstChip = Modifier.focusRequester(genreFocus),
         )
@@ -132,8 +131,7 @@ fun FindScreen(app: KinemaApp, start: Filters, firstKind: Kind?, open: (TitleRef
                         load = { app.catalog.find(kind, filters, sort, it) },
                         failed = "Couldn't load $noun",
                         empty = "No $noun match these filters.",
-                        openedId = openedId,
-                        onOpen = { openedId = it.id; open(it) },
+                        onOpen = open,
                         info = { t -> resumeInfo(library, t) },
                         takeFocus = !settled,
                         onFocused = { settled = true },

@@ -42,8 +42,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
@@ -96,12 +98,28 @@ private enum class Group(val label: String, val icon: Int) {
     About("About", R.drawable.ic_info),
 }
 
+/** Whether focus is in the chosen category, not on the rail or the tabs. */
+private val LocalInCategory = compositionLocalOf { false }
+
+/** Back closes a box open in a category before it leaves the category. */
+@Composable
+private fun BackCloses(onClose: () -> Unit) = BackHandler(enabled = LocalInCategory.current, onBack = onClose)
+
 /** Settings: a category rail on the left, the chosen category on the right. */
 @Composable
-fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
+fun SettingsScreen(
+    app: KinemaApp,
+    listState: LazyListState,
+    /** Put focus on the rail: a page of its own has no tab bar to come down from. */
+    takeFocus: Boolean = false,
+) {
     var group by rememberSaveable { mutableStateOf(Group.Debrid) }
     val focus = LocalFocusManager.current
     val railFocus = remember { Group.entries.associateWith { FocusRequester() } }
+    if (takeFocus) LaunchedEffect(Unit) { railFocus.getValue(group).requestFocus() }
+    // Back from a category goes to its name in the rail, as from a grid to its filters.
+    var inCategory by remember { mutableStateOf(false) }
+    BackHandler(enabled = inCategory) { railFocus.getValue(group).requestFocus() }
     // A setting's choices open in a panel over the right; OK picks and Back closes, and
     // focus goes back to the setting's row.
     var picker by remember { mutableStateOf<Picker?>(null) }
@@ -167,12 +185,14 @@ fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
                     )
                 }
             }
+            CompositionLocalProvider(LocalInCategory provides inCategory) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(horizontal = 28.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier
                     .weight(1f)
+                    .onFocusChanged { inCategory = it.hasFocus }
                     .fillMaxHeight()
                     .background(Palette.panel, RoundedCornerShape(16.dp))
                     // Right from the rail starts at Playback's first row, not the nearest one;
@@ -198,6 +218,7 @@ fun SettingsScreen(app: KinemaApp, listState: LazyListState) {
                     Group.Subtitles -> item { SubtitlesGroup(app) }
                     Group.About -> item { AboutGroup(app, updateButton, onOpenUpdate = { update = it }) }
                 }
+            }
             }
         }
         val prefs by app.settings.state.collectAsState()
@@ -249,6 +270,7 @@ private fun DebridGroup(app: KinemaApp) {
     var opened by remember { mutableIntStateOf(0) }
     var revision by remember { mutableIntStateOf(0) }
     val results = remember { mutableStateMapOf<Secret, Check?>() }
+    val rowFocus = remember { DebridService.entries.associateWith { FocusRequester() } }
     val hasKey = remember(revision) { DebridService.entries.associateWith { app.secrets.has(it.secret) } }
     val shown = pending ?: prefs.debrid
     val use = { s: DebridService -> app.settings.update { it.copy(debrid = s) } }
@@ -257,7 +279,15 @@ private fun DebridGroup(app: KinemaApp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Label("Play through")
             DebridService.entries.forEach { s ->
-                DebridRow(s, inUse = s == prefs.debrid, picked = s == shown, adding = s == pending, hasKey = hasKey.getValue(s), check = results[s.secret]) {
+                DebridRow(
+                    s,
+                    inUse = s == prefs.debrid,
+                    picked = s == shown,
+                    adding = s == pending,
+                    hasKey = hasKey.getValue(s),
+                    check = results[s.secret],
+                    modifier = Modifier.focusRequester(rowFocus.getValue(s)),
+                ) {
                     if (hasKey.getValue(s)) {
                         pending = null
                         use(s)
@@ -283,7 +313,13 @@ private fun DebridGroup(app: KinemaApp) {
                     },
                     noun = shown.noun,
                     startEditing = pending == shown && !hasKey.getValue(shown),
-                    onCancel = { if (pending == shown) pending = null },
+                    // Focus goes back to the service: its card may go with the key box.
+                    onCancel = {
+                        if (pending == shown) {
+                            rowFocus.getValue(shown).requestFocus()
+                            pending = null
+                        }
+                    },
                     onResult = { r ->
                         results[shown.secret] = r
                         if (r == Check.Ok && pending == shown) {
@@ -302,7 +338,16 @@ private fun DebridGroup(app: KinemaApp) {
  * its key's state, and what OK does. [adding] is true while its key box is open below.
  */
 @Composable
-private fun DebridRow(service: DebridService, inUse: Boolean, picked: Boolean, adding: Boolean, hasKey: Boolean, check: Check?, onClick: () -> Unit) {
+private fun DebridRow(
+    service: DebridService,
+    inUse: Boolean,
+    picked: Boolean,
+    adding: Boolean,
+    hasKey: Boolean,
+    check: Check?,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
     val mark = if (focused) Palette.accentOnFocus else Palette.accent
     val (dot, status) = when {
@@ -316,7 +361,7 @@ private fun DebridRow(service: DebridService, inUse: Boolean, picked: Boolean, a
     ListItem(
         selected = picked,
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
         leadingContent = {
             if (inUse) {
                 Box(Modifier.size(22.dp).background(if (focused) Palette.accentOnFocus else Palette.accent, CircleShape), contentAlignment = Alignment.Center) {
@@ -649,6 +694,11 @@ private fun SubtitlesGroup(app: KinemaApp) {
             }
             val e = editing?.takeIf { it in codes }
             if (e != null) {
+                val done = {
+                    chipFocus[e]?.requestFocus()
+                    editing = null
+                }
+                BackCloses(done)
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
                     val i = codes.indexOf(e)
                     if (i > 0) {
@@ -667,10 +717,7 @@ private fun SubtitlesGroup(app: KinemaApp) {
                             colors = ButtonDefaults.colors(containerColor = Color.Transparent, contentColor = Palette.error),
                         ) { Text("Remove") }
                     }
-                    OutlinedButton(onClick = {
-                        runCatching { chipFocus[e]?.requestFocus() }
-                        editing = null
-                    }) { Text("Done") }
+                    OutlinedButton(onClick = done) { Text("Done") }
                 }
             } else {
                 Hint("OK on a language to move it earlier or remove it.")
@@ -794,6 +841,7 @@ private fun StyleTile(style: SubtitleStyle, selected: Boolean, onClick: () -> Un
 @Composable
 private fun LanguageGrid(options: List<Pair<String, String>>, onPick: (String) -> Unit, onCancel: () -> Unit) {
     val first = remember { FocusRequester() }
+    BackCloses(onCancel)
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Column(
         Modifier.fillMaxWidth().background(Palette.raised, RoundedCornerShape(12.dp)).padding(14.dp),
@@ -821,6 +869,15 @@ private fun LoginCard(app: KinemaApp) {
     var allowance by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+    val loginButton = remember { FocusRequester() }
+    var returnFocus by remember { mutableStateOf(false) }
+    // After signing in or cancelling, focus goes back to the button that opened the box.
+    LaunchedEffect(editing, returnFocus) {
+        if (!editing && returnFocus) {
+            loginButton.requestFocus()
+            returnFocus = false
+        }
+    }
     LaunchedEffect(saved, attempt) {
         if (!saved) {
             result = null
@@ -861,7 +918,7 @@ private fun LoginCard(app: KinemaApp) {
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2)
             }
             if (!editing) {
-                OutlinedButton(onClick = { editing = true }) { Text(if (saved) "Change login" else "Sign in") }
+                OutlinedButton(onClick = { editing = true }, modifier = Modifier.focusRequester(loginButton)) { Text(if (saved) "Change login" else "Sign in") }
                 if (r is Check.Failed) OutlinedButton(onClick = { attempt++ }) { Text("Try again") }
                 if (saved) {
                     OutlinedButton(
@@ -883,9 +940,13 @@ private fun LoginCard(app: KinemaApp) {
                     app.secrets.set(Secret.OpenSubtitlesPassword, password)
                     app.openSubtitles.reset()
                     editing = false
+                    returnFocus = true
                     if (saved) attempt++ else saved = true
                 },
-                onCancel = { editing = false },
+                onCancel = {
+                    editing = false
+                    returnFocus = true
+                },
             )
         }
     }
@@ -897,6 +958,7 @@ private fun LoginEntry(onSave: (String, String) -> Unit, onCancel: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
+    BackCloses(onCancel)
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Label("OpenSubtitles username")
@@ -1053,7 +1115,8 @@ internal fun AccountCard(
                 },
                 onCancel = {
                     editing = false
-                    returnFocus = true
+                    // Opened from elsewhere, focus goes back there, which is the caller's to do.
+                    returnFocus = !startEditing
                     onCancel()
                 },
             )
@@ -1070,6 +1133,7 @@ internal fun TokenEntry(label: String, noun: String, onSave: (String) -> Unit, o
     var focused by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val fieldFocus = remember { FocusRequester() }
+    BackCloses(onCancel)
     LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

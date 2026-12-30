@@ -44,6 +44,9 @@ import androidx.tv.material3.Surface
 import com.yeshandev.kinematv.data.episodeLabel
 import com.yeshandev.kinematv.data.resumable
 import com.yeshandev.kinematv.data.timeLeft
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,17 +66,21 @@ import com.yeshandev.kinematv.R
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -176,7 +183,6 @@ private fun DetailBody(
     val extras = remember(tmdbRefused) { app.catalog.extrasActive }
     val title = d.ref
     val playFocus = remember { FocusRequester() }
-    var playFocusedOnce by remember { mutableStateOf(false) }
     // The round buttons, so Back from a panel returns to the one that opened it.
     val panelFocus = remember { Extra.entries.associateWith { FocusRequester() } }
     val inLibrary = library.titles.any { it.title.id == title.id }
@@ -200,10 +206,21 @@ private fun DetailBody(
     }
 
     val continueAt = remember(d, library) { continuePoint(d, library) }
+    val continueKey = continueAt?.let { episodeKey(it.season.toInt(), it.episode.toInt()) }
+    // The season on show and the episode to continue, saved with the page. Come back to, it shows
+    // that season again, unless something was played meanwhile and another episode is next.
+    var left by rememberSaveable { mutableStateOf<Pair<Int?, String?>?>(null) }
+    val before = remember { Snapshot.withoutReadObservation { left } }
     // Kept while the rest of the title loads: only a new season list resets it.
     var season by remember(title.id, seasons) {
-        mutableStateOf(defaultSeason(null, continueAt, counts)?.toInt() ?: seasons.firstOrNull())
+        val same = before?.takeIf { it.second == continueKey }?.first?.takeIf { it in seasons }
+        mutableStateOf(same ?: defaultSeason(null, continueAt, counts)?.toInt() ?: seasons.firstOrNull())
     }
+    SideEffect { left = season to continueKey }
+    // Back from an episode's sources lands on that episode; after playing something, on Play.
+    val target = LocalBackTarget.current
+    val toEpisode = remember { target?.openedIn(EPISODES) != null && before?.second == continueKey }
+    LaunchedEffect(Unit) { if (!toEpisode && target?.openedIn(EPISODES) != null) target.done() }
 
     // Not out yet: no sources exist, so the page offers the date instead of Play.
     val notOut = remember(title.released, title.year) { Release.notOutYet(title, Release.today()) }
@@ -229,6 +246,7 @@ private fun DetailBody(
     LaunchedEffect(d.ref.id) { app.library.touch(title) }
     // Focus starts on the first button, and moves to Play when the episodes arrive and
     // name one, if it is still on the button row.
+    var playFocusedOnce by remember { mutableStateOf(toEpisode) }
     var buttonsFocused by remember { mutableStateOf(false) }
     val hasPlay = primaryTarget != null
     LaunchedEffect(d.ref.id, hasPlay) {
@@ -244,10 +262,10 @@ private fun DetailBody(
     }
 
     // The films of this film's collection, shown under its buttons once loaded.
-    var collectionFilms by remember(d.collection) { mutableStateOf<List<TitleRef>?>(null) }
+    var collectionFilms by remember(d.collection) { mutableStateOf(d.collection?.let(app.catalog::cachedCollection)) }
     LaunchedEffect(d.collection, extras) {
         val c = d.collection ?: return@LaunchedEffect
-        if (extras) collectionFilms = runCatching { app.catalog.collection(c) }.getOrNull()
+        if (extras && collectionFilms == null) collectionFilms = runCatching { app.catalog.collection(c) }.getOrNull()
     }
 
     val episodes = remember(d, season) { season?.let { d.episodesIn(it) }.orEmpty() }
@@ -508,9 +526,15 @@ private fun SeasonTab(label: String, selected: Boolean, focus: FocusRequester, o
     }
 }
 
+/** The episode row's name in a [BackTarget], and that of the More like this panel. */
+private const val EPISODES = "episodes"
+private const val SIMILAR = "similar"
+
+private fun episodeKey(season: Int, episode: Int) = "$season:$episode"
+
 /**
  * The season's episodes in a row, opened at [start] (the episode you'd continue)
- * so moving down lands on it rather than on episode 1.
+ * so moving down lands on it rather than on episode 1. Come back to, it is where it was left.
  */
 @Composable
 private fun EpisodeRow(
@@ -524,11 +548,18 @@ private fun EpisodeRow(
     up: FocusRequester?,
 ) {
     val row = rememberLazyListState()
-    LaunchedEffect(episodes) { row.scrollToItem(start.coerceIn(0, (episodes.size - 1).coerceAtLeast(0))) }
+    val target = LocalBackTarget.current
+    val back = rememberBackFocus(EPISODES, { episodes.map { episodeKey(it.season, it.episode) } }) { row.show(it) }
+    LaunchedEffect(episodes) { if (target?.wanted?.row != EPISODES) row.scrollToItem(start.coerceIn(0, (episodes.size - 1).coerceAtLeast(0))) }
     // Down from the season tabs comes back to the episode left last, not the one under the tab.
     LazyRow(modifier = Modifier.focusRestorer().moveTo(Key.DirectionUp, up), state = row, horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 8.dp)) {
-        items(episodes, key = { "${it.season}:${it.episode}" }) { e ->
-            EpisodeCard(app, title, e, library, onFocus, onPlay)
+        itemsIndexed(episodes, key = { _, e -> episodeKey(e.season, e.episode) }) { index, e ->
+            val key = episodeKey(e.season, e.episode)
+            EpisodeCard(
+                app, title, e, library, onFocus,
+                onPlay = { target?.note(EPISODES, key, index); onPlay(it) },
+                modifier = Modifier.backFocus(back, key),
+            )
         }
     }
 }
@@ -541,6 +572,7 @@ private fun EpisodeCard(
     library: LibraryData,
     onFocus: (EpisodeInfo) -> Unit,
     onPlay: (PlayTarget) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val p = library.entry(title.id, e.season, e.episode)
     val fraction = p?.takeIf { !it.watched && it.positionMs > 0 }?.durationMs?.takeIf { it > 0 }?.let { (p.positionMs.toFloat() / it).coerceIn(0f, 1f) }
@@ -548,7 +580,7 @@ private fun EpisodeCard(
         Card(
             onClick = { onPlay(PlayTarget(title, e.season, e.episode)) },
             onLongClick = { app.library.setWatched(title.id, e.season, e.episode, p?.watched != true) },
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).onFocusChanged { if (it.isFocused) onFocus(e) },
+            modifier = modifier.fillMaxWidth().aspectRatio(16f / 9f).onFocusChanged { if (it.isFocused) onFocus(e) },
             shape = CardDefaults.shape(RoundedCornerShape(8.dp)),
             scale = CardDefaults.scale(focusedScale = 1.06f),
         ) {
@@ -653,20 +685,34 @@ private fun RoundAction(icon: Int, label: String, modifier: Modifier = Modifier,
 @Composable
 private fun ExtraPanel(app: KinemaApp, d: TitleDetail, extra: Extra, onOpenTitle: (TitleRef) -> Unit, onClose: () -> Unit) {
     val hold = remember { FocusRequester() }
-    val firstPoster = remember { FocusRequester() }
-    var cast by remember { mutableStateOf<List<CastMember>?>(null) }
-    var similar by remember { mutableStateOf<List<TitleRef>?>(null) }
+    val startPoster = remember { FocusRequester() }
+    var cast by remember { mutableStateOf(app.catalog.cachedCast(d.ref)) }
+    var similar by remember { mutableStateOf(app.catalog.cachedSimilar(d.ref)) }
     LaunchedEffect(extra) {
         when (extra) {
-            Extra.Cast -> cast = runCatching { app.catalog.cast(d.ref) }.getOrElse { emptyList() }
-            Extra.Similar -> similar = runCatching { app.catalog.similar(d.ref) }.getOrElse { emptyList() }
+            Extra.Cast -> if (cast == null) cast = runCatching { app.catalog.cast(d.ref) }.getOrElse { emptyList() }
+            Extra.Similar -> if (similar == null) similar = runCatching { app.catalog.similar(d.ref) }.getOrElse { emptyList() }
             Extra.About -> Unit
         }
     }
-    // Focus starts on the first poster when there are posters, else on the panel itself,
-    // which has nothing to press; it never moves to the page underneath.
-    val posters = extra == Extra.Similar && !similar.isNullOrEmpty()
-    LaunchedEffect(posters) { runCatching { if (posters) firstPoster.requestFocus() else hold.requestFocus() } }
+    // Focus starts on the panel itself, which has nothing to press, and goes on to a poster when
+    // there are posters: the one opened from here on coming back, else the first. It never moves
+    // to the page underneath.
+    val target = LocalBackTarget.current
+    val page = LocalLifecycleOwner.current.lifecycle
+    val row = rememberLazyListState()
+    val posters = if (extra == Extra.Similar) similar.orEmpty() else emptyList()
+    val start = remember(posters) { target?.openedIn(SIMILAR)?.let { place -> indexOnReturn(place, posters.map { it.id }) } ?: 0 }
+    LaunchedEffect(posters.isEmpty()) {
+        hold.requestFocus()
+        if (posters.isEmpty()) return@LaunchedEffect
+        // Once the page has come in: the focus animation would slow its fade.
+        page.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        withFrameNanos { }
+        row.show(start)
+        startPoster.requestWhenComposed()
+        target?.done()
+    }
     Box(
         Modifier.fillMaxSize().background(Palette.background)
             // Back closes the panel from anywhere in it: left to the focus system, Back on a
@@ -708,11 +754,16 @@ private fun ExtraPanel(app: KinemaApp, d: TitleDetail, extra: Extra, onOpenTitle
                         list == null -> PanelNote("Loading titles like this…")
                         list.isEmpty() -> PanelNote("No titles like this are listed.")
                         else -> LazyRow(
+                            state = row,
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             contentPadding = PaddingValues(horizontal = 64.dp, vertical = 8.dp),
                         ) {
-                            items(list, key = { it.id }) { t ->
-                                PosterCard(t, onClick = { onOpenTitle(t) }, modifier = if (t == list.first()) Modifier.focusRequester(firstPoster) else Modifier)
+                            itemsIndexed(list, key = { _, t -> t.id }) { i, t ->
+                                PosterCard(
+                                    t,
+                                    onClick = { target?.note(SIMILAR, t.id, i); onOpenTitle(t) },
+                                    modifier = if (i == start) Modifier.focusRequester(startPoster) else Modifier,
+                                )
                             }
                         }
                     }

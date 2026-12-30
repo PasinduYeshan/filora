@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -131,8 +131,6 @@ fun CategoryScreen(app: KinemaApp, category: Category, firstKind: Kind?, open: (
     val sorts = remember(category, k, prefs.providers) { app.catalog.sorts(category, k) }
     var chosenSort by rememberSaveable { mutableStateOf(Sort.Popular) }
     val sort = chosenSort.takeIf { it in sorts } ?: sorts.first()
-    // The title to put focus back on when coming back from it.
-    var openedId by rememberSaveable { mutableStateOf<String?>(null) }
     // Back from anywhere in the grid goes to the filters: the chosen Movies/Shows chip, else the chosen order.
     val filterFocus = remember { FocusRequester() }
     val hasFilters = kinds.size > 1 || sorts.size > 1
@@ -155,7 +153,7 @@ fun CategoryScreen(app: KinemaApp, category: Category, firstKind: Kind?, open: (
                 if (kinds.size > 1) kinds.forEach { option ->
                     FilterChip(
                         selected = option == k,
-                        onClick = { kind = option; openedId = null },
+                        onClick = { kind = option },
                         colors = chipColors(),
                         scale = chipScale(),
                         modifier = if (option == k) Modifier.focusRequester(filterFocus) else Modifier,
@@ -169,7 +167,7 @@ fun CategoryScreen(app: KinemaApp, category: Category, firstKind: Kind?, open: (
                 if (sorts.size > 1) sorts.forEach { option ->
                     FilterChip(
                         selected = option == sort,
-                        onClick = { chosenSort = option; openedId = null },
+                        onClick = { chosenSort = option },
                         colors = chipColors(),
                         scale = chipScale(),
                         modifier = if (option == sort && kinds.size <= 1) Modifier.focusRequester(filterFocus) else Modifier,
@@ -188,8 +186,7 @@ fun CategoryScreen(app: KinemaApp, category: Category, firstKind: Kind?, open: (
                     load = { app.catalog.browse(category, k, sort, it) },
                     failed = "Couldn't load ${categoryTitle(category, k).lowercase()}",
                     empty = "Try ${if (k == Kind.Movie) "Shows" else "Movies"} or another order.",
-                    openedId = openedId,
-                    onOpen = { openedId = it.id; open(it) },
+                    onOpen = open,
                     info = { resumeInfo(library, it) },
                 )
             }
@@ -199,8 +196,8 @@ fun CategoryScreen(app: KinemaApp, category: Category, firstKind: Kind?, open: (
 
 /**
  * Titles as a grid that loads the next page as you near the end. Focus goes to
- * the title just come back from, else to the first one, unless [takeFocus] is
- * false (a filter just changed: focus stays on it).
+ * the title just come back from; when the page opens, to the first one, unless
+ * [takeFocus] is false (a filter just changed: focus stays on it).
  */
 @Composable
 internal fun TitleGrid(
@@ -208,7 +205,6 @@ internal fun TitleGrid(
     load: suspend (Int) -> Page,
     failed: String,
     empty: String,
-    openedId: String?,
     onOpen: (TitleRef) -> Unit,
     info: (TitleRef) -> PosterInfo,
     takeFocus: Boolean = true,
@@ -217,14 +213,16 @@ internal fun TitleGrid(
     /** A button for the empty page, such as Clear filters. */
     emptyAction: Pair<String, () -> Unit>? = null,
 ) {
-    // Pages wanted so far; saved, so coming back loads them again (from the cache) and keeps the place.
+    // Pages wanted so far; saved, so coming back has every one of them on the first frame (from
+    // the cache) and keeps the place.
     var wanted by rememberSaveable { mutableIntStateOf(1) }
-    var items by remember { mutableStateOf(cached(1)?.items) }
-    var loaded by remember { mutableIntStateOf(if (items != null) 1 else 0) }
-    var more by remember { mutableStateOf(cached(1)?.more ?: true) }
+    val kept = remember { (1..wanted).asSequence().map(cached).takeWhile { it != null }.filterNotNull().toList() }
+    var items by remember { mutableStateOf(kept.takeIf { it.isNotEmpty() }?.flatMap { it.items }?.distinctBy { it.id }) }
+    var loaded by remember { mutableIntStateOf(kept.size) }
+    var more by remember { mutableStateOf(kept.lastOrNull()?.let { it.more && it.items.isNotEmpty() } ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { cached(1)?.let { onTotal(it.total) } }
+    LaunchedEffect(Unit) { kept.firstOrNull()?.let { onTotal(it.total) } }
     LaunchedEffect(wanted, attempt) {
         error = null
         while (loaded < wanted && more) {
@@ -245,7 +243,6 @@ internal fun TitleGrid(
 
     val list = items
     val grid = rememberLazyGridState()
-    val requesters = remember { HashMap<String, FocusRequester>() }
     val current by rememberUpdatedState(list)
     val canLoad by rememberUpdatedState(more && error == null)
     // Near the end, the next page.
@@ -255,16 +252,16 @@ internal fun TitleGrid(
             if (canLoad && last >= size - COLUMNS * 2) wanted = maxOf(wanted, loaded + 1)
         }
     }
-    // Focus: the title just come back from, else the first one when the page opens.
+    val target = LocalBackTarget.current
+    // The title opened may be on a page that has yet to load.
+    val back = rememberBackFocus(TITLE_GRID, { list.orEmpty().map { it.id } }, complete = loaded >= wanted || !more || error != null) { grid.show(it) }
+    // When the page opens, the first title.
+    val firstFocus = remember { FocusRequester() }
     var focused by rememberSaveable { mutableStateOf(!takeFocus) }
     LaunchedEffect(list != null) {
-        if (list.isNullOrEmpty()) return@LaunchedEffect
-        val id = openedId?.takeIf { o -> list.any { it.id == o } } ?: if (!focused) list.first().id else return@LaunchedEffect
+        if (list.isNullOrEmpty() || focused) return@LaunchedEffect
         withFrameNanos { }
-        val index = list.indexOfFirst { it.id == id }
-        if (grid.layoutInfo.visibleItemsInfo.none { it.index == index }) grid.scrollToItem(index)
-        withFrameNanos { }
-        runCatching { requesters.getOrPut(id) { FocusRequester() }.requestFocus() }
+        firstFocus.requestWhenComposed()
         focused = true
         onFocused()
     }
@@ -282,11 +279,11 @@ internal fun TitleGrid(
             // Back from the keyboard row or the chips lands on the poster left last.
             modifier = Modifier.fillMaxSize().focusRestorer(),
         ) {
-            items(list, key = { it.id }) { title ->
+            itemsIndexed(list, key = { _, title -> title.id }) { index, title ->
                 PosterCard(
                     title,
-                    onClick = { onOpen(title) },
-                    modifier = Modifier.focusRequester(requesters.getOrPut(title.id) { FocusRequester() }),
+                    onClick = { target?.note(TITLE_GRID, title.id, index); onOpen(title) },
+                    modifier = (if (index == 0) Modifier.focusRequester(firstFocus) else Modifier).backFocus(back, title.id),
                     info = info(title),
                 )
             }
@@ -302,3 +299,6 @@ internal fun TitleGrid(
 }
 
 private const val COLUMNS = 6
+
+/** The grid's name in a [BackTarget]. */
+private const val TITLE_GRID = "grid"
