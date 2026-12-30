@@ -104,7 +104,15 @@ import com.yeshandev.kinematv.core.defaultSeason
 
 /** Detail: decide to watch this title (or episode). */
 @Composable
-fun DetailScreen(app: KinemaApp, ref: TitleRef, onPlay: (PlayTarget) -> Unit, onChoose: (PlayTarget) -> Unit, onOpenTitle: (TitleRef) -> Unit) {
+fun DetailScreen(
+    app: KinemaApp,
+    ref: TitleRef,
+    onPlay: (PlayTarget) -> Unit,
+    onChoose: (PlayTarget) -> Unit,
+    onOpenTitle: (TitleRef) -> Unit,
+    /** Another film of this one's collection, in place of this page. */
+    onSwapTitle: (TitleRef) -> Unit,
+) {
     // What is already known draws on the first frame: a title opened before, or one
     // prefetched while its card had focus.
     var detail by remember { mutableStateOf(app.catalog.knownDetail(ref)) }
@@ -133,7 +141,7 @@ fun DetailScreen(app: KinemaApp, ref: TitleRef, onPlay: (PlayTarget) -> Unit, on
     when {
         error != null && d == null -> Message("Couldn't load ${ref.name}", error, action = "Try again", onAction = { attempt++ }, takeFocus = true)
         d == null -> DetailPlaceholder(ref)
-        else -> DetailBody(app, d, complete, library, onPlay, onChoose, onOpenTitle, onRetry = { complete = false; attempt++ })
+        else -> DetailBody(app, d, complete, library, onPlay, onChoose, onOpenTitle, onSwapTitle, onRetry = { complete = false; attempt++ })
     }
 }
 
@@ -158,6 +166,7 @@ private fun DetailBody(
     onPlay: (PlayTarget) -> Unit,
     onChoose: (PlayTarget) -> Unit,
     onOpenTitle: (TitleRef) -> Unit,
+    onSwapTitle: (TitleRef) -> Unit,
     /** Loads the page again, after its episodes didn't load. */
     onRetry: () -> Unit,
 ) {
@@ -424,7 +433,7 @@ private fun DetailBody(
                     CollectionRow(
                         collection,
                         films,
-                        onOpenTitle,
+                        onSwapTitle,
                         Modifier.padding(top = 28.dp),
                     )
                 }
@@ -451,7 +460,7 @@ private fun DetailBody(
 private fun CollectionRow(
     collection: com.yeshandev.kinematv.model.FilmCollection,
     films: List<TitleRef>,
-    onOpenTitle: (TitleRef) -> Unit,
+    onSwapTitle: (TitleRef) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Moving onto a poster shows the whole row, names under the posters included: the
@@ -468,7 +477,7 @@ private fun CollectionRow(
                 val here = collection.isThisFilm(t)
                 PosterCard(
                     t,
-                    onClick = { if (!here) onOpenTitle(t) },
+                    onClick = { if (!here) onSwapTitle(t) },
                     info = if (here) PosterInfo(badge = "This film") else PosterInfo(),
                 )
             }

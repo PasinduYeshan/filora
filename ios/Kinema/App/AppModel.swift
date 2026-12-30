@@ -206,6 +206,14 @@ final class AppModel {
 
     func openTitle(_ ref: TitleRef) { open(.title(ref)) }
 
+    /// Another film of the open one's collection, in its page's place: Back leaves for where the first was opened.
+    func swapTitle(_ ref: TitleRef) {
+        var path = paths[tab] ?? []
+        if case .title? = path.last { path.removeLast() }
+        path.append(.title(ref))
+        paths[tab] = path
+    }
+
     /// The player's cover is up: from a request until the cover has left the screen.
     @ObservationIgnored private var playerUp = false
     /// Asked for while the last player was still leaving; shown once it has gone.
