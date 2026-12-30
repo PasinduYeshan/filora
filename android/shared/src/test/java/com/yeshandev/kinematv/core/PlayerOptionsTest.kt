@@ -54,12 +54,6 @@ class PlayerOptionsTest {
         assertEquals("Heard 0.20 s later", SyncOffset.describe(audio, 200))
     }
 
-    @Test fun badgeShowsOnlyWhenMoved() {
-        assertEquals(null, SyncOffset.badge(0, 0))
-        assertEquals("Sync +0.50 s", SyncOffset.badge(500, -150))
-        assertEquals("Sync −0.15 s", SyncOffset.badge(0, -150))
-    }
-
     @Test fun fitKeepsTheWholePicture() {
         // A 2.39:1 film on a 16:9 screen: full width, bars above and below.
         val (w, h) = PictureFit.Fit.size(2.39f, 1920f, 1080f)

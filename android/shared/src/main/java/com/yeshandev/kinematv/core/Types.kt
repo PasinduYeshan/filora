@@ -81,6 +81,9 @@ data class Track(
     val source: String?,
 )
 
+/** Subtitles drawn as pictures (Blu-ray and DVD), which a size or style can't change. */
+val Track.isPictures: Boolean get() = role == Role.SUBTITLE && (codec == "hdmv_pgs_subtitle" || codec == "dvd_subtitle")
+
 data class TrackLabel(val primary: String, val detail: String?)
 
 /** Track IDs to select; `null` leaves the player's own choice. */

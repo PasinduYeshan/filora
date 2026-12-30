@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The two values the player's Sync panel moves, each later (positive) or earlier (negative)
+ * The two timings the player can move, each later (positive) or earlier (negative)
  * than the file says, in its own steps: subtitles by 0.25 s up to 10 s, and audio by 0.05 s up
  * to 2 s, since lip sync needs finer steps and a file is rarely off by more.
  */
@@ -46,13 +46,6 @@ object SyncOffset {
             kind == SyncKind.Subtitles -> if (offsetMs > 0) "Shown $amount later" else "Shown $amount earlier"
             else -> if (offsetMs > 0) "Heard $amount later" else "Heard $amount sooner"
         }
-    }
-
-    /** "Sync +0.50 s" for the player bar while anything is moved, the subtitles' value first; null when nothing is. */
-    fun badge(subtitleMs: Long, audioMs: Long): String? = when {
-        subtitleMs != 0L -> "Sync ${label(subtitleMs)}"
-        audioMs != 0L -> "Sync ${label(audioMs)}"
-        else -> null
     }
 }
 

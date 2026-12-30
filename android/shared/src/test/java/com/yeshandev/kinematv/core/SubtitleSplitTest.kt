@@ -39,4 +39,11 @@ class SubtitleSplitTest {
     }
 
     @Test fun noTracks() = assertEquals(SubtitleSplit(emptyList(), emptyList()), splitSubtitles(emptyList(), listOf("en")))
+
+    @Test fun picturesAreTheDiscFormatsOnly() {
+        assertEquals(true, track(0, "en").copy(codec = "hdmv_pgs_subtitle").isPictures)
+        assertEquals(true, track(0, "en").copy(codec = "dvd_subtitle").isPictures)
+        assertEquals(false, track(0, "en").copy(codec = "subrip").isPictures)
+        assertEquals(false, track(0, "en").copy(codec = null).isPictures)
+    }
 }

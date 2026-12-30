@@ -28,13 +28,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,17 +40,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,11 +57,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -109,6 +101,17 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.yeshandev.kinematv.core.PictureFit
 import com.yeshandev.kinematv.core.Role
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
+import com.yeshandev.kinematv.core.splitSubtitles
+import com.yeshandev.kinematv.core.isPictures
+import kotlin.math.abs
 import com.yeshandev.kinematv.core.SyncKind
 import com.yeshandev.kinematv.core.SyncOffset
 import com.yeshandev.kinematv.core.Speed
@@ -166,8 +169,11 @@ private const val FELL_BACK_NOTE_MS = 5_000L
 /** Downloaded subtitle files, under the app cache; cleared when the player closes. */
 private const val SUBTITLE_DIR = "subtitles"
 
-/** A sheet over the video. */
-private enum class Sheet { Tracks, Search, Speed }
+/** A panel at the side of the video. */
+private enum class Panel { Subtitles, Languages, Search, Audio, Playback }
+
+/** How long a sample line shows after the subtitles' size or style changes with nothing said. */
+private const val SAMPLE_LINE_MS = 3_000L
 
 /** Players on screen: two for a moment while one episode gives way to the next. Main thread only. */
 private var playersUp = 0
@@ -213,7 +219,21 @@ fun PlayerScreen(
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var controls by remember { mutableStateOf(false) }
-    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    // How much of the right side the panel covers, in pixels: the subtitles keep clear of it.
+    var panelWidth by remember { mutableIntStateOf(0) }
+    var aspect by remember { mutableStateOf<Float?>(null) }
+    var cues by remember { mutableStateOf<List<Cue>>(emptyList()) }
+    // Bumped by a change of size or style; a sample line shows it for a moment when no line is up.
+    var lookChanges by remember { mutableIntStateOf(0) }
+    var sampling by remember { mutableStateOf(false) }
+    val sampleLine = remember { listOf(Cue.Builder().setText("This is how subtitles look").build()) }
+    LaunchedEffect(lookChanges) {
+        if (lookChanges == 0) return@LaunchedEffect
+        sampling = true
+        delay(SAMPLE_LINE_MS)
+        sampling = false
+    }
     var interaction by remember { mutableIntStateOf(0) }
     // Dragging the seek bar: where it would go, shown until let go.
     var scrubbing by remember { mutableStateOf<Long?>(null) }
@@ -238,10 +258,8 @@ fun PlayerScreen(
         app.library.setSync(target.title.id, SyncOffsets(subtitleOffset, audioOffset))
     }
     var fit by remember { mutableStateOf(PictureFit.Fit) }
-    // The Sync sheet at the side, over the video, so the picture and lines can be watched as they move.
-    var timingOpen by remember { mutableStateOf(false) }
-    // A sheet is open, or the seek bar is being dragged.
-    val choosing by remember { derivedStateOf { sheet != null || timingOpen || scrubbing != null } }
+    // A panel is open, or the seek bar is being dragged.
+    val choosing by remember { derivedStateOf { panel != null || scrubbing != null } }
     var firstFrameShown by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var segments by remember { mutableStateOf<List<Segment>>(emptyList()) }
@@ -440,6 +458,21 @@ fun PlayerScreen(
             .build()
     }
 
+    fun open(p: Panel) {
+        controls = false
+        panel = p
+    }
+
+    fun moveSubtitles(ms: Long) {
+        subtitleOffset = ms
+        timing.offsetMs = ms
+    }
+
+    fun moveAudio(ms: Long) {
+        audioOffset = ms
+        audioDelay.offsetMs = ms
+    }
+
     fun setSpeed(s: Float) {
         speed = s
         player.setPlaybackSpeed(s)
@@ -515,7 +548,7 @@ fun PlayerScreen(
                 // Reloading the item with the file keeps the position; the tracks come back with it.
                 player.setMediaItem(item.buildUpon().setSubtitleConfigurations(configs).build(), false)
                 player.prepare()
-                sheet = null
+                panel = null
                 playIfOpen()
             } catch (e: CancellationException) {
                 throw e
@@ -535,6 +568,14 @@ fun PlayerScreen(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(size: VideoSize) {
+                if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
+            }
+
+            override fun onCues(cueGroup: CueGroup) {
+                cues = cueGroup.cues
+            }
+
             override fun onRenderedFirstFrame() {
                 if (firstFrameShown) return
                 firstFrameShown = true
@@ -651,8 +692,8 @@ fun PlayerScreen(
     }
 
     // Keep the time current while the controls are up.
-    LaunchedEffect(controls, sheet) {
-        while (controls || sheet != null) {
+    LaunchedEffect(controls) {
+        while (controls) {
             refreshTime()
             delay(500)
         }
@@ -660,8 +701,8 @@ fun PlayerScreen(
 
     // The controls hide after a few seconds of playback with nothing touched.
     val accessibility = remember { context.getSystemService(AccessibilityManager::class.java) }
-    LaunchedEffect(controls, playing, interaction, scrubbing, sheet) {
-        if (controls && playing && scrubbing == null && sheet == null) {
+    LaunchedEffect(controls, playing, interaction, scrubbing) {
+        if (controls && playing && scrubbing == null) {
             delay(CONTROLS_TIMEOUT_MS)
             // With TalkBack they stay, so they can be read and reached.
             if (accessibility?.isTouchExplorationEnabled != true) controls = false
@@ -696,7 +737,7 @@ fun PlayerScreen(
         next?.let { n -> if (prefs.skipMode != SkipMode.Off) launch { quietly { app.introDb.segments(n.title, n.season, n.episode) } } }
         while (upNextLeft > 0) {
             delay(1_000)
-            // Not while a sheet covers the card or the bar is dragged.
+            // Not while a panel covers the card or the bar is dragged.
             if (player.isPlaying && !choosing && upNextLeft > 0) upNextLeft--
         }
         next?.let { goNext(it, auto = true) }
@@ -763,9 +804,8 @@ fun PlayerScreen(
 
     BackHandler {
         when {
-            timingOpen -> timingOpen = false
-            sheet == Sheet.Search -> sheet = Sheet.Tracks
-            sheet != null -> sheet = null
+            panel == Panel.Languages || panel == Panel.Search -> panel = Panel.Subtitles
+            panel != null -> panel = null
             trying != null -> toSources()
             else -> onExit()
         }
@@ -776,6 +816,7 @@ fun PlayerScreen(
     val episodeName = detail?.episodes?.firstOrNull { it.season == target.season && it.episode == target.episode }?.title
     val episodeLine = episodeLabel(target.season, target.episode)?.let { listOfNotNull(it, episodeName).joinToString(" · ") }
     val finished = error != null || ended
+    LaunchedEffect(finished) { if (finished) panel = null }
 
     Box(
         Modifier
@@ -789,7 +830,7 @@ fun PlayerScreen(
                 detectTapGestures(
                     onTap = {
                         when {
-                            timingOpen -> timingOpen = false
+                            panel != null -> panel = null
                             controls -> controls = false
                             else -> showControls()
                         }
@@ -810,10 +851,11 @@ fun PlayerScreen(
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     setKeepContentOnPlayerReset(true)
                     this.player = player
+                    // Drawn below instead, clear of the panels.
+                    subtitleView?.visibility = android.view.View.GONE
                 }
             },
             update = { v ->
-                v.subtitleView?.let { styleSubtitles(it, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls) }
                 // Fill crops the picture to cover the screen; Zoom enlarges that further.
                 v.resizeMode = if (fit == PictureFit.Fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 val zoom = if (fit == PictureFit.Zoom) PictureFit.ZOOM else 1f
@@ -824,6 +866,23 @@ fun PlayerScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
+
+        // The subtitles have the whole picture's place whatever the fit, so a crop never cuts them.
+        // Beside a panel, lines centre in the part of it left of the panel.
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val (w, h) = aspect?.let { PictureFit.Fit.size(it, maxWidth.value, maxHeight.value) } ?: (maxWidth.value to maxHeight.value)
+            val beside = with(LocalDensity.current) { ((maxWidth - w.dp) / 2).roundToPx() }
+            AndroidView(
+                factory = { ctx -> SubtitleView(ctx) },
+                update = { v ->
+                    styleSubtitles(v, prefs.subtitleStyle, prefs.subtitleSize, lifted = controls)
+                    v.setCues(if (sampling && panel == Panel.Subtitles && cues.isEmpty()) sampleLine else cues)
+                    val right = if (panel != null) (panelWidth - beside).coerceAtLeast(0) else 0
+                    if (v.paddingRight != right) v.setPadding(0, 0, right, 0)
+                },
+                modifier = Modifier.requiredSize(w.dp, h.dp),
+            )
+        }
 
         if ((buffering || trying != null) && !finished) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp), color = Palette.accentHigh, strokeWidth = 3.dp)
@@ -856,13 +915,9 @@ fun PlayerScreen(
                     scrubbing?.let { player.seekTo(it); refreshTime(); leaveUpNext(it) }
                     scrubbing = null
                 },
-                onTracks = { sheet = Sheet.Tracks },
-                onSpeed = { sheet = Sheet.Speed },
-                sync = SyncOffset.badge(subtitleOffset, audioOffset),
-                onSync = {
-                    controls = false
-                    timingOpen = true
-                },
+                onSubtitles = { open(Panel.Subtitles) },
+                onAudio = { open(Panel.Audio) },
+                onPlayback = { open(Panel.Playback) },
                 onSources = { toSources() },
                 onNext = { next?.let { goNext(it) } },
             )
@@ -873,7 +928,7 @@ fun PlayerScreen(
             val s = active
             val n = next
             when {
-                finished -> Unit
+                finished || panel != null -> Unit
                 upNext && n != null -> UpNextCard(
                     label = episodeLabel(n.season, n.episode)?.let { e -> listOfNotNull(e, detail?.episodes?.firstOrNull { it.season == n.season && it.episode == n.episode }?.title).joinToString(" · ") } ?: "Next episode",
                     secondsLeft = upNextLeft,
@@ -897,28 +952,70 @@ fun PlayerScreen(
             }
         }
 
-        if (timingOpen && !finished) {
-            SyncSheet(
-                subtitleMs = subtitleOffset,
-                audioMs = audioOffset,
-                subtitlesOn = tracks.any { it.track.role == Role.SUBTITLE && it.track.selected },
-                onStep = { kind, steps ->
-                    if (kind == SyncKind.Subtitles) {
-                        subtitleOffset = SyncOffset.step(kind, subtitleOffset, steps)
-                        timing.offsetMs = subtitleOffset
+        panel?.takeIf { !finished }?.let { open ->
+            val close = { panel = null }
+            val width = { px: Int -> panelWidth = px }
+            val toSubtitles = { panel = Panel.Subtitles }
+            when (open) {
+                Panel.Subtitles, Panel.Languages -> {
+                    val of = tracks.filter { it.track.role == Role.SUBTITLE }.map { it.track }
+                    // Named together, so tracks that would read the same are numbered across both lists.
+                    val rows = trackLabels(Role.SUBTITLE, of, target.title.name, episodeName)
+                        .mapIndexed { i, label -> TrackRow(of[i].id, label.primary, of[i].source, of[i].selected) }
+                    val split = splitSubtitles(of, prefs.subtitleLanguages)
+                    val others = split.others.map { rows[it] }.sortedBy { it.label }
+                    val other = others.firstOrNull { it.selected }
+                    if (open == Panel.Languages) {
+                        // Only where the list starts: picking another track must not move it.
+                        val start = remember { (others.indexOfFirst { it.selected } - 1).coerceAtLeast(0) }
+                        SidePanel("More languages", close, width, onBack = toSubtitles, startAt = start) { trackRows(others, ::selectSubtitle) }
                     } else {
-                        audioOffset = SyncOffset.step(kind, audioOffset, steps)
-                        audioDelay.offsetMs = audioOffset
+                        SidePanel("Subtitles", close, width) {
+                            subtitleRows(
+                                tracks = listOf(TrackRow(null, "Off", null, of.none { it.selected })) + split.first.map { rows[it] },
+                                more = if (others.isEmpty()) null else TrackRow(null, "More languages", other?.label ?: "${others.size}", other != null),
+                                style = prefs.subtitleStyle,
+                                size = prefs.subtitleSize,
+                                offsetMs = subtitleOffset,
+                                images = of.any { it.selected && it.isPictures },
+                                onPick = ::selectSubtitle,
+                                onMore = { panel = Panel.Languages },
+                                onFind = {
+                                    panel = Panel.Search
+                                    if (search !is SubtitleSearch.Found) runSearch()
+                                },
+                                onStyle = { app.settings.update { p -> p.copy(subtitleStyle = it) }; lookChanges++ },
+                                onSize = { app.settings.update { p -> p.copy(subtitleSize = it) }; lookChanges++ },
+                                onTiming = { moveSubtitles(SyncOffset.step(SyncKind.Subtitles, subtitleOffset, it)) },
+                                onTimingReset = { moveSubtitles(0) },
+                            )
+                        }
                     }
-                },
-                onReset = {
-                    subtitleOffset = 0
-                    audioOffset = 0
-                    timing.offsetMs = 0
-                    audioDelay.offsetMs = 0
-                },
-                onDone = { timingOpen = false },
-            )
+                }
+                Panel.Search -> SidePanel("Find online", close, width, onBack = toSubtitles) {
+                    searchRows(prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it }, search, ::addSubtitle, ::runSearch)
+                }
+                Panel.Audio -> SidePanel("Audio", close, width) {
+                    val of = tracks.filter { it.track.role == Role.AUDIO }.map { it.track }
+                    audioRows(
+                        tracks = trackLabels(Role.AUDIO, of, target.title.name, episodeName)
+                            .mapIndexed { i, label -> TrackRow(of[i].id, label.primary, label.detail, of[i].selected) },
+                        offsetMs = audioOffset,
+                        onPick = ::selectAudio,
+                        onTiming = { moveAudio(SyncOffset.step(SyncKind.Audio, audioOffset, it)) },
+                        onTimingReset = { moveAudio(0) },
+                    )
+                }
+                Panel.Playback -> {
+                    val screen = LocalWindowInfo.current.containerSize
+                    val sameAsFit = aspect?.let { a ->
+                        val (fw, fh) = PictureFit.Fit.size(a, screen.width.toFloat(), screen.height.toFloat())
+                        val (lw, lh) = PictureFit.Fill.size(a, screen.width.toFloat(), screen.height.toFloat())
+                        abs(fw - lw) < 2f && abs(fh - lh) < 2f
+                    } ?: false
+                    SidePanel("Playback", close, width) { playbackRows(speed, fit, sameAsFit, ::setSpeed) { fit = it } }
+                }
+            }
         }
 
         // Top: what is happening with the source or the connection.
@@ -968,47 +1065,6 @@ fun PlayerScreen(
             }
         }
     }
-
-    when (sheet) {
-        Sheet.Tracks -> {
-            fun rows(role: Role): List<TrackRow> {
-                val of = tracks.filter { it.track.role == role }
-                val labels = trackLabels(role, of.map { it.track }, target.title.name, episodeName)
-                return of.mapIndexed { i, p -> TrackRow(p.track.id, labels[i].primary, labels[i].detail, p.track.selected) }
-            }
-            val subs = rows(Role.SUBTITLE)
-            TracksSheet(
-                subtitles = listOf(TrackRow(null, "Off", null, subs.none { it.selected })) + subs,
-                audio = rows(Role.AUDIO),
-                style = prefs.subtitleStyle,
-                onSubtitle = { selectSubtitle(it); sheet = null },
-                onAudio = { selectAudio(it); sheet = null },
-                onSearch = {
-                    sheet = Sheet.Search
-                    if (search !is SubtitleSearch.Found) runSearch()
-                },
-                onStyle = { app.settings.update { p -> p.copy(subtitleStyle = it) } },
-                timingLabel = "Subtitles ${SyncOffset.label(subtitleOffset)} · Audio ${SyncOffset.label(audioOffset)}",
-                onTiming = {
-                    sheet = null
-                    controls = false
-                    timingOpen = true
-                },
-                fit = fit,
-                onFit = { fit = it },
-                onDismiss = { sheet = null },
-            )
-        }
-        Sheet.Search -> SearchSheet(
-            languages = prefs.subtitleLanguages.joinToString(", ") { languageName(it) ?: it },
-            state = search,
-            onPick = ::addSubtitle,
-            onRetry = ::runSearch,
-            onDismiss = { sheet = null },
-        )
-        Sheet.Speed -> SpeedSheet(speed, onPick = { setSpeed(it) }, onDismiss = { sheet = null })
-        null -> Unit
-    }
 }
 
 @OptIn(UnstableApi::class)
@@ -1048,11 +1104,9 @@ private fun Controls(
     onSeekBy: (Long) -> Unit,
     onScrub: (Long) -> Unit,
     onScrubDone: () -> Unit,
-    onTracks: () -> Unit,
-    onSpeed: () -> Unit,
-    /** "Sync +0.50 s" while the timing is moved, for a button that opens it; null hides it. */
-    sync: String?,
-    onSync: () -> Unit,
+    onSubtitles: () -> Unit,
+    onAudio: () -> Unit,
+    onPlayback: () -> Unit,
     onSources: () -> Unit,
     onNext: () -> Unit,
 ) {
@@ -1063,6 +1117,7 @@ private fun Controls(
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.let { Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
+            endsAt?.let { Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp)) }
         }
         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundButton(R.drawable.ic_replay, "Back 10 seconds", 52) { onSeekBy(-SEEK_STEP_MS) }
@@ -1082,11 +1137,10 @@ private fun Controls(
                 )
                 Text(if (duration > 0) "-" + clock(duration - position) else "--:--", color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                endsAt?.let { Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
-                ActionButton(R.drawable.ic_captions, "Subtitles", onTracks)
-                ActionButton(R.drawable.ic_speed, Speed.label(speed).let { if (it == "Normal") "Speed" else it }, onSpeed)
-                if (sync != null) ActionButton(R.drawable.ic_timing, sync, onSync)
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                ActionButton(R.drawable.ic_captions, "Subtitles", onSubtitles)
+                ActionButton(R.drawable.ic_audio, "Audio", onAudio)
+                ActionButton(R.drawable.ic_speed, Speed.label(speed).let { if (it == "Normal") "Playback" else it }, onPlayback)
                 ActionButton(R.drawable.ic_sources, "Sources", onSources)
                 if (hasNext) ActionButton(R.drawable.ic_skip_next, "Next episode", onNext)
             }
@@ -1104,10 +1158,11 @@ private fun RoundButton(icon: Int, label: String, sizeDp: Int, onClick: () -> Un
 
 @Composable
 private fun ActionButton(icon: Int, label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 44.dp)) {
+    // Five of these fit across a small phone.
+    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.heightIn(min = 44.dp)) {
         AppIcon(icon, contentDescription = null, tint = Color.White, size = 18.dp)
         Spacer(Modifier.width(6.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -1144,93 +1199,24 @@ private fun BoxScope.EndPanel(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-private class TrackRow(val key: Long?, val primary: String, val detail: String?, val selected: Boolean)
-
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TracksSheet(
-    subtitles: List<TrackRow>,
-    audio: List<TrackRow>,
-    style: SubtitleStyle,
-    onSubtitle: (Long?) -> Unit,
-    onAudio: (Long) -> Unit,
-    onSearch: () -> Unit,
-    onStyle: (SubtitleStyle) -> Unit,
-    timingLabel: String,
-    onTiming: () -> Unit,
-    fit: PictureFit,
-    onFit: (PictureFit) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.surface) {
-        LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item { SheetHeading("Subtitles") }
-            items(subtitles, key = { "s${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { onSubtitle(r.key) } }
-            item {
-                Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = onSearch) {
-                        AppIcon(R.drawable.ic_search, contentDescription = null, size = 18.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Find subtitles")
-                    }
-                    SubtitleStyle.entries.forEach { s -> FilterChip(selected = s == style, onClick = { onStyle(s) }, label = { Text(s.label) }) }
-                }
-            }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClickLabel = "Change subtitle and audio timing", onClick = onTiming).padding(horizontal = 24.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    AppIcon(R.drawable.ic_timing, contentDescription = null, tint = Palette.muted, size = 20.dp)
-                    Text("Sync", color = Palette.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text(timingLabel, color = Palette.muted, style = MaterialTheme.typography.bodyMedium)
-                    AppIcon(R.drawable.ic_chevron_right, contentDescription = null, tint = Palette.muted, size = 18.dp)
-                }
-            }
-            if (audio.isNotEmpty()) {
-                item {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.outline)
-                    SheetHeading("Audio")
-                }
-                items(audio, key = { "a${it.key}" }) { r -> ChoiceRow(r.primary, r.selected, r.detail) { r.key?.let(onAudio) } }
-            }
-            item {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.outline)
-                SheetHeading("Picture")
-            }
-            items(PictureFit.entries, key = { "p${it.name}" }) { f -> ChoiceRow(f.label, f == fit, f.detail) { onFit(f) } }
-        }
+/** What the online search found; a tap downloads one and shows it. */
+private fun LazyListScope.searchRows(languages: String, state: SubtitleSearch, onPick: (Subtitle) -> Unit, onRetry: () -> Unit) {
+    item(key = "from") {
+        Text("From OpenSubtitles in $languages", color = Palette.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp))
     }
-}
-
-@Composable
-private fun SheetHeading(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-}
-
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SearchSheet(languages: String, state: SubtitleSearch, onPick: (Subtitle) -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.surface) {
-        LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item {
-                SheetHeading("Find subtitles")
-                Text("From OpenSubtitles in $languages", color = Palette.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 24.dp))
-            }
-            when (state) {
-                SubtitleSearch.Searching -> item { Loading("Searching…") }
-                is SubtitleSearch.Failed -> item { Message("Couldn't search", state.message, "Try again", onRetry) }
-                is SubtitleSearch.Found -> {
-                    state.error?.let { e -> item { Text(e, color = Palette.error, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) } }
-                    if (state.results.isEmpty()) item { Message("No subtitles found", "Try other languages in Settings › Subtitles.") }
-                    items(state.results, key = { it.fileId.toString() }) { s ->
-                        ChoiceRow(
-                            resultTitle(s) + if (state.downloading == s.fileId) " · downloading…" else "",
-                            selected = false,
-                            detail = resultDetail(s),
-                        ) { if (state.downloading == null) onPick(s) }
-                    }
+    when (state) {
+        SubtitleSearch.Searching -> item { Loading("Searching…") }
+        is SubtitleSearch.Failed -> item { Message("Couldn't search", state.message, "Try again", onRetry) }
+        is SubtitleSearch.Found -> {
+            state.error?.let { e -> item { Text(e, color = Palette.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
+            if (state.results.isEmpty()) item { Message("No subtitles found", "Try other languages in Settings › Subtitles.") }
+            items(state.results, key = { it.fileId.toString() }) { s ->
+                Column(
+                    Modifier.fillMaxWidth().clickable(enabled = state.downloading == null) { onPick(s) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(resultTitle(s) + if (state.downloading == s.fileId) " · downloading…" else "", color = Palette.text, style = MaterialTheme.typography.bodyLarge)
+                    Text(resultDetail(s), color = Palette.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1255,99 +1241,4 @@ private fun resultDetail(s: Subtitle): String {
         else -> "${s.downloadCount} downloads"
     }
     return parts.joinToString(" · ")
-}
-
-/**
- * Subtitle and audio timing in a sheet at the side, over the video, so the picture and the
- * lines can be watched as they move. A tap moves one step; held, it keeps moving, faster.
- */
-@Composable
-private fun BoxScope.SyncSheet(subtitleMs: Long, audioMs: Long, subtitlesOn: Boolean, onStep: (SyncKind, Int) -> Unit, onReset: () -> Unit, onDone: () -> Unit) {
-    Column(
-        Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).width(340.dp)
-            .clip(RoundedCornerShape(20.dp)).background(Palette.surface.copy(alpha = 0.94f))
-            .pointerInput(Unit) { detectTapGestures { } }
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Sync", color = Palette.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Button(onClick = onDone) { Text("Done") }
-        }
-        SyncStepper(SyncKind.Subtitles, "Subtitles", if (subtitlesOn) SyncOffset.describe(SyncKind.Subtitles, subtitleMs) else "Off", subtitleMs) { onStep(SyncKind.Subtitles, it) }
-        SyncStepper(SyncKind.Audio, "Audio", SyncOffset.describe(SyncKind.Audio, audioMs), audioMs) { onStep(SyncKind.Audio, it) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Hold − or + to move faster", color = Palette.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = onReset, enabled = subtitleMs != 0L || audioMs != 0L) { Text("Reset both") }
-        }
-    }
-}
-
-@Composable
-private fun SyncStepper(kind: SyncKind, title: String, detail: String, offsetMs: Long, onStep: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row {
-            Text(title, color = Palette.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text(detail, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HoldButton(if (kind == SyncKind.Audio) "Audio sooner" else "Subtitles earlier", "−", enabled = offsetMs > -kind.maxMs) { onStep(-it) }
-            Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.05f)), contentAlignment = Alignment.Center) {
-                Text(SyncOffset.label(offsetMs), color = Palette.text, style = MaterialTheme.typography.titleLarge)
-            }
-            HoldButton(if (kind == SyncKind.Audio) "Audio later" else "Subtitles later", "+", enabled = offsetMs < kind.maxMs) { onStep(it) }
-        }
-    }
-}
-
-/** A step button: a tap is one step; held, it repeats, then moves several steps at a time. */
-@Composable
-private fun HoldButton(description: String, symbol: String, enabled: Boolean, onSteps: (Int) -> Unit) {
-    val step by rememberUpdatedState(onSteps)
-    val on by rememberUpdatedState(enabled)
-    Box(
-        Modifier.size(width = 52.dp, height = 44.dp).clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = if (enabled) 0.1f else 0.04f))
-            .semantics { contentDescription = description; role = androidx.compose.ui.semantics.Role.Button }
-            .pointerInput(Unit) {
-                coroutineScope {
-                    detectTapGestures(onPress = {
-                        if (!on) return@detectTapGestures
-                        step(1)
-                        val held = launch {
-                            delay(400)
-                            var repeat = 0
-                            while (on) {
-                                step(SyncOffset.stepsFor(repeat++))
-                                delay(110)
-                            }
-                        }
-                        tryAwaitRelease()
-                        held.cancel()
-                    })
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(symbol, color = if (enabled) Palette.text else Palette.muted, style = MaterialTheme.typography.titleLarge)
-    }
-}
-
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SpeedSheet(speed: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.surface) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            SheetHeading("Playback speed")
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                OutlinedButton(onClick = { onPick(Speed.step(speed, -1)) }, enabled = speed > Speed.MIN) { Text("−") }
-                Text(Speed.label(speed), style = MaterialTheme.typography.headlineSmall, color = Palette.text, modifier = Modifier.widthIn(min = 96.dp), textAlign = TextAlign.Center)
-                OutlinedButton(onClick = { onPick(Speed.step(speed, 1)) }, enabled = speed < Speed.MAX) { Text("+") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-                Speed.choices.forEach { s -> FilterChip(selected = s == speed, onClick = { onPick(s) }, label = { Text(Speed.label(s)) }) }
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-    }
 }
