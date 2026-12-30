@@ -25,10 +25,10 @@ struct PlayRequest: Identifiable {
 /// One source of one torrent: its info hash and file index.
 func streamKey(_ s: StreamCandidate) -> String { "\(s.infoHash):\(s.fileIndex.map(String.init) ?? "nil")" }
 
-/// A source the player left: `stream` is its `streamKey`; `failed` when it couldn't play.
+/// A source the player left; `failed` when it couldn't play.
 struct Switched {
     let target: PlayTarget
-    let stream: String
+    let stream: StreamCandidate
     let failed: Bool
     var failedKeys: Set<String> = []
 }
@@ -82,20 +82,27 @@ final class AppModel {
     var tab: AppTab = .home
     /// Each tab's own stack of pages.
     var paths: [AppTab: [Route]] = [:]
-    /// Settings, shown as a sheet over every tab, and the pages open in it.
+    /// Settings, shown as a sheet over every tab, and the pages open in it. On the Mac it is a window
+    /// of its own, and counts as open until the main window is in front again.
     var settingsOpen = false
     var settingsPath: [SettingsPage] = []
+    /// Goes up each time a page asks for Settings, so a window already open behind comes to the front.
+    private(set) var settingsAsked = 0
     /// Each saved key's last check, so the Settings list and the key's own page agree. Nil: not checked yet.
     var accountChecks: [Secret: AccountCheck] = [:]
-    /// The video playing, shown full screen over everything.
+    /// The video playing, shown full screen over everything, or in its small window while you browse.
     var playing: PlayRequest?
+    /// The video goes on in the Picture in Picture window: the player is put away, and the pages are on show.
+    var floating = false
+    /// The player has the screen.
+    var watching: Bool { playing != nil && !floating }
 
     /// The session of the video playing, for the menus on the Mac.
     var player: PlayerModel?
     /// What Unmute goes back to on the Mac, kept from one video to the next.
     @ObservationIgnored var volumeBeforeMute: Float = 1
-    /// Set by a list opened from the player: Back carries on with the video.
-    @ObservationIgnored var carryOn: (() -> Void)?
+    /// Set by a list opened from the player, with that page's own mark: Back carries on with the video.
+    @ObservationIgnored var carryOn: (page: UUID, run: () -> Void)?
 
     /// The source the player left for the list (Other sources, or after it failed). Read once by that list.
     var switched: Switched?
@@ -147,30 +154,31 @@ final class AppModel {
 
     /// Shows a tab; picking the one already open goes back to its first page.
     func go(_ tab: AppTab) {
-        if self.tab == tab {
-            paths[tab] = []
-            return
-        }
-        #if os(macOS)
-        // The Mac builds a page anew when you come back to it: a list that started a source by itself doesn't again.
-        paths[self.tab] = paths[self.tab]?.map { route in
-            guard case .sources(let target, _, let fromStart, _) = route else { return route }
-            return .sources(target, fromStart: fromStart, choose: true)
-        }
-        #endif
-        self.tab = tab
+        if self.tab == tab { paths[tab] = [] } else { self.tab = tab }
     }
 
     /// One page back on this tab.
     func back() {
-        if let carryOn { return carryOn() }
+        if let carryOn { return carryOn.run() }
         if paths[tab]?.isEmpty == false { paths[tab]?.removeLast() }
+    }
+
+    /// The Mac's window closed. Opened again it builds its pages anew, and a list of sources could
+    /// start one by itself, so each tab is left at the page before.
+    func windowClosed() {
+        for (tab, path) in paths {
+            guard case .sources? = path.last else { continue }
+            var left = path
+            PlayerModel.dropPlayPages(&left)
+            paths[tab] = left
+        }
     }
 
     /// Opens Settings, at `page` when one is given.
     func openSettings(_ page: SettingsPage? = nil) {
         settingsPath = page.map { [$0] } ?? []
         settingsOpen = true
+        settingsAsked += 1
     }
 
     /// Checks a saved key with its service and keeps what it found in `accountChecks`.
@@ -200,8 +208,14 @@ final class AppModel {
         if secrets.get(secret) == token { accountChecks[secret] = found }
     }
 
-    func open(_ route: Route, in tab: AppTab? = nil) {
-        paths[tab ?? self.tab, default: []].append(route)
+    /// Opens a page on this tab; the one already on top isn't opened twice.
+    func open(_ route: Route) {
+        let path = paths[tab] ?? []
+        if case .title(let ref) = route {
+            paths[tab] = opening(ref, on: path)
+        } else if path.last != route {
+            paths[tab] = path + [route]
+        }
     }
 
     func openTitle(_ ref: TitleRef) { open(.title(ref)) }
@@ -210,32 +224,33 @@ final class AppModel {
     func swapTitle(_ ref: TitleRef) {
         var path = paths[tab] ?? []
         if case .title? = path.last { path.removeLast() }
-        path.append(.title(ref))
-        paths[tab] = path
+        paths[tab] = opening(ref, on: path)
     }
 
-    /// The player's cover is up: from a request until the cover has left the screen.
-    @ObservationIgnored private var playerUp = false
-    /// Asked for while the last player was still leaving; shown once it has gone.
-    @ObservationIgnored private var playNext: PlayRequest?
-
-    func play(_ request: PlayRequest) {
-        // The next episode can be ready before the last player has left the screen. A cover
-        // given a new video on its way out keeps the closed player, so the new one waits.
-        guard !playerUp else {
-            playNext = request
-            return
+    /// A title already open on this stack is gone back to, as it was left, and not opened a second
+    /// time. Lists and details can know it by different IDs, so the ones they resolve to are compared.
+    func opening(_ ref: TitleRef, on path: [Route]) -> [Route] {
+        let id = catalog.resolved(ref).id
+        let at = path.lastIndex { route in
+            guard case .title(let open) = route else { return false }
+            return catalog.resolved(open).id == id
         }
-        playerUp = true
+        guard let at else { return path + [.title(ref)] }
+        return Array(path[...at])
+    }
+
+    /// Every video plays on the one engine, so one still in the small window ends first, and its place is saved.
+    func play(_ request: PlayRequest) {
+        player?.close()
+        floating = false
         playing = request
     }
 
-    /// The player's cover has left the screen.
-    func playerGone() {
-        playerUp = false
-        guard let next = playNext else { return }
-        playNext = nil
-        play(next)
+    /// The player of `request` is done. Another video may have taken its place already.
+    func playerClosed(_ request: PlayRequest) {
+        guard playing?.id == request.id else { return }
+        playing = nil
+        floating = false
     }
 
     /// Starts loading a title, so opening it is quick.

@@ -246,8 +246,10 @@ The app is native Swift and SwiftUI, in `ios/`, with the same rules as
 the TV app: the version you picked, never a guessed file, and subtitles in
 your language. It has the same tabs, title pages and player, made for touch,
 with Picture in Picture, AirPlay and lock-screen controls, and your keys stay
-in the device's Keychain. It is one app for both, laid out for each screen; on
-an iPhone the player turns sideways by itself. It needs iPadOS or iOS 18 or later.
+in the device's Keychain. With Picture in Picture the video carries on in its
+small window while you browse. It is one app for both, laid out for each screen;
+on an iPhone the player turns sideways by itself. It needs iPadOS or iOS 18 or
+later.
 
 **Install on an iPad or iPhone:** download `filora-ios-1.2.0.ipa` from the
 [iPad and iPhone release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.2.0)
@@ -301,13 +303,16 @@ While a video plays, click it to pause and double-click it for full screen. The 
 | ↑ ↓ | Volume |
 | M | Mute |
 | [ ] | Slower or faster |
-| T | Audio and subtitles |
+| T | Subtitles |
+| A | Audio |
+| P | Speed and picture |
 | N | Next episode |
 | F | Full screen |
 | Esc | Leave full screen, then close the video |
 
 Elsewhere, ⌘1 to ⌘4 open Home, Movies, Shows and Watchlist, ⌘F opens Search and
-⌘[ goes back.
+⌘[ goes back, in Settings too. Each page in the sidebar keeps its place while
+you're on another; click the open one to go back to its start.
 
 ## What it doesn't do
 

@@ -29,7 +29,6 @@ struct PlayerIconButton: View {
  */
 struct PlayerControls: View {
     let model: PlayerModel
-    let pip: PictureInPicture
     /// The top edge of the bottom bar, so subtitles can sit above it.
     @Binding var bottomBar: CGFloat
 
@@ -80,8 +79,8 @@ struct PlayerControls: View {
             #else
             AirPlayButton().frame(width: 44, height: 44)
             #endif
-            if pip.possible {
-                PlayerIconButton(symbol: pip.active ? "pip.exit" : "pip.enter", label: "Picture in Picture", size: 18) { pip.toggle() }
+            if model.pip.possible {
+                PlayerIconButton(symbol: model.pip.active ? "pip.exit" : "pip.enter", label: "Picture in Picture", size: 18) { model.pip.toggle() }
             }
             #if os(macOS)
             PlayerIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Full screen", size: 16) { MacWindow.toggleFullScreen() }

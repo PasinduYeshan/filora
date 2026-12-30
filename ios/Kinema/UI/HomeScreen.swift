@@ -5,6 +5,7 @@ import SwiftUI
 /// Home: pick something to watch. Ported from HomeScreen in android/.../ui/HomeScreens.kt.
 struct HomeScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.pageShown) private var shown
     // Genre rows leave out what the Popular rows already show, as on the Shows and Movies tabs.
     @State private var popularShows: Set<String> = []
     @State private var popularMovies: Set<String> = []
@@ -92,10 +93,11 @@ struct HomeScreen: View {
         }
         // The Spotlight runs edge to edge under the tab bar, as on the TV.
         .ignoresSafeArea(edges: picks.isEmpty ? [] : .top)
-        .navigationTitle("Filora")
+        .pageTitle("Filora")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(picks.isEmpty ? .automatic : .hidden, for: .navigationBar)
+        .toolbar(picks.isEmpty || !shown ? .automatic : .hidden, for: .navigationBar)
         .onAppear { now = Int(Date().timeIntervalSince1970 * 1000) }
+        .onChange(of: shown) { now = Int(Date().timeIntervalSince1970 * 1000) }
         .task(id: "\(providers.map(\.rawValue))|\(trending)") {
             guard trending else { return }
             let catalog = app.catalog

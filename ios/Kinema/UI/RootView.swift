@@ -3,11 +3,37 @@ import KinemaServices
 import SwiftUI
 
 /// Four tabs along the top and Search as the round button at their end, each with its own
-/// stack of pages; Settings as a sheet from the gear on each tab's first page; the player over everything.
+/// stack of pages; Settings as a sheet from the gear on each tab's first page. A video has the whole
+/// screen. Its player lies under the pages, which give way to it: with the video in its small window
+/// they cover it again, and the picture keeps its place on the screen, which that window needs.
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
+        ZStack {
+            if let request = app.playing {
+                PlayerScreen(request: request) { app.playerClosed(request) }
+                    .id(request.id)
+            }
+            pages
+                .background(Palette.background.ignoresSafeArea())
+                .disabled(app.watching)
+                .allowsHitTesting(!app.watching)
+                .accessibilityHidden(app.watching)
+                .animation(.easeOut(duration: 0.25)) { $0.opacity(app.watching ? 0 : 1) }
+        }
+        // Not while the app is left: opened again with no status bar, an iPad gives the pages no room for it.
+        .statusBarHidden(app.watching && phase == .active)
+        .persistentSystemOverlays(app.watching ? .hidden : .automatic)
+        .onChange(of: app.watching) { _, on in
+            ScreenTurn.setPlaying(on)
+            // Typing in Search ends when the player comes back over it.
+            if on { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+        }
+    }
+
+    @ViewBuilder private var pages: some View {
         @Bindable var app = app
         TabView(selection: $app.tab) {
             ForEach(AppTab.allCases.filter { $0 != .search }) { tab in
@@ -19,9 +45,6 @@ struct RootView: View {
             SettingsSheet()
                 .presentationSizing(.page)
                 .presentationBackground(Palette.background)
-        }
-        .fullScreenCover(item: $app.playing, onDismiss: { app.playerGone() }) { request in
-            PlayerScreen(request: request)
         }
     }
 

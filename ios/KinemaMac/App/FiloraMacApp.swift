@@ -33,7 +33,11 @@ struct FiloraMacApp: App {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appSettings) { SettingsItem() }
             CommandGroup(before: .sidebar) { PagesMenu(app: app) }
-            CommandMenu("Playback") { PlaybackMenu(player: app.player, playing: app.player?.playing == true, muted: app.player?.volume == 0, hasNext: app.player?.next != nil) }
+            CommandMenu("Playback") {
+                // A video in its small window is played from that window's own buttons.
+                let player = app.watching ? app.player : nil
+                PlaybackMenu(player: player, playing: player?.playing == true, muted: player?.volume == 0, hasNext: player?.next != nil)
+            }
             CommandGroup(replacing: .help) {
                 Link("Filora Guide", destination: URL(string: "https://filora.yeshandev.com/guide/")!)
             }
@@ -89,13 +93,24 @@ private struct PagesMenu: View {
         Button("Search") { browse { app.go(.search) } }
             .keyboardShortcut("f")
         Divider()
-        Button("Back") { browse { app.back() } }
+        Button("Back", action: back)
             .keyboardShortcut("[")
         Divider()
     }
 
+    /// Not over a video, nor under a sheet, which would stay over another page.
     private func browse(_ go: () -> Void) {
-        if app.playing == nil { go() }
+        if !app.watching && MacWindow.main?.attachedSheet == nil { go() }
+    }
+
+    /// Back in the window in front: Settings has pages of its own. A sheet or a panel in front has none.
+    private func back() {
+        guard let front = NSApp.keyWindow else { return }
+        if front === MacWindow.settings {
+            if front.attachedSheet == nil && !app.settingsPath.isEmpty { app.settingsPath.removeLast() }
+        } else if front === MacWindow.main {
+            browse { app.back() }
+        }
     }
 }
 

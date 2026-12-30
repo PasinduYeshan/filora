@@ -57,7 +57,8 @@ struct MacPlayerInput: View {
     }
 
     private var chromeShown: Bool {
-        switch model.overlay {
+        if model.app.floating { return true }
+        return switch model.overlay {
         case .none, .skip, .skipped: !model.firstFrame || model.ended || model.error != nil
         default: true
         }
@@ -91,9 +92,10 @@ struct MacPlayerInput: View {
     }
 
     /// The player's keys, taken before any view sees them: the button used last would keep the
-    /// space bar for itself. Not while a sheet is open, which has its own use for them.
+    /// space bar for itself. Not while a sheet is open, which has its own use for them, nor
+    /// while the pages are on show with the video in its small window.
     private func handled(_ event: NSEvent) -> Bool {
-        guard let window = event.window, window === MacWindow.main, window.attachedSheet == nil else { return false }
+        guard !model.app.floating, let window = event.window, window === MacWindow.main, window.attachedSheet == nil else { return false }
         let held = event.modifierFlags.intersection([.command, .control, .option])
         if held == .command, event.charactersIgnoringModifiers == "." {
             model.exit()
