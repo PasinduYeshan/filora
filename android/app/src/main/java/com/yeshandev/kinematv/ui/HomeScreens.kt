@@ -101,6 +101,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 
+/** Home's rows, in the order they are on the page. Their names are the rows' names in a [BackTarget]. */
+internal enum class HomeRow {
+    Spotlight, UpNext, NewEpisodes, TopMovies, Because, Watchlist, TopShows, FirstGenre, Categories,
+    PopularMovies, SecondGenre, PopularShows, RatedMovies, RatedShows,
+}
+
+/** The row to go back to of those [there], which are in page order: [row], else the one above it, else the first. */
+internal fun nearestRow(row: HomeRow, there: List<HomeRow>): HomeRow? = there.lastOrNull { it <= row } ?: there.firstOrNull()
+
 /** Home: pick something to watch. */
 @Composable
 fun HomeScreen(
@@ -145,37 +154,35 @@ fun HomeScreen(
         }
     }
     // Long press on Continue watching asks to take a title off the row. Focus then goes to
-    // the poster that took its place, or to the next row when the row is gone.
+    // the poster that took its place, or to the row above when the row is gone.
     var removing by remember { mutableStateOf<TitleRef?>(null) }
-    var refocus by remember { mutableStateOf<Int?>(null) }
-    var focusNextRow by remember { mutableStateOf(false) }
+    val target = LocalBackTarget.current
     LaunchedEffect(focusContinue, continuing.isNotEmpty()) {
         if (focusContinue && continuing.isNotEmpty()) {
-            refocus = 0
+            target?.returnTo(BackPlace(HomeRow.UpNext.name, continuing.first().id, 0))
             onContinueFocused()
         }
-    }
-    // When Up next goes, focus goes up to the Spotlight.
-    val nextRow = remember { FocusRequester() }
-    LaunchedEffect(focusNextRow) {
-        if (!focusNextRow) return@LaunchedEffect
-        withFrameNanos { }
-        runCatching { listState.scrollToItem(0) }
-        runCatching { nextRow.requestFocus() }
-        focusNextRow = false
     }
     val scope = rememberCoroutineScope()
     // Trending lists feed the Spotlight and the Top 10 rows: loaded once here.
     val trendingShows = rememberListing(app, Kind.Series, Listing.Trending, trending)
     val trendingMovies = rememberListing(app, Kind.Movie, Listing.Trending, trending)
-    // Details give the backdrops, episode names and new episodes; most are cached already.
-    val details = remember { mutableStateMapOf<String, TitleDetail>() }
+    // Details give the backdrops, episode names and new episodes. Those already loaded are there
+    // on the first frame, so coming back finds the same rows and Spotlight.
+    val details = remember {
+        mutableStateMapOf<String, TitleDetail>().apply {
+            (continuing + saved + trendingMovies.orEmpty() + trendingShows.orEmpty())
+                .filter(app.catalog::hasDetail)
+                .forEach { t -> app.catalog.knownDetail(t)?.let { put(t.id, it) } }
+        }
+    }
     val now = remember { System.currentTimeMillis() }
     val savedShows = remember(saved) { saved.filter { it.kind == Kind.Series } }
     val continuingIds = remember(continuing) { continuing.map { it.id }.toSet() }
     val fresh = savedShows.filter { it.id !in continuingIds && watchlistInfo(library, it, details[it.id], now).highlight }
-    // Saved from the Spotlight itself: they stay in it, so the page doesn't change under the focus.
-    var savedHere by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Saved from the Spotlight itself, or on the page it opened: they stay in it, so the page
+    // doesn't change under the focus.
+    var savedHere by remember { mutableStateOf(setOfNotNull(target?.openedIn(HomeRow.Spotlight.name)?.id)) }
     // A trending title by the ID its details give, which is the one the library has.
     val knownIds = details.mapValues { it.value.ref.id }
     val picks = remember(continuing, fresh, trendingShows, trendingMovies, library.titles, savedHere, knownIds) {
@@ -196,18 +203,55 @@ fun HomeScreen(
                 if (size < SPOTLIGHT_MAX) shows.getOrNull(i)?.let { add(SpotlightPick(it, SpotlightReason.Trending)) }
                 i++
             }
-        }.distinctBy { it.title.id }.take(SPOTLIGHT_MAX)
+        }.distinctBy { knownIds[it.title.id] ?: it.title.id }.take(SPOTLIGHT_MAX)
     }
     LaunchedEffect(picks.isEmpty()) { if (picks.isEmpty()) onArt(null) }
     val wanted = remember(picks, continuing, savedShows) { (picks.map { it.title } + continuing + savedShows).distinctBy { it.id } }
     LaunchedEffect(wanted.map { it.id }) {
         for (t in wanted) {
-            if (t.id in details) continue
-            try { details[t.id] = app.catalog.detail(t).also { app.library.adopt(t.id, it.ref) } } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
+            val detail = details[t.id]
+                ?: try { app.catalog.detail(t).also { details[t.id] = it } } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
+            app.library.adopt(t.id, detail.ref)
         }
     }
     // Saved titles already in Up next are left out of Watchlist, so a title shows once.
     val savedRest = remember(saved, continuingIds) { saved.filter { it.id !in continuingIds } }
+    val topMovies = trendingMovies?.take(10).orEmpty()
+    val topShows = trendingShows?.take(10).orEmpty()
+    var noneSimilar by remember(lastWatched?.id) { mutableStateOf(false) }
+    val rows = HomeRow.entries.filter { row ->
+        when (row) {
+            HomeRow.Spotlight -> picks.isNotEmpty()
+            HomeRow.UpNext -> continuing.isNotEmpty()
+            HomeRow.NewEpisodes -> fresh.isNotEmpty()
+            HomeRow.TopMovies -> topMovies.isNotEmpty()
+            HomeRow.Because -> lastWatched != null && extras && !noneSimilar
+            HomeRow.Watchlist -> savedRest.isNotEmpty()
+            HomeRow.TopShows -> topShows.isNotEmpty()
+            HomeRow.FirstGenre -> genreRows.isNotEmpty()
+            HomeRow.Categories -> categories.isNotEmpty()
+            HomeRow.PopularMovies, HomeRow.PopularShows -> true
+            HomeRow.SecondGenre -> genreRows.size > 1
+            HomeRow.RatedMovies, HomeRow.RatedShows -> topRated
+        }
+    }
+    // Rows come and go with what was watched, so the list may come back a few rows off: the row
+    // to go back to is brought into view, or the nearest one when it is gone.
+    LaunchedEffect(rows, trendingMovies == null, trendingShows == null) {
+        val place = target?.wanted ?: return@LaunchedEffect
+        val from = HomeRow.entries.firstOrNull { it.name == place.row } ?: return@LaunchedEffect
+        val loading = when (from) {
+            HomeRow.TopMovies -> trending && trendingMovies == null
+            HomeRow.TopShows -> trending && trendingShows == null
+            else -> false
+        }
+        if (loading) return@LaunchedEffect
+        val row = nearestRow(from, rows) ?: return@LaunchedEffect
+        if (row != from) target.returnTo(BackPlace(row.name, "", 0))
+        // What is in view is known once the list has been laid out.
+        withFrameNanos { }
+        listState.show(rows.indexOf(row))
+    }
     // While focus is in the Spotlight, Home stays at the very top instead of moving the focused
     // button to the TV's pivot, so moving along its buttons doesn't scroll the page up and down.
     val inSpotlight = remember { booleanArrayOf(false) }
@@ -226,13 +270,12 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(24.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (picks.isNotEmpty()) {
+        if (HomeRow.Spotlight in rows) {
             item(key = "spotlight") {
                 Spotlight(
                     picks, details, library, open, openResume, play,
                     onArt = onArt,
                     onToggleWatchlist = { savedHere = savedHere + it.id; app.library.toggle(it) },
-                    primary = nextRow,
                     onInside = { inSpotlight[0] = it },
                     // Coming up from further down, the list may not be at its first item yet: once
                     // that scroll has ended, go to the very top so the whole Spotlight shows.
@@ -246,7 +289,7 @@ fun HomeScreen(
                 )
             }
         }
-        if (continuing.isNotEmpty()) {
+        if (HomeRow.UpNext in rows) {
             item(key = "continue", contentType = WIDE) {
                 // OK opens the Resume screen, not the title page; resting on a card loads only what it needs.
                 CompositionLocalProvider(LocalPrefetch provides prefetchResume) {
@@ -256,60 +299,86 @@ fun HomeScreen(
                         openResume,
                         info = { upNextInfo(library, it, details[it.id]) },
                         onLongPress = { removing = it },
-                        focusAt = refocus,
-                        onFocused = { refocus = null },
-                        key = "continue",
+                        key = HomeRow.UpNext.name,
                         still = { upNextStill(library, it, details[it.id]) },
                     )
                 }
             }
         }
-        if (fresh.isNotEmpty()) {
-            item(key = "fresh", contentType = SHELF) { Shelf("New episodes", fresh, open, info = { watchlistInfo(library, it, details[it.id], now) }) }
+        if (HomeRow.NewEpisodes in rows) {
+            item(key = "fresh", contentType = SHELF) {
+                Shelf("New episodes", fresh, open, info = { watchlistInfo(library, it, details[it.id], now) }, key = HomeRow.NewEpisodes.name)
+            }
         }
-        trendingMovies?.take(10)?.takeIf { it.isNotEmpty() }?.let { top ->
-            item(key = "top-movies", contentType = RANKED) { Shelf("Top 10 movies this week", top, open, info = { resumeInfo(library, it) }, ranked = true) }
+        if (HomeRow.TopMovies in rows) {
+            item(key = "top-movies", contentType = RANKED) {
+                Shelf("Top 10 movies this week", topMovies, open, info = { resumeInfo(library, it) }, key = HomeRow.TopMovies.name, ranked = true)
+            }
         }
-        if (lastWatched != null && extras) {
-            item(key = "because-${lastWatched.id}", contentType = SHELF) { SimilarShelf(app, lastWatched, open) }
+        if (lastWatched != null && HomeRow.Because in rows) {
+            item(key = "because-${lastWatched.id}", contentType = SHELF) { SimilarShelf(app, lastWatched, open, onNone = { noneSimilar = true }) }
         }
-        if (savedRest.isNotEmpty()) item(key = "library", contentType = SHELF) { Shelf("Watchlist", savedRest, open, info = { watchlistInfo(library, it, details[it.id], now) }) }
-        trendingShows?.take(10)?.takeIf { it.isNotEmpty() }?.let { top ->
-            item(key = "top-shows", contentType = RANKED) { Shelf("Top 10 shows this week", top, open, info = { resumeInfo(library, it) }, ranked = true) }
+        if (HomeRow.Watchlist in rows) {
+            item(key = "library", contentType = SHELF) {
+                Shelf("Watchlist", savedRest, open, info = { watchlistInfo(library, it, details[it.id], now) }, key = HomeRow.Watchlist.name)
+            }
         }
-        genreRows.getOrNull(0)?.let { row -> item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
-        if (categories.isNotEmpty()) {
+        if (HomeRow.TopShows in rows) {
+            item(key = "top-shows", contentType = RANKED) {
+                Shelf("Top 10 shows this week", topShows, open, info = { resumeInfo(library, it) }, key = HomeRow.TopShows.name, ranked = true)
+            }
+        }
+        if (HomeRow.FirstGenre in rows) {
+            val row = genreRows[0]
+            item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) {
+                CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind), key = HomeRow.FirstGenre.name)
+            }
+        }
+        if (HomeRow.Categories in rows) {
             item(key = "categories") { CategoryRow(app, categories, openCategory, null) }
         }
-        item(key = "movies", contentType = SHELF) { CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }) }
-        genreRows.getOrNull(1)?.let { row -> item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) { CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind)) } }
-        item(key = "series", contentType = SHELF) {
-            CatalogShelf(app, "Popular shows", Kind.Series, null, open, onLoaded = { l -> popularShows = l.map { it.id }.toSet() })
+        item(key = "movies", contentType = SHELF) {
+            CatalogShelf(app, "Popular movies", Kind.Movie, null, open, onLoaded = { l -> popularMovies = l.map { it.id }.toSet() }, key = HomeRow.PopularMovies.name)
         }
-        if (topRated) {
-            item(key = "top-movies-rated", contentType = SHELF) { CatalogShelf(app, "Top rated movies", Kind.Movie, null, open, listing = Listing.TopRated) }
-            item(key = "top-series", contentType = SHELF) { CatalogShelf(app, "Top rated shows", Kind.Series, null, open, listing = Listing.TopRated) }
+        if (HomeRow.SecondGenre in rows) {
+            val row = genreRows[1]
+            item(key = "taste-${row.genre}-${row.kind}", contentType = SHELF) {
+                CatalogShelf(app, row.title, row.kind, row.genre, open, exclude = popularIds(row.kind), key = HomeRow.SecondGenre.name)
+            }
+        }
+        item(key = "series", contentType = SHELF) {
+            CatalogShelf(app, "Popular shows", Kind.Series, null, open, onLoaded = { l -> popularShows = l.map { it.id }.toSet() }, key = HomeRow.PopularShows.name)
+        }
+        if (HomeRow.RatedMovies in rows) {
+            item(key = "top-movies-rated", contentType = SHELF) {
+                CatalogShelf(app, "Top rated movies", Kind.Movie, null, open, listing = Listing.TopRated, key = HomeRow.RatedMovies.name)
+            }
+            item(key = "top-series", contentType = SHELF) {
+                CatalogShelf(app, "Top rated shows", Kind.Series, null, open, listing = Listing.TopRated, key = HomeRow.RatedShows.name)
+            }
         }
         item(key = "credit") { CatalogCredit(app) }
     }
     }
     removing?.let { title ->
         val index = continuing.indexOfFirst { it.id == title.id }.coerceAtLeast(0)
-        val keep = { removing = null; refocus = index }
+        val close: () -> Unit = {
+            removing = null
+            target?.returnTo(BackPlace(HomeRow.UpNext.name, title.id, index))
+        }
         ConfirmDialog(
             icon = R.drawable.ic_close,
             title = "Remove ${title.name}?",
             body = "It leaves Continue watching but keeps its place and watched episodes. Playing it brings it back.",
             // Keeping it is first, so a stray OK keeps it.
             first = "Keep it",
-            onFirst = keep,
+            onFirst = close,
             second = "Remove",
             onSecond = {
-                removing = null
-                if (continuing.size > 1) refocus = index else focusNextRow = true
                 app.library.hideFromContinue(title.id)
+                close()
             },
-            onDismiss = keep,
+            onDismiss = close,
         )
     }
 }
@@ -327,8 +396,7 @@ private fun CategoryRow(app: KinemaApp, categories: List<Category>, openCategory
         )
         // Back from a category's page lands on its tile.
         val target = LocalBackTarget.current
-        val back = rememberBackFocus(CATEGORY_ROW)
-        if (back != null) LaunchedEffect(back) { focusBack(back) }
+        val back = rememberBackFocus(HomeRow.Categories.name, { categories.map { it.key } })
         // Sixteen tiles at most: a plain scrolling row. Coming back to it lands on the tile left last.
         Row(
             Modifier.focusRestorer().horizontalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 6.dp),
@@ -337,7 +405,7 @@ private fun CategoryRow(app: KinemaApp, categories: List<Category>, openCategory
             categories.forEachIndexed { i, c ->
                 CategoryTile(
                     c,
-                    onClick = { target?.note(CATEGORY_ROW, c.key); openCategory(c, null) },
+                    onClick = { target?.note(HomeRow.Categories.name, c.key, i); openCategory(c, null) },
                     art = art[c.key],
                     modifier = Modifier.width(CATEGORY_TILE_WIDTH).then(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier).backFocus(back, c.key),
                 )
@@ -346,16 +414,18 @@ private fun CategoryRow(app: KinemaApp, categories: List<Category>, openCategory
     }
 }
 
-/** Titles like the last one watched, from TMDB. Left out until it has some. */
+/** Titles like the last one watched, from TMDB. Left out until it has some; [onNone] when it has none to show. */
 @Composable
-private fun SimilarShelf(app: KinemaApp, title: TitleRef, open: (TitleRef) -> Unit) {
+private fun SimilarShelf(app: KinemaApp, title: TitleRef, open: (TitleRef) -> Unit, onNone: () -> Unit) {
     val library by app.library.state.collectAsState()
-    var items by remember(title.id) { mutableStateOf<List<TitleRef>?>(null) }
+    var items by remember(title.id) { mutableStateOf(app.catalog.cachedSimilar(title)) }
     LaunchedEffect(title.id) {
-        items = try { app.catalog.similar(title) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        if (items == null) items = try { app.catalog.similar(title) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
     }
     val list = items?.filter { it.id != title.id && library.titles.none { s -> s.title.id == app.catalog.resolved(it).id } }
-    if (!list.isNullOrEmpty()) Shelf("Because you watched ${title.name}", list, open, info = { resumeInfo(library, it) })
+    if (list != null && list.isEmpty()) LaunchedEffect(title.id) { onNone() }
+    // One name whatever was watched last: playing something from the row changes its title.
+    if (!list.isNullOrEmpty()) Shelf("Because you watched ${title.name}", list, open, info = { resumeInfo(library, it) }, key = HomeRow.Because.name)
 }
 
 /**
@@ -382,18 +452,17 @@ fun BrowseScreen(app: KinemaApp, kind: Kind, open: (TitleRef) -> Unit, listState
     val sorts = remember(kind, filters, prefs.providers, tmdbRefused) { app.catalog.findSorts(kind, filters) }
     val sort = chosenSort?.takeIf { it in sorts } ?: sorts.firstOrNull()
     val filtering = !filters.isEmpty || chosenSort != null
-    var openedId by rememberSaveable { mutableStateOf<String?>(null) }
     var total by remember { mutableStateOf<Int?>(null) }
     // The filter row is drawn anew when the rows and the grid swap; focus goes back to the chip used.
     var refocus by remember { mutableStateOf<Facet?>(null) }
-    fun change(f: Filters) { filtersKey = f.key; openedId = null; total = null }
+    fun change(f: Filters) { filtersKey = f.key; total = null }
     fun clear() { refocus = Facet.Genre; chosenSort = null; change(Filters()) }
 
     val bar = @Composable { modifier: Modifier ->
         FilterBar(
             app, kind, filters, sorts, sort,
             onFilters = ::change,
-            onSort = { chosenSort = it; openedId = null; total = null },
+            onSort = { chosenSort = it; total = null },
             modifier = modifier.padding(horizontal = 48.dp),
             clearable = filtering,
             onClear = ::clear,
@@ -443,8 +512,7 @@ fun BrowseScreen(app: KinemaApp, kind: Kind, open: (TitleRef) -> Unit, listState
                         load = { app.catalog.find(kind, filters, sort, it) },
                         failed = "Couldn't load $noun",
                         empty = "No $noun match these filters.",
-                        openedId = openedId,
-                        onOpen = { openedId = it.id; open(it) },
+                        onOpen = open,
                         info = { t -> resumeInfo(library, t) },
                         takeFocus = false,
                         onTotal = { total = it },
@@ -471,6 +539,7 @@ private fun CatalogShelf(
     onLoaded: (List<TitleRef>) -> Unit = {},
     listing: Listing? = null,
     firstFocus: FocusRequester? = null,
+    key: String = title,
 ) {
     val prefs by app.settings.state.collectAsState()
     val library by app.library.state.collectAsState()
@@ -496,7 +565,7 @@ private fun CatalogShelf(
     }
     val list = remember(items, exclude) { items?.filter { it.id !in exclude } }
     when {
-        list != null -> if (list.isNotEmpty()) Shelf(title, list, open, info = { resumeInfo(library, it) }, firstFocus = firstFocus)
+        list != null -> if (list.isNotEmpty()) Shelf(title, list, open, info = { resumeInfo(library, it) }, firstFocus = firstFocus, key = key)
         error != null -> Column(Modifier.padding(horizontal = 48.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Palette.text)
             Text("Couldn't load: $error", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
@@ -576,6 +645,8 @@ fun LibraryScreen(app: KinemaApp, open: (TitleRef) -> Unit, onBrowse: () -> Unit
             "Open a title and press Watchlist to keep it here. What you watch is listed here too.",
             action = "Browse titles",
             onAction = onBrowse,
+            // The last title was taken off on its page.
+            takeFocus = LocalBackTarget.current?.wanted != null,
         )
         return
     }
@@ -605,10 +676,16 @@ fun LibraryScreen(app: KinemaApp, open: (TitleRef) -> Unit, onBrowse: () -> Unit
     // Back from a poster or a history line goes up to the chips first; Back there goes on to the tab bar.
     var inList by remember { mutableStateOf(false) }
     var onChips by remember { mutableStateOf(false) }
-    // Back from a title lands on the poster or history line it was opened from.
+    // Back from a title lands on the poster or history line it was opened from, or on the one that
+    // took its place; with none left, on the selected chip.
     val target = LocalBackTarget.current
-    val back = rememberBackFocus(if (view == LibraryView.History) HISTORY_LIST else WATCHLIST_GRID)
-    if (back != null) LaunchedEffect(back) { focusBack(back) }
+    val inHistory = view == LibraryView.History
+    val back = rememberBackFocus(
+        if (inHistory) HISTORY_LIST else WATCHLIST_GRID,
+        { (if (inHistory) days.flatMap { it.second }.map(::historyKey) else shown.map { it.id }).ifEmpty { listOf(view.name) } },
+    ) { index ->
+        listState.show(if (inHistory) historyItem(days.map { it.second.size }, index) else 1 + index / WATCHLIST_COLUMNS)
+    }
     BackHandler(enabled = inList && !onChips) {
         scope.launch {
             listState.scrollToItem(0)
@@ -638,7 +715,7 @@ fun LibraryScreen(app: KinemaApp, open: (TitleRef) -> Unit, onBrowse: () -> Unit
                 LibraryView.entries.forEach { v ->
                     if (v == LibraryView.History) Box(Modifier.padding(horizontal = 6.dp).size(width = 1.dp, height = 24.dp).background(Palette.hairline))
                     val label = if (v == LibraryView.History) v.label else "${v.label} · ${saved.count { v.kind == null || it.kind == v.kind }}"
-                    FilterChip(selected = view == v, onClick = { view = v }, colors = chipColors(), scale = chipScale(), modifier = Modifier.focusRequester(chipFocus[v.ordinal])) { Text(label) }
+                    FilterChip(selected = view == v, onClick = { view = v }, colors = chipColors(), scale = chipScale(), modifier = Modifier.focusRequester(chipFocus[v.ordinal]).backFocus(back, v.name)) { Text(label) }
                 }
             }
         }
@@ -660,12 +737,12 @@ fun LibraryScreen(app: KinemaApp, open: (TitleRef) -> Unit, onBrowse: () -> Unit
                 )
             }
         }
-        items(shown.chunked(WATCHLIST_COLUMNS), key = { row -> row.first().id }, contentType = { "posters" }) { row ->
+        itemsIndexed(shown.chunked(WATCHLIST_COLUMNS), key = { _, row -> row.first().id }, contentType = { _, _ -> "posters" }) { i, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(horizontal = 48.dp)) {
-                row.forEach { t ->
+                row.forEachIndexed { column, t ->
                     PosterCard(
                         t,
-                        onClick = { target?.note(WATCHLIST_GRID, t.id); open(t) },
+                        onClick = { target?.note(WATCHLIST_GRID, t.id, i * WATCHLIST_COLUMNS + column); open(t) },
                         modifier = Modifier.backFocus(back, t.id),
                         info = watchlistInfo(library, t, details[t.id], now),
                     )
@@ -718,13 +795,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.historyItems(
     item(key = "history-clear") {
         OutlinedButton(onClick = onClear, modifier = Modifier.padding(start = 48.dp, top = 18.dp)) { Text("Clear history") }
     }
+    var above = 0
     days.forEach { (day, entries) ->
+        val first = above
+        above += entries.size
         item(key = "day-$day", contentType = "day") {
             Text(day, style = MaterialTheme.typography.titleMedium, color = Palette.text, modifier = Modifier.padding(start = 48.dp, top = 24.dp, bottom = 6.dp))
         }
-        items(entries, key = { historyKey(it) }, contentType = { "history" }) { e ->
+        itemsIndexed(entries, key = { _, e -> historyKey(e) }, contentType = { _, _ -> "history" }) { i, e ->
             val key = historyKey(e)
-            HistoryRow(e, library, onOpen = { target?.note(HISTORY_LIST, key); open(e.title) }, modifier = Modifier.backFocus(back, key))
+            HistoryRow(e, library, onOpen = { target?.note(HISTORY_LIST, key, first + i); open(e.title) }, modifier = Modifier.backFocus(back, key))
         }
     }
 }
@@ -759,10 +839,16 @@ private fun HistoryRow(e: HistoryEntry, library: LibraryData, onOpen: () -> Unit
 
 private const val WATCHLIST_COLUMNS = 6
 
+/** Which item of the list the history's [line] is: under the chips and Clear history, each of the [days], given as line counts, has a heading. */
+internal fun historyItem(days: List<Int>, line: Int): Int {
+    var end = 0
+    val headings = 1 + days.takeWhile { count -> end += count; end <= line }.size
+    return 2 + headings + line
+}
+
 private fun historyKey(e: HistoryEntry) = "h-${e.title.id}:${e.season}:${e.episode}"
 
 /** Names for [BackTarget] of the rows that aren't a [Shelf]. */
-private const val CATEGORY_ROW = "categories"
 private const val WATCHLIST_GRID = "watchlist"
 private const val HISTORY_LIST = "history"
 

@@ -26,6 +26,9 @@ object Handoff {
     fun category(key: String): Category? = Category.parse(key) ?: people[key]
     fun title(key: String): TitleRef? = titles[key]
 
+    /** The IDs of the titles handed over so far that [match]. */
+    fun titleIds(match: (TitleRef) -> Boolean): List<String> = titles.values.filter(match).map { it.id }
+
     @Synchronized fun target(target: PlayTarget): String = "t${next++}".also { targets[it] = target }
     fun target(key: String): PlayTarget? = targets[key]
 
@@ -56,10 +59,11 @@ object Handoff {
 }
 
 /**
- * A source the player left: `stream` is its [streamKey]; `failed` when it couldn't play.
- * `failedKeys` are every source that wouldn't start on the way here, marked on the list.
+ * A source the player left, whole, so Back can go on with it before the list has loaded;
+ * `failed` when it couldn't play. `failedKeys` are every source that wouldn't start on the
+ * way here, marked on the list.
  */
-class Switched(val key: String, val stream: String, val failed: Boolean, val failedKeys: Set<String> = emptySet())
+class Switched(val key: String, val stream: StreamCandidate, val failed: Boolean, val failedKeys: Set<String> = emptySet())
 
 /**
  * What the player needs. `url` is the debrid link: memory only. `fallbacks` are the
@@ -89,6 +93,9 @@ object Routes {
     const val SOURCES = "sources/{key}"
     const val PLAYER = "player/{key}"
     const val CATEGORY = "category/{key}/{kind}"
+
+    /** Settings as a page of its own, over the one that asked for it. */
+    const val SETTINGS = "settings"
     fun detail(key: String) = "detail/${android.net.Uri.encode(key)}"
     fun resume(key: String) = "resume/${android.net.Uri.encode(key)}"
     fun sources(key: String) = "sources/$key"

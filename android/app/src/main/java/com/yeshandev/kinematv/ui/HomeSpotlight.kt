@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,9 +85,6 @@ enum class SpotlightReason(val label: String) {
     Trending("Trending this week"),
 }
 
-/** The Spotlight's name in a [BackTarget]. */
-private const val SPOTLIGHT = "spotlight"
-
 data class SpotlightPick(val title: TitleRef, val reason: SpotlightReason)
 
 /**
@@ -104,21 +102,29 @@ fun Spotlight(
     openResume: (TitleRef) -> Unit,
     play: (PlayTarget) -> Unit,
     onToggleWatchlist: (TitleRef) -> Unit,
-    primary: FocusRequester,
     onFocused: () -> Unit,
     /** Whether focus is in the Spotlight, for Home's scrolling. */
     onInside: (Boolean) -> Unit,
     /** The backdrop of the pick on show, for Root to draw full screen. */
     onArt: (String?) -> Unit,
 ) {
+    // A pick by the ID its details give, which it keeps once it is played or saved.
+    fun idOf(p: SpotlightPick) = details[p.title.id]?.ref?.id ?: p.title.id
     var index by rememberSaveable { mutableIntStateOf(0) }
     var inside by remember { mutableStateOf(false) }
-    // Back from a page opened here lands on Play again, as it lands on the poster in a row.
+    val primary = remember { FocusRequester() }
+    // Back from a page opened here lands on Play again, on the title that was opened.
     val target = LocalBackTarget.current
-    val back = rememberBackFocus(SPOTLIGHT)
-    if (back != null) LaunchedEffect(back) { focusBack(back) }
-    val at = index % picks.size
+    val back = rememberBackFocus(HomeRow.Spotlight.name, { picks.map(::idOf) })
+    var shownId by remember { mutableStateOf(target?.openedIn(HomeRow.Spotlight.name)?.id) }
+    // The title on show stays on show when the picks around it change, as they do once one is played.
+    val at = picks.indexOfFirst { it.title.id == shownId || idOf(it) == shownId }.takeIf { it >= 0 } ?: (index % picks.size)
     val pick = picks[at]
+    SideEffect {
+        shownId = idOf(pick)
+        index = at
+    }
+    val showPick = { i: Int -> shownId = idOf(picks[i]) }
     val title = pick.title
     val detail = details[title.id]
     LaunchedEffect(detail?.background) { onArt(detail?.background) }
@@ -126,10 +132,10 @@ fun Spotlight(
     val context = LocalContext.current
     val upcoming = details[picks[(at + 1) % picks.size].title.id]?.background
     LaunchedEffect(upcoming) { upcoming?.let { SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(it).build()) } }
-    LaunchedEffect(at, inside, picks.size) {
+    LaunchedEffect(at, inside, picks) {
         if (inside || picks.size < 2) return@LaunchedEffect
         delay(SPOTLIGHT_ADVANCE_MS)
-        index = (at + 1) % picks.size
+        showPick((at + 1) % picks.size)
     }
     // Each button keeps the whole Spotlight in view: moving along them would otherwise nudge the list.
     val keepInView = Modifier.onFocusChanged { if (it.isFocused) onFocused() }
@@ -186,7 +192,7 @@ fun Spotlight(
                 }
                 Button(
                     onClick = {
-                        target?.note(SPOTLIGHT, title.id)
+                        target?.note(HomeRow.Spotlight.name, idOf(pick), at)
                         when {
                             pick.reason == SpotlightReason.Continue -> openResume(title)
                             start != null -> play(start)
@@ -196,7 +202,7 @@ fun Spotlight(
                     // Left from Play goes back a pick, as Right past the last button goes on to the next.
                     modifier = keepInView.height(ACTION_SIZE).focusRequester(primary).backFocus(back, back?.id.orEmpty()).onPreviewKeyEvent {
                         if (picks.size > 1 && it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) {
-                            index = (at - 1 + picks.size) % picks.size
+                            showPick((at - 1 + picks.size) % picks.size)
                             true
                         } else false
                     },
@@ -224,16 +230,16 @@ fun Spotlight(
                     onClick = { onToggleWatchlist(entry) },
                     modifier = keepInView,
                 )
-                RoundButton(icon = R.drawable.ic_info, label = if (title.kind == Kind.Series) "Episodes and details" else "Details", onClick = { target?.note(SPOTLIGHT, title.id); open(title) }, modifier = keepInView)
+                RoundButton(icon = R.drawable.ic_info, label = if (title.kind == Kind.Series) "Episodes and details" else "Details", onClick = { target?.note(HomeRow.Spotlight.name, idOf(pick), at); open(title) }, modifier = keepInView)
                 if (picks.size > 1) {
                     // Right on the arrow keeps going: each press shows the next pick, with focus staying here.
                     RoundButton(
                         icon = R.drawable.ic_chevron_right,
                         label = "Next in Spotlight",
-                        onClick = { index = (at + 1) % picks.size },
+                        onClick = { showPick((at + 1) % picks.size) },
                         modifier = keepInView.onPreviewKeyEvent {
                             if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight) {
-                                index = (at + 1) % picks.size
+                                showPick((at + 1) % picks.size)
                                 true
                             } else false
                         },

@@ -159,7 +159,10 @@ fun SourcesScreen(
 
     // The source this page started by itself; Back while it prepares lets it go.
     var autoPick by remember { mutableStateOf<StreamCandidate?>(null) }
+    // The source the player left was let go while it prepared: the next Back leaves the page.
+    var letGo by remember { mutableStateOf(false) }
     BackHandler(enabled = preparing != null) {
+        if (switched != null && preparing?.let(::streamKey) == streamKey(switched.stream)) letGo = true
         job?.cancel()
         preparing = null
         autoPick = null
@@ -217,7 +220,7 @@ fun SourcesScreen(
                 // The source the player just left goes first, so OK on it carries on; one that
                 // failed keeps its place, so focus starts on another. Else a release like the last
                 // one played of this title: the next episode's match, or the same file when resuming.
-                val first = sorted.firstOrNull { switched?.failed == false && streamKey(it) == switched.stream }
+                val first = sorted.firstOrNull { switched?.failed == false && streamKey(it) == streamKey(switched.stream) }
                     ?: app.playback.likeRelease(reference, sorted)?.let { sorted[it] }
                 // The same release under several hashes is listed once: the liked one, else the best seeded.
                 first to (listOfNotNull(first) + sorted).distinctBy { SourceRules.releaseKey(it.name, it.size) }
@@ -311,8 +314,9 @@ fun SourcesScreen(
     }
 
     // Opened from the player's Sources: Back goes back to the video, as OK on the source
-    // playing now does, from the same minute. After a source failed, Back leaves as before.
-    val carryOn = switched?.takeIf { !it.failed && it.stream !in failedKeys }?.let { sw -> streams?.firstOrNull { streamKey(it) == sw.stream } }
+    // playing now does, from the same minute, whether or not the list has it, or has loaded at
+    // all. After a source failed, Back leaves as before.
+    val carryOn = switched?.takeIf { !it.failed && !letGo }?.stream?.takeIf { streamKey(it) !in failedKeys }
     BackHandler(enabled = carryOn != null && preparing == null && !filtersOpen && !handedOff) { carryOn?.let(::play) }
 
     // From the next-episode countdown: start the release like the last one played, when
@@ -406,7 +410,8 @@ fun SourcesScreen(
     val rest = remember(inFilter, short) { if (inFilter == null || short == null) emptyList() else inFilter - short.toSet() }
     // Nothing healthy enough for the short list: everything is shown at once.
     val expanded = showAll || short.isNullOrEmpty()
-    val shown = if (starting) null else if (expanded) short.orEmpty() + rest else short
+    // Null until the list has loaded, which an empty one is not.
+    val shown = if (starting || short == null) null else if (expanded) short + rest else short
     LaunchedEffect(showAll) {
         if (showAll) {
             kotlinx.coroutines.delay(50)
@@ -502,7 +507,7 @@ fun SourcesScreen(
                             inAccount = s.infoHash in ready.orEmpty(),
                             like = when {
                                 streamKey(s) in failedKeys -> "COULDN'T PLAY ON THIS TV"
-                                switched != null && streamKey(s) == switched.stream ->
+                                switched != null && streamKey(s) == streamKey(switched.stream) ->
                                     if (switched.failed) "COULDN'T PLAY ON THIS TV" else "PLAYING NOW · OK CARRIES ON"
                                 s != liked -> null
                                 target.season != null -> "LIKE THE LAST EPISODE YOU PLAYED"

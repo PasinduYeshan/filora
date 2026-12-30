@@ -25,8 +25,10 @@ class MainActivity : ComponentActivity() {
         val endedInBackground = savedInstanceState != null && !started
         started = true
         super.onCreate(if (endedInBackground) null else savedInstanceState)
-        // A link is opened once: not again when the activity is recreated.
-        if (savedInstanceState == null) link.value = ResumeLink.parse(intent?.dataString)
+        // A link is opened once: not again when the activity is recreated, nor when the app is
+        // opened from Recents, which sends the intent it was first started with.
+        val fromRecents = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecents) link.value = ResumeLink.parse(intent?.dataString)
         val app = application as KinemaApp
         setContent {
             KinemaTheme {
