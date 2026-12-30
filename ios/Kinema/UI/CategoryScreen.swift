@@ -68,6 +68,6 @@ private struct PersonPage: View {
                 Message("Nothing to show", body: "\(category.label) needs TMDB. Add a TMDB key in Settings.")
             }
         }
-        .navigationTitle(category.label)
+        .pageTitle(category.label)
     }
 }

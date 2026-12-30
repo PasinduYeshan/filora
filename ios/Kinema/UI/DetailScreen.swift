@@ -8,6 +8,7 @@ struct DetailScreen: View {
     let ref: TitleRef
 
     @Environment(AppModel.self) private var app
+    @Environment(\.pageShown) private var shown
     // What is already known draws on the first frame: a title opened before, or one prefetched.
     @State private var detail: TitleDetail?
     @State private var complete = false
@@ -29,9 +30,9 @@ struct DetailScreen: View {
                 DetailPlaceholder(ref: ref)
             }
         }
-        .navigationTitle(detail == nil ? ref.name : "")
+        .pageTitle(ref.name, hidden: detail != nil)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarBackground(shown ? .hidden : .automatic, for: .navigationBar)
         .task(id: "\(ref.id)#\(attempt)") {
             if !started {
                 started = true
@@ -183,6 +184,8 @@ private struct DetailBody: View {
         .sheet(item: $extra) { extra in
             ExtraSheet(d: d, extra: extra)
         }
+        // The player can come back from its small window, and can't show under a sheet.
+        .onChange(of: app.watching) { _, on in if on { extra = nil } }
     }
 
     @ViewBuilder private func actions(primary: PlayTarget?, label: String?) -> some View {

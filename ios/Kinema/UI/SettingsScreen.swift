@@ -9,28 +9,26 @@ private let INTRODB_NOTE =
 
 /// The pages one tap into Settings.
 enum SettingsPage: Hashable {
-    case debrid, tmdb, openSubtitles, subtitles, catalog, backup, about
+    case debrid, tmdb, openSubtitles, playMode, skipMode, subtitles, catalog, backup, about
 }
 
 /// Settings as a sheet over every tab, with its own stack of pages.
 struct SettingsSheet: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         @Bindable var app = app
         NavigationStack(path: $app.settingsPath) {
             SettingsHome()
-                #if os(iOS)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-                }
-                #endif
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .debrid: DebridPage()
                     case .tmdb: TmdbPage()
                     case .openSubtitles: OpenSubtitlesPage()
+                    case .playMode:
+                        ChoicePage(title: "When you press Play", options: PlayMode.allCases, selection: settingsBinding(app, \.playMode), label: \.label, help: \.help)
+                    case .skipMode:
+                        ChoicePage(title: "Skip intros and recaps", options: SkipMode.allCases, selection: settingsBinding(app, \.skipMode), label: \.label, help: \.help, footer: INTRODB_NOTE)
                     case .subtitles: SubtitlesPage()
                     case .catalog: CatalogPage()
                     case .backup: BackupPage()
@@ -71,18 +69,14 @@ private struct SettingsHome: View {
             }
 
             Section {
-                NavigationLink {
-                    ChoicePage(title: "When you press Play", options: PlayMode.allCases, selection: binding(\.playMode), label: \.label, help: \.help)
-                } label: {
+                NavigationLink(value: SettingsPage.playMode) {
                     LabeledContent { Text(prefs.playMode.label) } label: { IconLabel("play.fill") { Text("When you press Play") } }
                 }
                 Toggle(isOn: binding(\.autoplayNext)) {
                     IconLabel("forward.end") { TwoLines("Play the next episode", "Counts down from 10 when the credits start.") }
                 }
                 .tint(Palette.switchOn)
-                NavigationLink {
-                    ChoicePage(title: "Skip intros and recaps", options: SkipMode.allCases, selection: binding(\.skipMode), label: \.label, help: \.help, footer: INTRODB_NOTE)
-                } label: {
+                NavigationLink(value: SettingsPage.skipMode) {
                     LabeledContent { Text(prefs.skipMode.label) } label: { IconLabel("forward") { Text("Skip intros and recaps") } }
                 }
                 Toggle(isOn: binding(\.externalPlayer)) {
@@ -545,12 +539,26 @@ struct SettingsForm<Content: View>: View {
 
 extension View {
     /// The look every Settings page shares.
-    func settingsPage(_ title: String) -> some View {
-        formStyle(.grouped)
+    func settingsPage(_ title: String) -> some View { modifier(SettingsPageLook(title: title)) }
+}
+
+private struct SettingsPageLook: ViewModifier {
+    @Environment(AppModel.self) private var app
+    let title: String
+
+    func body(content: Content) -> some View {
+        content
+            .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .background(Palette.background)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            #if os(iOS)
+            // Closes Settings from any page; `dismiss` would only go back one.
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { app.settingsOpen = false } }
+            }
+            #endif
     }
 }
 

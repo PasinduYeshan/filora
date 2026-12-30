@@ -60,6 +60,7 @@ struct Spotlight: View {
     @State private var width: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.pageShown) private var pageShown
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -90,9 +91,9 @@ struct Spotlight: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: picks.map(\.id)) { _, ids in if index >= ids.count { index = 0 } }
-        // The next pick after a while; swiping starts the wait again. Not with Reduce Motion on.
-        .task(id: "\(index)|\(picks.count)|\(reduceMotion)") {
-            guard picks.count > 1, !reduceMotion else { return }
+        // The next pick after a while; swiping starts the wait again. Not with Reduce Motion on, or out of sight.
+        .task(id: "\(index)|\(picks.count)|\(reduceMotion)|\(pageShown)") {
+            guard picks.count > 1, !reduceMotion, pageShown else { return }
             try? await Task.sleep(for: spotlightAdvance)
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.5)) { index = (index + 1) % picks.count }

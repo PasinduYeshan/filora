@@ -13,6 +13,7 @@ struct ResumeScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.pageShown) private var shown
     // Where to carry on, fixed when the page opens: back from the player, the same
     // episode stays here (finished or not), with its next episode.
     @State private var start: TitleProgress??
@@ -26,7 +27,9 @@ struct ResumeScreen: View {
                 Color.clear
             }
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .pageTitle(ref.name, hidden: true)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(shown ? .hidden : .automatic, for: .navigationBar)
         .onAppear {
             if start == nil {
                 let point = app.library.state.resumePoint(ref.id)

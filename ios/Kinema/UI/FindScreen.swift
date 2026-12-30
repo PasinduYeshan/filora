@@ -71,7 +71,7 @@ struct FindScreen: View {
             }
             .padding(.vertical, 12)
         }
-        .navigationTitle(kind == .movie ? "Find a movie" : "Find a show")
+        .pageTitle(kind == .movie ? "Find a movie" : "Find a show")
     }
 
     private func change(_ f: Filters) {

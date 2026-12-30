@@ -73,7 +73,7 @@ struct BrowseScreen: View {
             }
             .padding(.vertical, 16)
         }
-        .navigationTitle(kindLabel(kind))
+        .pageTitle(kindLabel(kind))
     }
 
     private func clear() {

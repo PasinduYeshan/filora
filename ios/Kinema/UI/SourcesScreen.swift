@@ -39,6 +39,7 @@ struct SourcesScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.pageShown) private var shownNow
 
     @State private var rows: [Row]?
     @State private var liked: StreamCandidate?
@@ -64,6 +65,10 @@ struct SourcesScreen: View {
     // The source the player left for this list, read once when the page opens.
     @State private var switched: Switched?
     @State private var readSwitched = false
+    // Back carries on with the video once: after that was cancelled, or didn't work, it leaves.
+    @State private var carriedOn = false
+    // Marks what this page puts in `app.carryOn` as its own.
+    @State private var page = UUID()
     @State private var autoStarted = false
     @State private var autoPick: StreamCandidate?
     @State private var decided = false
@@ -85,20 +90,34 @@ struct SourcesScreen: View {
                     .transition(.opacity)
                 }
             }
-            .navigationTitle(heading)
+            .pageTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
+            #if os(iOS)
             // Opened from the player's Sources: Back goes back to the video, as a tap on the
             // source playing now does, from the same minute. After a source failed, Back leaves.
+            // The Mac's own Back button asks `app.carryOn`.
             .navigationBarBackButtonHidden(carryOn != nil)
             .toolbar {
                 if let carryOn {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { play(carryOn) } label: { Image(systemName: "chevron.left") }
+                        Button { goOn(with: carryOn) } label: { Image(systemName: "chevron.left") }
                             .accessibilityLabel("Back to the video")
                     }
                 }
+            }
+            // The system's swipe back goes with its button, so a swipe from the edge does the same here.
+            .overlay(alignment: .leading) {
+                if let carryOn {
+                    Color.clear.contentShape(Rectangle())
+                        .gesture(DragGesture().onEnded { if $0.translation.width > 60 { goOn(with: carryOn) } })
+                        .ignoresSafeArea(edges: .leading)
+                        .frame(width: 16)
+                }
+            }
+            #endif
+            .toolbar {
                 // Not while a source is prepared: the player can't open over the filter panel.
-                if canFilter && !starting && preparing == nil {
+                if shownNow && canFilter && !starting && preparing == nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button { filtersOpen = true } label: {
                             Label("Filter", systemImage: filter != nil || audio != nil ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
@@ -117,9 +136,15 @@ struct SourcesScreen: View {
             }
             .task(id: "\(attempt)|\(app.playback.debridReady())") { await load() }
             .onChange(of: decideKey) { autoStart() }
-            .onChange(of: carryOn, initial: true) { _, stream in app.carryOn = stream.map { s in { play(s) } } }
+            .onChange(of: shownNow ? carryOn : nil, initial: true) { _, stream in offerCarryOn(stream) }
+            // Covered by another page taken from the Mac's sidebar, or by a player back from its small window.
+            .onChange(of: inFront) { _, now in
+                guard !now else { return }
+                filtersOpen = false
+                if !handedOff { cancelPreparing() }
+            }
             .onDisappear {
-                app.carryOn = nil
+                offerCarryOn(nil)
                 if !handedOff { cancelPreparing() }
             }
             .confirmationDialog("Open in", isPresented: Binding(get: { external != nil }, set: { if !$0 { external = nil } }), titleVisibility: .visible) {
@@ -168,9 +193,25 @@ struct SourcesScreen: View {
         return autoPlay || (!listOnly && (prefs.playMode.maxResolution != nil || prefs.playMode == .account))
     }
     /// The source the player left for this list, when Back should carry on with it.
+    /// It needs no list: the source is known before the list has loaded, and when it doesn't load.
     private var carryOn: StreamCandidate? {
-        guard let s = switched, !s.failed, !failedKeys.contains(s.stream), preparing == nil, !handedOff else { return nil }
-        return rows?.first { streamKey($0.stream) == s.stream }?.stream
+        guard let s = switched, !s.failed, !carriedOn, !failedKeys.contains(streamKey(s.stream)),
+              preparing == nil, !handedOff, app.playback.debridReady() else { return nil }
+        return s.stream
+    }
+
+    private func goOn(with stream: StreamCandidate) {
+        carriedOn = true
+        play(stream)
+    }
+
+    /// Lets the app's own Back carry on with the video, while this is the page on show. What another page offered is left alone.
+    private func offerCarryOn(_ stream: StreamCandidate?) {
+        if let stream {
+            app.carryOn = (page: page, run: { goOn(with: stream) })
+        } else if app.carryOn?.page == page {
+            app.carryOn = nil
+        }
     }
 
     /// Only the list: opened from the player (Other sources, or after a source failed), or with Choose source.
@@ -276,7 +317,7 @@ struct SourcesScreen: View {
     private func likeLabel(_ s: StreamCandidate) -> String? {
         let key = streamKey(s)
         if failedKeys.contains(key) { return "COULDN'T PLAY ON THIS \(Device.name.uppercased())" }
-        if let switched, key == switched.stream { return switched.failed ? "COULDN'T PLAY ON THIS \(Device.name.uppercased())" : "PLAYING NOW · \(Device.tap.uppercased()) TO CARRY ON" }
+        if let switched, key == streamKey(switched.stream) { return switched.failed ? "COULDN'T PLAY ON THIS \(Device.name.uppercased())" : "PLAYING NOW · \(Device.tap.uppercased()) TO CARRY ON" }
         guard s == liked else { return nil }
         return target.season != nil ? "LIKE THE LAST EPISODE YOU PLAYED" : "LAST PLAYED"
     }
@@ -418,14 +459,22 @@ struct SourcesScreen: View {
     /// the player left, as a page opened from the player shows it.
     private func handedBack() {
         // A page the player has just put another in place of leaves this to that page.
-        guard app.paths[app.tab]?.last == .sources(target, autoPlay: autoPlay, fromStart: fromStart, choose: choose) else { return }
-        guard let s = app.switched, s.target == target else { return }
+        guard onTop, let s = app.switched, s.target == target else { return }
         app.switched = nil
         switched = s
         failedKeys = s.failedKeys
         handedOff = false
+        carriedOn = false
         autoPick = nil
         attempt += 1
+    }
+
+    /// This page can be seen: it is the one on show, with no player over it.
+    private var inFront: Bool { shownNow && !app.watching }
+
+    /// Whether this is the page on show, and not one on its way out.
+    private var onTop: Bool {
+        shownNow && app.paths[app.tab]?.last == .sources(target, autoPlay: autoPlay, fromStart: fromStart, choose: choose)
     }
 
     private func load() async {
@@ -440,7 +489,7 @@ struct SourcesScreen: View {
             let own = d?.ownLanguage
             let mine = app.settings.state.audioLanguage
             let reference = app.library.state.lastRelease[target.title.id]
-            let switched = self.switched
+            let left = switched.flatMap { $0.failed ? nil : streamKey($0.stream) }
             let playback = app.playback
             // Hundreds of release names to read and rank: off the main actor, so the page keeps moving.
             let (best, list) = await Task.detached(priority: .userInitiated) { () -> (StreamCandidate?, [Row]) in
@@ -468,7 +517,7 @@ struct SourcesScreen: View {
                 }.map(\.element)
                 // The source the player just left goes first, so a tap on it carries on; one that
                 // failed keeps its place. Else a release like the last one played of this title.
-                let first = sorted.first { s in switched.map { !$0.failed && streamKey(s) == $0.stream } ?? false }
+                let first = sorted.first { streamKey($0) == left }
                     ?? playback.likeRelease(reference, sorted).map { sorted[$0] }
                 // The same release under several hashes is listed once: the liked one, else the best seeded.
                 var seen = Set<String>()
@@ -542,7 +591,8 @@ struct SourcesScreen: View {
                     retryNote = "That source couldn't be prepared. Trying another  ·  \(tried) of \(chain.count)"
                     continue
                 }
-                if Task.isCancelled { return }
+                // Left while the link was on its way: nothing starts over the page now on show.
+                if Task.isCancelled || !onTop { return }
                 app.library.rememberRelease(target.title.id, SavedRelease(name: stream.name, fileName: stream.filename ?? resolved.fileName, size: Int(clamping: resolved.file.size)))
                 app.library.touch(target.title)
                 guard let url = URL(string: resolved.url) else {
@@ -578,14 +628,15 @@ struct SourcesScreen: View {
 
     // MARK: Starting by itself
 
-    private var decideKey: String { "\(rows?.count ?? -1)#\(ready?.count ?? -1)#\(app.settingsOpen)" }
+    private var decideKey: String { "\(rows?.count ?? -1)#\(ready?.count ?? -1)#\(app.settingsOpen)#\(inFront)" }
 
     /// From the next-episode countdown: start the release like the last one played. With Play set
     /// to Best 4K or Best 1080p, start the best within that quality; set to your account, the best
     /// one already in the debrid account. Otherwise, or with no pick, the list stays up.
     private func autoStart() {
         // Not under Settings, where a key was just added: the player opens over this page once it closes.
-        guard let all = rows?.map(\.stream), !autoStarted, !accountMiss, !app.settingsOpen else { return }
+        // Nor while another page or a player is on show.
+        guard let all = rows?.map(\.stream), !autoStarted, !accountMiss, !app.settingsOpen, inFront else { return }
         let prefs = app.settings.state
         let cap = prefs.playMode.maxResolution
         func fits(_ s: StreamCandidate) -> Bool { SourceRules.withinQuality(s.quality ?? app.playback.info(s).resolution, cap) }
@@ -815,11 +866,17 @@ private struct PreparingScreen: View {
 
     var body: some View {
         ZStack {
+            // The picture is wider than a phone held upright, so it lies over the background and sets no size.
             Palette.background
-            if let bg = detail?.background, let url = URL(string: bg) {
-                RemoteImage(url: url, points: 1400).opacity(0.3)
-                LinearGradient(colors: [Palette.background.opacity(0.4), Palette.background], startPoint: .top, endPoint: .bottom)
-            }
+                .overlay {
+                    if let bg = detail?.background, let url = URL(string: bg) {
+                        RemoteImage(url: url, points: 1400).opacity(0.3)
+                    }
+                }
+                .overlay {
+                    LinearGradient(colors: [Palette.background.opacity(0.4), Palette.background], startPoint: .top, endPoint: .bottom)
+                }
+                .clipped()
             VStack(spacing: 10) {
                 Text(target.title.name)
                     .font(.largeTitle.weight(.semibold))

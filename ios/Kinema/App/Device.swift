@@ -19,6 +19,8 @@ enum Device {
 @MainActor
 enum ScreenTurn {
     fileprivate(set) static var playing = false
+    /// How the page under the player was turned when the video opened.
+    private static var before = UIInterfaceOrientation.portrait
 
     static var allowed: UIInterfaceOrientationMask {
         guard Device.isPhone else { return .all }
@@ -36,8 +38,20 @@ enum ScreenTurn {
                 top?.setNeedsUpdateOfSupportedInterfaceOrientations()
                 window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
             }
-            if on { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) }
+            if on {
+                before = scene.effectiveGeometry.interfaceOrientation
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
+            } else {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: afterVideo))
+            }
         }
+    }
+
+    /// The way the phone is held. Lying flat it has no such way, and goes back to `before`.
+    private static var afterVideo: UIInterfaceOrientationMask {
+        let held = UIDevice.current.orientation
+        if held.isPortrait { return .portrait }
+        return held.isLandscape || before.isLandscape ? .landscape : .portrait
     }
 }
 
