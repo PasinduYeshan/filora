@@ -51,14 +51,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextAlign
 import com.yeshandev.kinematv.core.Speed
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.BiasAlignment
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.FilterChip
 import com.yeshandev.kinematv.core.PictureFit
 import com.yeshandev.kinematv.core.Subtitle
 import com.yeshandev.kinematv.core.SyncKind
@@ -125,7 +118,7 @@ private fun SidePanel(title: String, hint: String?, content: @Composable ColumnS
 enum class SubtitlesFocus { Chosen, More, Find }
 
 /** The rows with a value of their own, which say something about it at the bottom of the panel. */
-private enum class Adjust { Size, Style, Timing, Picture }
+private enum class Adjust { Size, Style, Timing, Speed, Picture }
 
 /**
  * Subtitles over the picture: the tracks in the viewer's languages, [more] for the others
@@ -387,138 +380,68 @@ internal fun PanelRow(icon: Int?, primary: String, detail: String?, modifier: Mo
 internal fun speedLabel(speed: Float): String = Speed.label(speed)
 
 /**
- * Speed and picture fit on the right over the picture. The speed shows where it sits between
- * 0.25× and 2×, with quick choices under it: Left/Right step it by 0.05 and OK closes; a choice
- * picks and closes. Left/Right on Picture change the fit at once. Back closes.
+ * Speed and picture fit over the picture: the usual speeds to pick from, then a finer speed
+ * and the picture's fit, which Left and Right change at once. OK picks a speed and the panel
+ * stays open; Back closes it.
  *
+ * [refused]: the speed went back to Normal, since the sound goes to the speaker as it is.
  * [fillSameAsFit] says Fill would look like Fit (the video has the screen's shape).
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun PlaybackPanel(
     speed: Float,
-    note: String?,
+    refused: Boolean,
     fit: PictureFit,
     fillSameAsFit: Boolean,
     firstFocus: FocusRequester,
     onStep: (Float) -> Unit,
     onPick: (Float) -> Unit,
     onFit: (PictureFit) -> Unit,
-    onDone: () -> Unit,
 ) {
     var at by remember { mutableStateOf<Adjust?>(null) }
+    fun Modifier.adjusts(row: Adjust) = onFocusChanged { if (it.isFocused) at = row else if (at == row) at = null }
     val hint = when {
         at == Adjust.Picture && fit == PictureFit.Fill && fillSameAsFit -> "Same as Fit for this video."
         at == Adjust.Picture -> "${fit.detail}. For this video only."
-        else -> note ?: "◀ ▶ slower or faster by 0.05. The sound keeps its pitch."
+        refused -> "This sound goes to your speaker as it is, so it only plays at Normal. Another audio track may allow it."
+        at == Adjust.Speed && speed != 1f -> "0.05 at a time. OK puts it back to Normal."
+        at == Adjust.Speed -> "0.05 at a time."
+        else -> "The sound keeps its pitch."
     }
     SidePanel("Playback", hint) {
-        Text("Speed", style = MaterialTheme.typography.titleSmall, color = Palette.muted, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 8.dp))
-        ValueStepper(
-            value = speedLabel(speed),
-            less = "Slower" to (speed > Speed.MIN),
-            more = "Faster" to (speed < Speed.MAX),
-            modifier = Modifier.focusRequester(firstFocus),
-            onStep = { onStep(Speed.step(speed, it)) },
-            onDone = onDone,
-        )
-        Spacer(Modifier.height(16.dp))
-        SpeedScale(speed)
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Speed.choices.forEach { s ->
-                FilterChip(
-                    selected = Speed.label(s) == Speed.label(speed),
-                    onClick = { onPick(s) },
-                    colors = chipColors(),
-                    scale = chipScale(),
-                ) { Text(speedLabel(s), maxLines = 1) }
+        // Where focus starts: the speed in use, or the finer speed when it is none of these.
+        // Kept while the panel is open, so focus stays put as the speed changes.
+        val start = remember { Speed.choices.indexOfFirst { Speed.label(it) == Speed.label(speed) } }
+        PanelHeading("Speed")
+        Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+            Speed.choices.forEachIndexed { i, s ->
+                LineRow(
+                    speedLabel(s),
+                    null,
+                    if (i == start) Modifier.focusRequester(firstFocus) else Modifier,
+                    checked = Speed.label(s) == Speed.label(speed),
+                ) { onPick(s) }
             }
         }
-        Spacer(Modifier.height(12.dp))
         PanelDivider()
-        ChoiceStep(
-            "Picture",
-            PictureFit.entries,
-            fit,
-            { it.label },
-            Modifier.onFocusChanged { if (it.isFocused) at = Adjust.Picture else if (at == Adjust.Picture) at = null },
-            onFit,
+        StepRow(
+            "Fine-tune",
+            speedLabel(speed),
+            canLess = speed > Speed.MIN,
+            canMore = speed < Speed.MAX,
+            modifier = (if (start < 0) Modifier.focusRequester(firstFocus) else Modifier).adjusts(Adjust.Speed),
+            onStep = { onStep(Speed.step(speed, it)) },
+            onOk = { onPick(1f) },
         )
+        Spacer(Modifier.height(ROW_GAP))
+        ChoiceStep("Picture", PictureFit.entries, fit, { it.label }, Modifier.adjusts(Adjust.Picture), onFit)
     }
 }
 
-/**
- * A value between − and +, such as the speed. Focused, Left and Right step it (−1 or +1
- * to [onStep]) and OK calls [onDone]. [less] and [more] name each side and say whether it
- * can go further.
- */
+/** Names the rows under it, in line with the panel's title. */
 @Composable
-internal fun ValueStepper(
-    value: String,
-    less: Pair<String, Boolean>,
-    more: Pair<String, Boolean>,
-    modifier: Modifier,
-    onStep: (Int) -> Unit,
-    onDone: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val content = if (focused) Palette.onFocus else Palette.text
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .background(if (focused) Palette.focus else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (event.key) {
-                    Key.DirectionLeft -> { onStep(-1); true }
-                    Key.DirectionRight -> { onStep(1); true }
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onDone(); true }
-                    else -> false
-                }
-            }
-            .focusable()
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StepMark(R.drawable.ic_remove, less.first, content, enabled = less.second)
-        Text(value, style = MaterialTheme.typography.titleLarge, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-        StepMark(R.drawable.ic_add, more.first, content, enabled = more.second)
-    }
-}
-
-@Composable
-private fun StepMark(icon: Int, label: String, tint: Color, enabled: Boolean) {
-    Box(Modifier.size(36.dp).background(tint.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), contentDescription = label, tint = if (enabled) tint else tint.copy(alpha = 0.3f), modifier = Modifier.size(18.dp))
-    }
-}
-
-/** Where the speed sits between the slowest and fastest, marked at 0.5×, Normal and 1.5×. */
-@Composable
-private fun SpeedScale(speed: Float) {
-    fun at(s: Float) = (s - Speed.MIN) / (Speed.MAX - Speed.MIN)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
-            val mid = size.height / 2
-            val track = 6.dp.toPx()
-            val x = size.width * at(speed)
-            drawLine(Color.White.copy(alpha = 0.18f), Offset(0f, mid), Offset(size.width, mid), track, StrokeCap.Round)
-            drawLine(Palette.accent, Offset(0f, mid), Offset(x, mid), track, StrokeCap.Round)
-            listOf(0.5f, 1f, 1.5f).forEach { s ->
-                val mx = size.width * at(s)
-                drawLine(Color.White.copy(alpha = 0.45f), Offset(mx, mid - 5.dp.toPx()), Offset(mx, mid + 5.dp.toPx()), 2.dp.toPx())
-            }
-            drawCircle(Palette.text, 8.dp.toPx(), Offset(x, mid))
-        }
-        Box(Modifier.fillMaxWidth()) {
-            Text("0.25×", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.align(Alignment.CenterStart))
-            Text("Normal", style = MaterialTheme.typography.labelSmall, color = Palette.text, modifier = Modifier.align(BiasAlignment(at(1f) * 2 - 1, 0f)))
-            Text("2×", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.align(Alignment.CenterEnd))
-        }
-    }
+private fun PanelHeading(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = Palette.muted, modifier = Modifier.padding(start = 12.dp, bottom = 4.dp))
 }
 
 sealed interface SubtitleSearch {

@@ -493,11 +493,10 @@ fun PlayerScreen(
      * Normal sends Dolby and DTS sound to the speaker as it is; any other speed decodes it,
      * which the audio renderer decides as it starts, so crossing Normal restarts it.
      */
-    fun setSpeed(s: Float, wait: Long = 0, close: Boolean = false) {
+    fun setSpeed(s: Float, wait: Long = 0) {
         speedRefused = false
         speed = s
         refreshTime()
-        if (close) overlay = Overlay.None
         speedJob?.cancel()
         speedJob = scope.launch {
             delay(wait)
@@ -1203,7 +1202,7 @@ fun PlayerScreen(
             }
             Overlay.Playback -> PlaybackPanel(
                 speed = speed,
-                note = if (speedRefused) "This sound goes to your speaker as it is, so it plays at normal speed. Pick another audio track to change the speed." else null,
+                refused = speedRefused,
                 fit = fit,
                 fillSameAsFit = aspect?.let { a ->
                     val screen = LocalConfiguration.current
@@ -1215,9 +1214,8 @@ fun PlayerScreen(
                 } ?: false,
                 firstFocus = panelStart,
                 onStep = { setSpeed(it, wait = SPEED_STEP_WAIT_MS) },
-                onPick = { setSpeed(it, close = true) },
+                onPick = { setSpeed(it) },
                 onFit = { fit = it },
-                onDone = { overlay = Overlay.None },
             )
             Overlay.Search -> SubtitleSearchPanel(
                 what = episodeLine(target, detail)?.let { "${target.title.name}  ·  ${it.substringBefore("  ·  ")}" } ?: target.title.name,
