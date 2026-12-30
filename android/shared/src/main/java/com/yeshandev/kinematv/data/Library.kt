@@ -3,6 +3,7 @@ package com.yeshandev.kinematv.data
 import android.util.AtomicFile
 import com.yeshandev.kinematv.model.Genre
 import com.yeshandev.kinematv.model.Kind
+import com.yeshandev.kinematv.model.TitleDetail
 import com.yeshandev.kinematv.model.TitleRef
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,10 @@ data class HistoryEntry(val title: TitleRef, val season: Int? = null, val episod
 @Serializable
 data class SyncOffsets(val subtitleMs: Long = 0, val audioMs: Long = 0)
 
+/** The episode a series goes on with after a finished one. */
+@Serializable
+data class NextEpisode(val season: Int, val episode: Int)
+
 @Serializable
 data class LibraryData(
     val titles: List<SavedTitle> = emptyList(),
@@ -60,6 +65,8 @@ data class LibraryData(
     val genres: Map<String, List<String>> = emptyMap(),
     /** Subtitle and audio timing set in the player, by title ID, so every episode of a show keeps it. */
     val sync: Map<String, SyncOffsets> = emptyMap(),
+    /** By title ID, so a series left after a finished episode is in Up next before its details load. */
+    val nextEpisodes: Map<String, NextEpisode> = emptyMap(),
 ) {
     /** [progress] by title ID, so a poster's lookup doesn't scan every saved episode. Built once per state, when read. */
     internal val byTitle: Map<String, List<Map.Entry<String, Progress>>> by lazy {
@@ -156,8 +163,15 @@ class Library(dir: File) {
         data.copy(recent = (listOf(title) + data.recent.filterNot { it.id == title.id }).take(30))
     }
 
-    fun record(title: TitleRef, season: Int?, episode: Int?, positionMs: Long, durationMs: Long?, watched: Boolean) =
-        change { it.afterPlaying(title, season, episode, positionMs, durationMs, watched, System.currentTimeMillis()) }
+    /** [next]: the episode after this one, when it is known and out. */
+    fun record(title: TitleRef, season: Int?, episode: Int?, positionMs: Long, durationMs: Long?, watched: Boolean, next: NextEpisode? = null) =
+        change { it.afterPlaying(title, season, episode, positionMs, durationMs, watched, System.currentTimeMillis(), next) }
+
+    /** Keeps the next episode of each finished series in [details], by title ID (see [notingNext]). */
+    fun noteNext(details: Map<String, TitleDetail>) {
+        val now = System.currentTimeMillis()
+        if (_state.value.let { it.notingNext(details, now) !== it }) change { it.notingNext(details, now) }
+    }
 
     /** Takes a title off Continue watching. Its progress and watched episodes stay. */
     fun hideFromContinue(id: String) = change { it.copy(hiddenFromContinue = it.hiddenFromContinue + id) }
@@ -202,7 +216,7 @@ class Library(dir: File) {
     fun progress(id: String, season: Int? = null, episode: Int? = null): Progress? =
         _state.value.entry(id, season, episode)
 
-    /** Titles with an unfinished position, newest first. */
+    /** What Up next shows, newest first. */
     fun continueWatching(data: LibraryData = _state.value): List<TitleRef> = data.continueWatching()
 
     fun titles(kind: Kind? = null): List<TitleRef> =

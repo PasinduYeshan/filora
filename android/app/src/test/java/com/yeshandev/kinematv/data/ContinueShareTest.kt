@@ -31,6 +31,21 @@ class ContinueShareTest {
         assertEquals("kinema://play/tt0903747?kind=series&s=2&e=3", episode.link)
     }
 
+    @Test fun aSeriesLeftAfterAFinishedEpisodeStartsItsNextOne() {
+        val d = LibraryData(
+            progress = mapOf("tt0903747:2:3" to Progress(2_300_000, 2_400_000, watched = true, updatedAt = 50)),
+            recent = listOf(show),
+            history = listOf(HistoryEntry(show, 2, 3, at = 50)),
+            nextEpisodes = mapOf("tt0903747" to NextEpisode(2, 4)),
+        )
+        val row = d.continueRows().single()
+        assertEquals(4, row.episode)
+        assertEquals(0L, row.positionMs)
+        assertNull(row.durationMs)
+        assertEquals(50L, row.updatedAt)
+        assertEquals("kinema://play/tt0903747?kind=series&s=2&e=4", row.link)
+    }
+
     @Test fun onlyImdbTitlesGetABackdrop() {
         val rows = data.continueRows()
         assertEquals("https://images.metahub.space/background/medium/tt0903747/img", rows[1].backdrop)

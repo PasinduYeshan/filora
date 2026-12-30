@@ -23,11 +23,11 @@ public struct ContinueRow: Sendable, Equatable {
 }
 
 public extension LibraryData {
-    /** The Continue watching row, newest first, as [continueWatching] shows it inside the app. */
+    /** Up next, newest first, as [continueWatching] shows it inside the app: a next episode starts at 0. */
     func continueRows(limit: Int = 20) -> [ContinueRow] {
         continueWatching().prefix(limit).compactMap { title in
-            guard let at = resumePoint(title.id) else { return nil }
-            let updated = entry(title.id, season: at.season, episode: at.episode)?.updatedAt ?? 0
+            guard let at = upNextPoint(title.id) else { return nil }
+            let updated = entry(title.id, season: at.season, episode: at.episode)?.updatedAt ?? history.first { $0.title.id == title.id }?.at ?? 0
             return ContinueRow(
                 title: title,
                 season: at.season,

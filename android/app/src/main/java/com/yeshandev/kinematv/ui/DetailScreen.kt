@@ -206,6 +206,7 @@ private fun DetailBody(
     }
 
     val continueAt = remember(d, library) { continuePoint(d, library) }
+    LaunchedEffect(library.progress) { app.library.noteNext(mapOf(d.ref.id to d)) }
     val continueKey = continueAt?.let { episodeKey(it.season.toInt(), it.episode.toInt()) }
     // The season on show and the episode to continue, saved with the page. Come back to, it shows
     // that season again, unless something was played meanwhile and another episode is next.

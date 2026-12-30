@@ -157,6 +157,8 @@ final class PlayerModel {
     @ObservationIgnored private var playAfterRestore = false
     /// Left for the next episode while the credits ran: this one was watched.
     @ObservationIgnored private var leftAtCredits = false
+    /// Left for another source: near its end too, the next one carries on from here.
+    @ObservationIgnored private var changingSource = false
     /// After a seek away from the end, the next-episode card waits for the player to catch up.
     @ObservationIgnored private var upNextFrom = Date.distantPast
     @ObservationIgnored private var bag = Set<AnyCancellable>()
@@ -312,7 +314,7 @@ final class PlayerModel {
         case .ended:
             guard !ended else { return }
             save()
-            app.library.record(target.title, season: target.season, episode: target.episode, positionMs: Int(duration * 1000), durationMs: duration > 0 ? Int(duration * 1000) : nil, watched: true)
+            app.library.record(target.title, season: target.season, episode: target.episode, positionMs: Int(duration * 1000), durationMs: duration > 0 ? Int(duration * 1000) : nil, watched: true, next: upNext)
             // The card is counting down: play the next episode now instead of the end screen.
             if overlay == .upNext, !pip.active, let next {
                 goNext(next, auto: true)
@@ -374,13 +376,19 @@ final class PlayerModel {
         if !segments.isEmpty { updateActive(jumped: jumped) }
     }
 
+    /// The episode after this one, for Up next once this one is finished.
+    private var upNext: NextEpisode? {
+        guard let s = next?.season, let e = next?.episode else { return nil }
+        return NextEpisode(season: s, episode: e)
+    }
+
     func save() {
         let p = engine.currentTime
         let d = engine.duration > 0 ? engine.duration : nil
         // Left before there was a picture: what was saved before stands.
         guard p > 0 || (d != nil && firstFrame), !ended else { return }
         let positionMs = Int(p * 1000), durationMs = d.map { Int($0 * 1000) }
-        app.library.record(target.title, season: target.season, episode: target.episode, positionMs: positionMs, durationMs: durationMs, watched: leftAtCredits || qualifiesWatched(positionMs, durationMs))
+        app.library.record(target.title, season: target.season, episode: target.episode, positionMs: positionMs, durationMs: durationMs, watched: !changingSource && (leftAtCredits || qualifiesWatched(positionMs, durationMs)), next: upNext)
     }
 
     // MARK: Sources
@@ -449,6 +457,7 @@ final class PlayerModel {
     /// The list in place of the player; the source picked there resumes where this one was.
     func toSources(failedNow: Bool = false) {
         guard !leaving else { return }
+        changingSource = true
         var failed = failedKeys
         if failedNow { failed.insert(streamKey(stream)) }
         let target = self.target

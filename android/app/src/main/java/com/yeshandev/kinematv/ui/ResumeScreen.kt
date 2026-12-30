@@ -34,7 +34,7 @@ import coil3.compose.AsyncImage
 import com.yeshandev.kinematv.KinemaApp
 import com.yeshandev.kinematv.R
 import com.yeshandev.kinematv.data.episodeLabel
-import com.yeshandev.kinematv.data.resumePoint
+import com.yeshandev.kinematv.data.upNextPoint
 import com.yeshandev.kinematv.data.timeLeft
 import com.yeshandev.kinematv.model.Kind
 import com.yeshandev.kinematv.model.PlayTarget
@@ -42,8 +42,8 @@ import com.yeshandev.kinematv.model.TitleDetail
 import com.yeshandev.kinematv.model.TitleRef
 
 /**
- * Continue watching: the player's Back panel before playing, so OK on the card and OK
- * again resumes. It needs only the title and the episode's season, not the whole show;
+ * Up next: the player's Back panel before playing, so OK on the card and OK again
+ * resumes, or starts the next episode. It needs only the title and the episode's season, not the whole show;
  * Episodes and more opens the title page for the rest.
  */
 @Composable
@@ -57,7 +57,7 @@ fun ResumeScreen(
     val library by app.library.state.collectAsState()
     // Where to carry on, fixed when the screen opens: back from the player, the same
     // episode stays here (finished or not), with its next episode.
-    val start = remember(ref.id) { library.resumePoint(ref.id) }
+    val start = remember(ref.id) { library.upNextPoint(ref.id) }
     if (start == null) {
         // Nothing unfinished any more (finished on another screen): the title page instead.
         LaunchedEffect(ref.id) { onTitle() }
@@ -74,6 +74,7 @@ fun ResumeScreen(
     val nextTarget = next?.let { PlayTarget(ref, it.season, it.episode) }
     val progress = library.entry(ref.id, target.season, target.episode)
     val resumable = progress != null && !progress.watched && progress.positionMs > 0
+    val finished = progress?.watched == true
     val fraction = progress?.takeIf { resumable }?.durationMs?.takeIf { it > 0 }?.let { (progress.positionMs.toFloat() / it).coerceIn(0f, 1f) }
     val left = progress?.takeIf { resumable }?.durationMs?.let { timeLeft((it - progress.positionMs).coerceAtLeast(0)) }
     val facts = listOfNotNull(ref.year, d?.runtime?.takeIf { episode == null }, d?.rating, d?.genres?.take(2)?.joinToString(", ")?.ifEmpty { null })
@@ -82,7 +83,7 @@ fun ResumeScreen(
 
     val first = remember { FocusRequester() }
     // The first action has focus. For a finished one it changes once the details say whether there is a next episode.
-    LaunchedEffect(resumable, !resumable && nextTarget != null) { runCatching { first.requestFocus() } }
+    LaunchedEffect(resumable, finished, finished && nextTarget != null) { runCatching { first.requestFocus() } }
 
     Box(Modifier.fillMaxSize().background(Palette.background)) {
         d?.background?.let {
@@ -116,21 +117,26 @@ fun ResumeScreen(
                 }
             }
             // Finished here (back from the player): the next episode comes first.
-            val nextFirst = !resumable && nextTarget != null
+            val nextFirst = finished && nextTarget != null
             if (resumable) {
                 PanelAction(R.drawable.ic_play, listOfNotNull("Resume", label).joinToString("  ·  "), { onPlay(target, false) }, Modifier.focusRequester(first))
+            }
+            if (!resumable && !finished) {
+                PanelAction(R.drawable.ic_play, listOfNotNull("Play", label).joinToString("  ·  "), { onPlay(target, false) }, Modifier.focusRequester(first))
             }
             if (nextFirst) {
                 PanelAction(R.drawable.ic_skip_next, "Next episode  ·  ${episodeLabel(nextTarget!!.season, nextTarget.episode)}", { onPlay(nextTarget, false) }, Modifier.focusRequester(first))
             }
-            PanelAction(
-                R.drawable.ic_restart,
-                "Play from beginning",
-                { onPlay(target, true) },
-                if (!resumable && !nextFirst) Modifier.focusRequester(first) else Modifier,
-            )
+            if (resumable || finished) {
+                PanelAction(
+                    R.drawable.ic_restart,
+                    "Play from beginning",
+                    { onPlay(target, true) },
+                    if (finished && !nextFirst) Modifier.focusRequester(first) else Modifier,
+                )
+            }
             PanelAction(R.drawable.ic_info, if (ref.kind == Kind.Series) "Episodes and more" else "More about this film", { onTitle() })
-            if (nextTarget != null && !nextFirst) {
+            if (resumable && nextTarget != null) {
                 PanelAction(R.drawable.ic_skip_next, "Next episode  ·  ${episodeLabel(nextTarget.season, nextTarget.episode)}", { onPlay(nextTarget, false) })
             }
         }

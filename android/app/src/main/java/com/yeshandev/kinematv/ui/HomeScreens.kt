@@ -65,6 +65,7 @@ import androidx.tv.material3.FilterChip
 import com.yeshandev.kinematv.KinemaApp
 import java.text.NumberFormat
 import androidx.compose.runtime.key
+import com.yeshandev.kinematv.data.finishedSeries
 import com.yeshandev.kinematv.data.LibraryData
 import com.yeshandev.kinematv.data.HistoryEntry
 import com.yeshandev.kinematv.data.historyDay
@@ -129,6 +130,8 @@ fun HomeScreen(
 ) {
     val library by app.library.state.collectAsState()
     val continuing = remember(library) { app.library.continueWatching(library) }
+    // Series left after a finished episode: their details say whether there is a next one.
+    val finished = remember(library) { library.finishedSeries() }
     val saved = remember(library) { library.titles.map { it.title } }
     val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
@@ -171,7 +174,7 @@ fun HomeScreen(
     // on the first frame, so coming back finds the same rows and Spotlight.
     val details = remember {
         mutableStateMapOf<String, TitleDetail>().apply {
-            (continuing + saved + trendingMovies.orEmpty() + trendingShows.orEmpty())
+            (continuing + finished + saved + trendingMovies.orEmpty() + trendingShows.orEmpty())
                 .filter(app.catalog::hasDetail)
                 .forEach { t -> app.catalog.knownDetail(t)?.let { put(t.id, it) } }
         }
@@ -206,7 +209,7 @@ fun HomeScreen(
         }.distinctBy { knownIds[it.title.id] ?: it.title.id }.take(SPOTLIGHT_MAX)
     }
     LaunchedEffect(picks.isEmpty()) { if (picks.isEmpty()) onArt(null) }
-    val wanted = remember(picks, continuing, savedShows) { (picks.map { it.title } + continuing + savedShows).distinctBy { it.id } }
+    val wanted = remember(picks, continuing, finished, savedShows) { (picks.map { it.title } + continuing + finished + savedShows).distinctBy { it.id } }
     LaunchedEffect(wanted.map { it.id }) {
         for (t in wanted) {
             val detail = details[t.id]
@@ -214,6 +217,7 @@ fun HomeScreen(
             app.library.adopt(t.id, detail.ref)
         }
     }
+    LaunchedEffect(library.progress, library.titles, finished.count { it.id in details }) { app.library.noteNext(details.toMap()) }
     // Saved titles already in Up next are left out of Watchlist, so a title shows once.
     val savedRest = remember(saved, continuingIds) { saved.filter { it.id !in continuingIds } }
     val topMovies = trendingMovies?.take(10).orEmpty()
@@ -369,7 +373,7 @@ fun HomeScreen(
         ConfirmDialog(
             icon = R.drawable.ic_close,
             title = "Remove ${title.name}?",
-            body = "It leaves Continue watching but keeps its place and watched episodes. Playing it brings it back.",
+            body = "It leaves Up next but keeps its place and watched episodes. Playing it brings it back.",
             // Keeping it is first, so a stray OK keeps it.
             first = "Keep it",
             onFirst = close,

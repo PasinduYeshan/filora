@@ -154,7 +154,9 @@ fun Spotlight(
             )
             Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = Palette.text)
             val resume = library.resumePoint(title.id)
-            if (pick.reason == SpotlightReason.Continue && resume != null) {
+            // Paused partway, not left after a finished episode: that one goes on with the next.
+            val resuming = pick.reason == SpotlightReason.Continue && resume != null
+            if (resuming && resume != null) {
                 val name = resume.season?.let { s -> resume.episode?.let { e -> detail?.episodes?.firstOrNull { it.season == s && it.episode == e }?.title } }
                 // A show names the episode; a film gives its overview, one line.
                 listOfNotNull(resume.episodeLabel, name).joinToString(" · ").ifEmpty { detail?.description }?.let {
@@ -165,7 +167,7 @@ fun Spotlight(
                     resume.leftMs?.let { Text(timeLeft(it), style = MaterialTheme.typography.labelMedium, color = Palette.muted) }
                 }
             } else {
-                val line = if (pick.reason == SpotlightReason.NewEpisode) nextLine(title, detail, library) else null
+                val line = if (pick.reason != SpotlightReason.Trending) nextLine(title, detail, library) else null
                 (line ?: detail?.description)?.let {
                     Text(
                         it,
@@ -184,18 +186,19 @@ fun Spotlight(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Play: carry on for something started, else straight to the sources of the film or the next episode.
-                val start = if (pick.reason != SpotlightReason.Continue) startOf(detail, library) else null
+                val start = if (!resuming) startOf(detail, library) else null
                 val label = when {
-                    pick.reason == SpotlightReason.Continue -> resume?.episodeLabel?.let { "Resume $it" } ?: "Resume"
-                    pick.reason == SpotlightReason.NewEpisode -> nextLabel(detail, library)?.let { "Play $it" } ?: "Play"
+                    resuming -> resume?.episodeLabel?.let { "Resume $it" } ?: "Resume"
+                    pick.reason != SpotlightReason.Trending -> nextLabel(detail, library)?.let { "Play $it" } ?: "Play"
                     else -> start?.let { s -> s.season?.let { "Play ${episodeLabel(it, s.episode ?: 1)}" } } ?: "Play"
                 }
                 Button(
                     onClick = {
                         target?.note(HomeRow.Spotlight.name, idOf(pick), at)
                         when {
-                            pick.reason == SpotlightReason.Continue -> openResume(title)
+                            resuming -> openResume(title)
                             start != null -> play(start)
+                            pick.reason == SpotlightReason.Continue -> openResume(title)
                             else -> open(title)
                         }
                     },

@@ -126,6 +126,7 @@ import com.yeshandev.kinematv.core.subtitleTarget
 import com.yeshandev.kinematv.core.trackLabels
 import com.yeshandev.kinematv.data.ADDED_SUBTITLE
 import com.yeshandev.kinematv.data.Http
+import com.yeshandev.kinematv.data.NextEpisode
 import com.yeshandev.kinematv.data.PlayerTrack
 import com.yeshandev.kinematv.data.SavedRelease
 import com.yeshandev.kinematv.data.Secret
@@ -351,12 +352,19 @@ fun PlayerScreen(
     // Left for the next episode while the credits ran: this one was watched.
     var leftAtCredits by remember { mutableStateOf(false) }
 
+    // Left for another source: near its end too, the next one carries on from here.
+    var changingSource by remember { mutableStateOf(false) }
+
+    /** The episode after this one, for Up next once this one is finished. */
+    fun nextEpisode(): NextEpisode? = next?.let { n -> n.season?.let { s -> n.episode?.let { NextEpisode(s, it) } } }
+
     fun save() {
         val p = player.currentPosition
         val d = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
         // Nothing seen yet: what was saved before stays as it is.
         if (d == null && (p <= 0 || p == startAt)) return
-        app.library.record(target.title, target.season, target.episode, p, d, watched = qualifiesWatched(p, d) || leftAtCredits)
+        val watched = if (changingSource) player.playbackState == Player.STATE_ENDED else qualifiesWatched(p, d) || leftAtCredits
+        app.library.record(target.title, target.season, target.episode, p, d, watched = watched, next = nextEpisode())
         begun = true
     }
 
@@ -375,6 +383,7 @@ fun PlayerScreen(
         leaving = true
         tryJob?.cancel()
         val failed = if (failedNow) failedKeys + streamKey(stream) else failedKeys
+        changingSource = true
         onSources(stream, streamKey(stream) in failed, failed)
     }
 
@@ -634,7 +643,7 @@ fun PlayerScreen(
                 }
                 if (state == Player.STATE_ENDED) {
                     save()
-                    app.library.record(target.title, target.season, target.episode, player.duration.coerceAtLeast(0), player.duration.takeIf { it > 0 }, watched = true)
+                    app.library.record(target.title, target.season, target.episode, player.duration.coerceAtLeast(0), player.duration.takeIf { it > 0 }, watched = true, next = nextEpisode())
                     if (upNext && !choosing) {
                         upNextLeft = 0
                         return

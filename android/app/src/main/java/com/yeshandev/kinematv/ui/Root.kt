@@ -62,7 +62,7 @@ import com.yeshandev.kinematv.R
 import com.yeshandev.kinematv.data.Catalog
 import com.yeshandev.kinematv.data.ResumeLink
 import com.yeshandev.kinematv.data.knownTitle
-import com.yeshandev.kinematv.data.resumePoint
+import com.yeshandev.kinematv.data.upNextPoint
 import com.yeshandev.kinematv.model.Category
 import com.yeshandev.kinematv.model.Filters
 import com.yeshandev.kinematv.model.Kind
@@ -132,7 +132,7 @@ fun KinemaRoot(
     // A Continue watching card opens the Resume screen, which needs only the season you are in.
     val prefetchResume: (TitleRef) -> Unit = remember(app) {
         { ref ->
-            val at = app.library.state.value.resumePoint(ref.id)
+            val at = app.library.state.value.upNextPoint(ref.id)
             app.catalog.prefetchAround(ref, at?.season, at?.episode, warm)
         }
     }

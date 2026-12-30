@@ -127,6 +127,7 @@ fun LibraryData.restoring(saved: LibraryData, now: Long): LibraryData {
         historyStarted = true,
         genres = (from.genres + genres).filterKeys { it in inHistory },
         // No timing here for a title played here since means it was set back to none.
+        nextEpisodes = join(nextEpisodes, from.nextEpisodes),
         sync = sync + from.sync.filterKeys { savedIsNewer(it) || (it !in sync && it !in byTitle) },
     )
 }

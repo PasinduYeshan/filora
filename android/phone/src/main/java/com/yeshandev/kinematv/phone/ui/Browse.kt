@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.yeshandev.kinematv.data.finishedSeries
 import com.yeshandev.kinematv.data.historyTitles
 import com.yeshandev.kinematv.data.HistoryEntry
 import com.yeshandev.kinematv.data.LibraryData
@@ -94,6 +95,8 @@ import java.text.NumberFormat
 fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Unit, openCategory: (Category, Kind?) -> Unit, listState: LazyListState) {
     val library by app.library.state.collectAsState()
     val continuing = remember(library) { app.library.continueWatching(library) }
+    // Series left after a finished episode: their details say whether there is a next one.
+    val finished = remember(library) { library.finishedSeries() }
     val prefs by app.settings.state.collectAsState()
     val tmdbRefused by app.catalog.tmdbRefused.collectAsState()
     val trending = remember(prefs.providers, tmdbRefused) { app.catalog.listingSource(Listing.Trending) != null }
@@ -126,7 +129,7 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Un
     val continuingIds = remember(continuing) { continuing.map { it.id }.toSet() }
     val savedShows = remember(library.titles) { library.titles.map { it.title }.filter { it.kind == Kind.Series } }
     // Details give the backdrops, episode names and new episodes; most are cached already.
-    val details = rememberDetails(app, continuing + savedShows + trendingMovies.orEmpty() + trendingShows.orEmpty())
+    val details = rememberDetails(app, continuing + finished + savedShows + trendingMovies.orEmpty() + trendingShows.orEmpty())
     val fresh = savedShows.filter { it.id !in continuingIds && watchlistInfo(library, it, details[it.id], now).highlight }
     // Saved from the Spotlight itself: they stay in it, so the page doesn't change under the finger.
     var savedHere by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -137,10 +140,11 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Un
         fun isNew(t: TitleRef) = t.id !in inLibrary && knownIds[t.id] !in inLibrary
         spotlightPicks(continuing, fresh, trendingMovies.orEmpty().filter(::isNew), trendingShows.orEmpty().filter(::isNew))
     }
-    val wanted = remember(picks, continuing, savedShows) { (picks.map { it.title } + continuing + savedShows).distinctBy { it.id } }
+    val wanted = remember(picks, continuing, finished, savedShows) { (picks.map { it.title } + continuing + finished + savedShows).distinctBy { it.id } }
     LaunchedEffect(wanted.map { it.id }) {
         for (t in wanted) loadDetail(app, t, details)
     }
+    LaunchedEffect(library.progress, library.titles, finished.count { it.id in details }) { app.library.noteNext(details.toMap()) }
     OnTabTap { listState.animateScrollToItem(0) }
 
     // Movies come before shows on Home.

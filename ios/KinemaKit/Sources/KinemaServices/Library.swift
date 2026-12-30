@@ -86,6 +86,17 @@ public struct SyncOffsets: Codable, Sendable, Equatable {
     }
 }
 
+/** The episode a series goes on with after a finished one. */
+public struct NextEpisode: Codable, Sendable, Equatable {
+    public let season: Int
+    public let episode: Int
+
+    public init(season: Int, episode: Int) {
+        self.season = season
+        self.episode = episode
+    }
+}
+
 public struct LibraryData: Codable, Sendable, Equatable {
     public var titles: [SavedTitle] = [] { didSet { index = TitleIndex() } }
     /** Key: [progressKey]. */
@@ -103,6 +114,8 @@ public struct LibraryData: Codable, Sendable, Equatable {
     public var genres: [String: [String]] = [:]
     /** Subtitle and audio timing set in the player, by title ID, so every episode of a show keeps it. */
     public var sync: [String: SyncOffsets] = [:]
+    /** By title ID, so a series left after a finished episode is in Up next before its details load. */
+    public var nextEpisodes: [String: NextEpisode] = [:]
 
     /** [progress] by title ID, so a poster's lookup doesn't scan every saved episode. Built once per state, when read. */
     private var index = TitleIndex()
@@ -116,7 +129,8 @@ public struct LibraryData: Codable, Sendable, Equatable {
         history: [HistoryEntry] = [],
         historyStarted: Bool = false,
         genres: [String: [String]] = [:],
-        sync: [String: SyncOffsets] = [:]
+        sync: [String: SyncOffsets] = [:],
+        nextEpisodes: [String: NextEpisode] = [:]
     ) {
         self.titles = titles
         self.progress = progress
@@ -127,10 +141,11 @@ public struct LibraryData: Codable, Sendable, Equatable {
         self.historyStarted = historyStarted
         self.genres = genres
         self.sync = sync
+        self.nextEpisodes = nextEpisodes
     }
 
     enum CodingKeys: String, CodingKey {
-        case titles, progress, recent, lastRelease, hiddenFromContinue, history, historyStarted, genres, sync
+        case titles, progress, recent, lastRelease, hiddenFromContinue, history, historyStarted, genres, sync, nextEpisodes
     }
 
     public init(from decoder: Decoder) throws {
@@ -144,6 +159,7 @@ public struct LibraryData: Codable, Sendable, Equatable {
         historyStarted = try c.decodeIfPresent(Bool.self, forKey: .historyStarted) ?? false
         genres = try c.decodeIfPresent([String: [String]].self, forKey: .genres) ?? [:]
         sync = try c.decodeIfPresent([String: SyncOffsets].self, forKey: .sync) ?? [:]
+        nextEpisodes = try c.decodeIfPresent([String: NextEpisode].self, forKey: .nextEpisodes) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -157,11 +173,12 @@ public struct LibraryData: Codable, Sendable, Equatable {
         try c.encode(historyStarted, forKey: .historyStarted)
         try c.encode(genres, forKey: .genres)
         if !sync.isEmpty { try c.encode(sync, forKey: .sync) }
+        if !nextEpisodes.isEmpty { try c.encode(nextEpisodes, forKey: .nextEpisodes) }
     }
 
     public static func == (a: LibraryData, b: LibraryData) -> Bool {
         a.titles == b.titles && a.progress == b.progress && a.recent == b.recent && a.lastRelease == b.lastRelease &&
-            a.hiddenFromContinue == b.hiddenFromContinue && a.history == b.history && a.historyStarted == b.historyStarted && a.genres == b.genres && a.sync == b.sync
+            a.hiddenFromContinue == b.hiddenFromContinue && a.history == b.history && a.historyStarted == b.historyStarted && a.genres == b.genres && a.sync == b.sync && a.nextEpisodes == b.nextEpisodes
     }
 
     /** One saved playback by progress key, for [byTitle]. */
@@ -369,8 +386,15 @@ public final class Library: Observable, @unchecked Sendable {
         }
     }
 
-    public func record(_ title: TitleRef, season: Int?, episode: Int?, positionMs: Int, durationMs: Int?, watched: Bool) {
-        change { $0 = $0.afterPlaying(title, season: season, episode: episode, positionMs: positionMs, durationMs: durationMs, watched: watched, now: wallMs()) }
+    /** [next]: the episode after this one, when it is known and out. */
+    public func record(_ title: TitleRef, season: Int?, episode: Int?, positionMs: Int, durationMs: Int?, watched: Bool, next: NextEpisode? = nil) {
+        change { $0 = $0.afterPlaying(title, season: season, episode: episode, positionMs: positionMs, durationMs: durationMs, watched: watched, now: wallMs(), next: next) }
+    }
+
+    /** Keeps the next episode of each finished series in [details], by title ID (see [notingNext]). */
+    public func noteNext(_ details: [String: TitleDetail]) {
+        let now = wallMs()
+        if state.notingNext(details, now: now).nextEpisodes != state.nextEpisodes { change { $0 = $0.notingNext(details, now: now) } }
     }
 
     /** Takes a title off Continue watching. Its progress and watched episodes stay. */
@@ -427,7 +451,7 @@ public final class Library: Observable, @unchecked Sendable {
         state.entry(id, season: season, episode: episode)
     }
 
-    /** Titles with an unfinished position, newest first. */
+    /** What Up next shows, newest first. */
     public func continueWatching(_ data: LibraryData? = nil) -> [TitleRef] {
         (data ?? state).continueWatching()
     }

@@ -191,8 +191,9 @@ language. No account with us, no ads, no tracking.
   [IntroDB](https://introdb.app), which gets the IMDb ID, season and episode
   you play.
 - **Where you are, on every poster**: a progress bar, the episode (S2 E4) and
-  the time left. Hold OK on a poster in *Continue watching* to take it off the
-  row.
+  the time left. *Up next* on Home has what you're in the middle of; a show
+  stays there when you finish an episode, with the next one on its card. Hold
+  OK on a card to take it off the row.
 - **Watchlist and history**: each show says what's next (*Next: S4 E6*), new
   episodes get a badge, and *History* lists what you played by day. All of it
   stays on the TV.

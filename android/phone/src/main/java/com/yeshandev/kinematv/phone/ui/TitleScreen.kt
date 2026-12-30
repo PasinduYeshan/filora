@@ -150,6 +150,7 @@ private fun TitleBody(
     val seasons = d.seasons
     val counts = remember(d) { seasons.map { s -> SeasonCount(s.toUInt(), d.episodesIn(s).size.toUInt()) } }
     val continueAt = remember(d, library) { continuePoint(d, library) }
+    LaunchedEffect(library.progress) { app.library.noteNext(mapOf(d.ref.id to d)) }
     // The season the show stands in as the page comes up. When that has changed since the last
     // time, as after the player went on into a new season, it opens in place of the one picked before.
     val standsIn = remember(title.id, seasons) { continueAt?.season }
