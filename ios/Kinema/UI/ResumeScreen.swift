@@ -4,7 +4,7 @@ import KinemaServices
 import SwiftUI
 
 /**
- * Continue watching: one tap on the card and one on Resume carries on. It needs
+ * Up next: one tap on the card and one on Resume carries on, or starts the next episode. It needs
  * only the title and the episode's season; Episodes and more opens the title page
  * in its place, so Back from there goes home, not here.
  */
@@ -32,7 +32,7 @@ struct ResumeScreen: View {
         .toolbarBackground(shown ? .hidden : .automatic, for: .navigationBar)
         .onAppear {
             if start == nil {
-                let point = app.library.state.resumePoint(ref.id)
+                let point = app.library.state.upNextPoint(ref.id)
                 start = .some(point)
                 // Nothing unfinished any more (finished elsewhere): the title page instead.
                 if point == nil { replaceWithTitle() }
@@ -58,7 +58,8 @@ struct ResumeScreen: View {
         let about = episode?.overview ?? d?.description
         let label = episodeLabel(target.season, target.episode)
         // Finished here (back from the player): the next episode comes first.
-        let nextFirst = !resumable && next != nil
+        let finished = progress?.watched == true
+        let nextFirst = finished && next != nil
 
         ZStack(alignment: .leading) {
             Color.clear
@@ -93,18 +94,25 @@ struct ResumeScreen: View {
                                 play(target, fromStart: false)
                             }
                         }
+                        if !resumable, !finished {
+                            ResumeAction(icon: "play.fill", label: ["Play", label].compactMap { $0 }.joined(separator: "  ·  "), prominent: true) {
+                                play(target, fromStart: false)
+                            }
+                        }
                         if nextFirst, let next {
                             ResumeAction(icon: "forward.end.fill", label: "Next episode  ·  \(episodeLabel(next.season, next.episode) ?? "")", prominent: true) {
                                 play(next, fromStart: false)
                             }
                         }
-                        ResumeAction(icon: "arrow.counterclockwise", label: "Play from beginning", prominent: !resumable && !nextFirst) {
-                            play(target, fromStart: true)
+                        if resumable || finished {
+                            ResumeAction(icon: "arrow.counterclockwise", label: "Play from beginning", prominent: finished && !nextFirst) {
+                                play(target, fromStart: true)
+                            }
                         }
                         ResumeAction(icon: "info.circle", label: ref.kind == .series ? "Episodes and more" : "More about this film") {
                             replaceWithTitle()
                         }
-                        if let next, !nextFirst {
+                        if let next, resumable {
                             ResumeAction(icon: "forward.end", label: "Next episode  ·  \(episodeLabel(next.season, next.episode) ?? "")") {
                                 play(next, fromStart: false)
                             }

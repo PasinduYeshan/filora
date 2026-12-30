@@ -1,8 +1,7 @@
 import KinemaCore
-import KinemaServices
 
 /// Where a series continues, from kinema-core: the latest resumable episode, else the next unwatched. Nil for a movie.
-func continuePoint(_ d: TitleDetail, _ library: LibraryData) -> Episode? {
+public func continuePoint(_ d: TitleDetail, _ library: LibraryData) -> Episode? {
     let title = d.ref
     let counts = d.seasons.map { SeasonCount(season: $0, episodes: d.episodesIn($0).count) }
     guard title.kind == .series, !counts.isEmpty else { return nil }

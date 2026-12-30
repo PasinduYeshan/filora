@@ -23,6 +23,8 @@ struct HomeScreen: View {
         let library = app.library.state
         let providers = app.settings.state.providers
         let continuing = library.continueWatching()
+        // Series left after a finished episode: their details say whether there is a next one.
+        let finished = library.finishedSeries()
         let continuingIds = Set(continuing.map(\.id))
         let saved = library.titles.map(\.title)
         let savedShows = saved.filter { $0.kind == .series }
@@ -43,7 +45,7 @@ struct HomeScreen: View {
         let watched = library.historyTitles()
         let genreRows = library.genreRows()
         let popular: (Kind) -> Set<String> = { $0 == .movie ? popularMovies : popularShows }
-        let wanted = (picks.map(\.title) + continuing + savedShows).reduce(into: [TitleRef]()) { list, t in
+        let wanted = (picks.map(\.title) + continuing + finished + savedShows).reduce(into: [TitleRef]()) { list, t in
             if !list.contains(where: { $0.id == t.id }) { list.append(t) }
         }
 
@@ -112,6 +114,9 @@ struct HomeScreen: View {
                 }
             }
         }
+        .onChange(of: NextKey(progress: library.progress, titles: library.titles, known: finished.count { details[$0.id] != nil }), initial: true) {
+            app.library.noteNext(details)
+        }
         .task(id: watched.map(\.id)) {
             // Genres of titles played before they were kept: one light request each, once.
             for ref in watched where app.library.state.genres[ref.id] == nil {
@@ -131,6 +136,13 @@ struct HomeScreen: View {
             Text("It leaves Up next but keeps its place and watched episodes. Playing it brings it back.")
         }
     }
+}
+
+/// When the next episodes of the finished series are looked at again.
+private struct NextKey: Equatable {
+    let progress: [String: WatchProgress]
+    let titles: [SavedTitle]
+    let known: Int
 }
 
 /// Titles like the last one watched, from TMDB. Left out until it has some.

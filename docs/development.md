@@ -93,7 +93,7 @@ has no focus handling to keep.
   own service.
 - A new service gets only what it needs (IntroDB: IMDb ID, season, episode),
   and Settings says what is sent and can turn it off.
-- Continue watching is shared with a home screen on the same TV (Foyer)
+- Up next is shared with a home screen on the same TV (Foyer)
   through `ContinueProvider`, read-only, and only to apps signed with
   Filora's own key (a `signature` permission). It holds what the row shows
   and a `kinema://play/<id>?kind=…&s=…&e=…` link; `ResumeLink` parses that

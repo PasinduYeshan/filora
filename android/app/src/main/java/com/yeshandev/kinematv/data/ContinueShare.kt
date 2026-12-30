@@ -22,11 +22,11 @@ data class ContinueRow(
     val link: String,
 )
 
-/** The Continue watching row, newest first, as [continueWatching] shows it inside the app. */
+/** Up next, newest first, as [continueWatching] shows it inside the app: a next episode starts at 0. */
 fun LibraryData.continueRows(limit: Int = 20): List<ContinueRow> =
     continueWatching().take(limit).mapNotNull { title ->
-        val at = resumePoint(title.id) ?: return@mapNotNull null
-        val updated = entry(title.id, at.season, at.episode)?.updatedAt ?: 0L
+        val at = upNextPoint(title.id) ?: return@mapNotNull null
+        val updated = entry(title.id, at.season, at.episode)?.updatedAt ?: history.firstOrNull { it.title.id == title.id }?.at ?: 0L
         ContinueRow(
             title = title,
             season = at.season,

@@ -132,7 +132,8 @@ private struct SpotlightPage: View {
     var body: some View {
         let title = pick.title
         let library = app.library.state
-        let resume = library.resumePoint(title.id)
+        // Paused partway; nil for one left after a finished episode, which goes on with the next.
+        let resume = pick.reason == .continuing ? library.resumePoint(title.id) : nil
         ZStack(alignment: .bottomLeading) {
             backdrop
             VStack(alignment: .leading, spacing: 10) {
@@ -142,7 +143,7 @@ private struct SpotlightPage: View {
                 TitleLogo(title: title, logo: detail?.logo)
                 let facts = [title.kind == .series ? "Show" : "Movie", title.year, detail.flatMap { $0.genres.prefix(2).joined(separator: ", ").nonEmpty }, detail?.rating ?? title.score?.label].compactMap { $0 }
                 Text(facts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(Palette.text)
-                if pick.reason == .continuing, let resume {
+                if let resume {
                     let name = episodeName(detail, resume.season, resume.episode)
                     let line = [resume.episodeLabel, name].compactMap { $0 }.joined(separator: " · ")
                     if let text = line.nonEmpty ?? detail?.description {
@@ -153,7 +154,7 @@ private struct SpotlightPage: View {
                         if let left = resume.leftMs { Text(timeLeft(left)).font(.caption).foregroundStyle(Palette.muted) }
                     }
                 } else {
-                    let line = pick.reason == .newEpisode ? nextLine(title, detail, library) : nil
+                    let line = pick.reason != .trending ? nextLine(title, detail, library) : nil
                     if let text = line ?? detail?.description {
                         Text(text)
                             .font(.subheadline)
@@ -190,17 +191,20 @@ private struct SpotlightPage: View {
 
     @ViewBuilder
     private func buttons(_ title: TitleRef, resume: TitleProgress?, library: LibraryData) -> some View {
-        let start = pick.reason != .continuing ? startOf(detail, library) : nil
-        let label: String = switch pick.reason {
-        case .continuing: resume?.episodeLabel.map { "Resume \($0)" } ?? "Resume"
-        case .newEpisode: nextLabel(detail, library).map { "Play \($0)" } ?? "Play"
-        case .trending: start.flatMap { s in s.season.map { "Play \(episodeLabel($0, s.episode ?? 1) ?? "")" } } ?? "Play"
+        let start = resume == nil ? startOf(detail, library) : nil
+        let label: String = if let resume {
+            resume.episodeLabel.map { "Resume \($0)" } ?? "Resume"
+        } else if pick.reason != .trending {
+            nextLabel(detail, library).map { "Play \($0)" } ?? "Play"
+        } else {
+            start.flatMap { s in s.season.map { "Play \(episodeLabel($0, s.episode ?? 1) ?? "")" } } ?? "Play"
         }
         HStack(spacing: Spacing.buttons) {
             // Play: carry on for something started, else straight to the sources of the film or the next episode.
             Button {
-                if pick.reason == .continuing { app.open(.resume(title)) }
+                if resume != nil { app.open(.resume(title)) }
                 else if let start { app.open(.sources(start)) }
+                else if pick.reason == .continuing { app.open(.resume(title)) }
                 else { app.openTitle(title) }
             } label: {
                 Label(label, systemImage: "play.fill")
@@ -339,7 +343,7 @@ func upNextStill(_ library: LibraryData, _ title: TitleRef, _ detail: TitleDetai
     return still ?? detail.background
 }
 
-/// Continue watching as 16:9 cards. A card opens the Resume screen.
+/// Up next as 16:9 cards. A card opens the Resume screen.
 struct UpNextShelf: View {
     let items: [TitleRef]
     let details: [String: TitleDetail]

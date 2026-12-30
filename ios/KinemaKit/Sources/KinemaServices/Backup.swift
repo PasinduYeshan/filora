@@ -117,6 +117,7 @@ extension LibraryData {
         var known = Set<String>()
         next.recent = Array((recent + from.recent).filter { known.insert($0.id).inserted }.prefix(30))
         next.lastRelease = join(lastRelease, from.lastRelease)
+        next.nextEpisodes = join(nextEpisodes, from.nextEpisodes)
         // No timing here for a title played here since means it was set back to none.
         next.sync = sync.merging(from.sync.filter { savedIsNewer($0.key) || (sync[$0.key] == nil && byTitle[$0.key] == nil) }) { _, new in new }
         next.hiddenFromContinue = hiddenFromContinue.union(from.hiddenFromContinue).filter { id in

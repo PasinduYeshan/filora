@@ -55,8 +55,6 @@ public extension LibraryData {
      * Marking an earlier episode watched, without playing it, leaves a paused later one be.
      */
     private func resumable(_ entries: [KeyedProgress]) -> [KeyedProgress] {
-        /** Marked watched from a list, not played: such an entry has no position or length. */
-        func onlyMarked(_ p: WatchProgress) -> Bool { p.watched && p.positionMs == 0 && p.durationMs == nil }
         func isEarlier(_ key: String, than other: String) -> Bool {
             let (a, b) = (parseProgressKey(key), parseProgressKey(other))
             return (a.season ?? -1, a.episode ?? -1) < (b.season ?? -1, b.episode ?? -1)
@@ -92,19 +90,72 @@ public extension LibraryData {
         return best?.0
     }
 
-    /** Titles with a resumable position, newest first, without the ones taken off the row. */
+    /** Marked watched from a list, not played: such an entry has no position or length. */
+    private func onlyMarked(_ p: WatchProgress) -> Bool { p.watched && p.positionMs == 0 && p.durationMs == nil }
+
+    /** When an episode was last played to its end, not only marked watched; nil when none was. */
+    private func finishedAt(_ entries: [KeyedProgress]) -> Int? {
+        entries.filter { $0.value.watched && !onlyMarked($0.value) && parseProgressKey($0.key).episode != nil }.map(\.value.updatedAt).max()
+    }
+
+    /**
+     * Up next: titles with a resumable position, and series left after a finished episode that
+     * have a next one. Newest first, without the ones taken off the row.
+     */
     func continueWatching() -> [TitleRef] {
-        var latest: [String: Int] = [:]
-        for (id, entries) in byTitle {
-            if hiddenFromContinue.contains(id) { continue }
-            if let at = resumable(entries).map(\.value.updatedAt).max() {
-                latest[id] = at
-            }
+        newestFirst { id, entries in
+            resumable(entries).map(\.value.updatedAt).max() ?? (nextEpisode(id) != nil ? finishedAt(entries) : nil)
         }
+    }
+
+    /** Series left after a finished episode, whether or not there is a next one, newest first. */
+    func finishedSeries() -> [TitleRef] {
+        Array(newestFirst { _, entries in resumable(entries).isEmpty ? finishedAt(entries) : nil }.prefix(FINISHED_MAX))
+    }
+
+    /** The titles [at] gives a time for, newest first, without the ones taken off Up next. */
+    private func newestFirst(_ at: (String, [KeyedProgress]) -> Int?) -> [TitleRef] {
+        var latest: [String: Int] = [:]
+        for (id, entries) in byTitle where !hiddenFromContinue.contains(id) { latest[id] = at(id, entries) }
         // Later entries win, so the first copy of a title in history counts most.
         var known: [String: TitleRef] = [:]
         for t in (history.map(\.title) + recent + titles.map(\.title)).reversed() { known[t.id] = t }
         return latest.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.compactMap { known[$0.key] }
+    }
+
+    /** The episode a series goes on with after a finished one; nil while one is paused, or when none is known. */
+    func nextEpisode(_ id: String) -> NextEpisode? {
+        guard let next = nextEpisodes[id], entry(id, season: next.season, episode: next.episode)?.watched != true, resumable(byTitle[id] ?? []).isEmpty else { return nil }
+        return next
+    }
+
+    /** Where Up next carries on with a title: the paused playback, else the start of the next episode. */
+    func upNextPoint(_ id: String) -> TitleProgress? {
+        resumePoint(id) ?? nextEpisode(id).map { TitleProgress(season: $0.season, episode: $0.episode, positionMs: 0, durationMs: nil, watched: false) }
+    }
+
+    /**
+     * The library with the next episode of each of its [finishedSeries] in [details], by title ID.
+     * One that isn't out yet doesn't count. Nor does one of a show on the watchlist that came out
+     * in the last two weeks and since the show was last watched: New episodes has that one.
+     */
+    func notingNext(_ details: [String: TitleDetail], now: Int) -> LibraryData {
+        let listed = Set(titles.map(\.title.id))
+        var next = nextEpisodes
+        for title in finishedSeries() {
+            // No episodes: they didn't load, so what was noted before stands.
+            guard var detail = details[title.id], !detail.episodes.isEmpty else { continue }
+            if detail.ref.id != title.id { detail.ref = title }
+            let at = continuePoint(detail, self)
+            let episode = detail.episodes.first { $0.season == at?.season && $0.episode == at?.episode }
+            let day = Release.date(episode?.released)
+            let isNew = day.map { listed.contains(title.id) && releasedRecently($0, nowMs: now) && $0 > utcDay(finishedAt(byTitle[title.id] ?? []) ?? 0) } ?? false
+            let isOut = day.map { $0 <= Release.today(now) } ?? true
+            next[title.id] = episode.flatMap { isNew || !isOut ? nil : NextEpisode(season: $0.season, episode: $0.episode) }
+        }
+        var data = self
+        if next != nextEpisodes { data.nextEpisodes = next }
+        return data
     }
 
     /**
@@ -114,8 +165,10 @@ public extension LibraryData {
      * A finished one played again resumes like any other once it has run a minute: it is
      * unfinished until it reaches the end again. Opened and left within the minute, it stays
      * finished and nothing changes.
+     *
+     * A finished episode makes way for [following], the one after it, unless that was watched before.
      */
-    func afterPlaying(_ title: TitleRef, season: Int?, episode: Int?, positionMs: Int, durationMs: Int?, watched: Bool, now: Int) -> LibraryData {
+    func afterPlaying(_ title: TitleRef, season: Int?, episode: Int?, positionMs: Int, durationMs: Int?, watched: Bool, now: Int, next following: NextEpisode? = nil) -> LibraryData {
         let key = progressKey(title.id, season: season, episode: episode)
         let before = progress[key]
         if before?.watched == true && !watched && positionMs < HISTORY_AFTER_MS { return self }
@@ -123,6 +176,13 @@ public extension LibraryData {
         next.progress[key] = WatchProgress(positionMs: positionMs, durationMs: durationMs ?? before?.durationMs, watched: watched, updatedAt: now)
         next.hiddenFromContinue.remove(title.id)
         next.history = historyAfterPlaying(title, season: season, episode: episode, positionMs: positionMs, watched: watched, now: now)
+        if watched {
+            if let following {
+                if entry(title.id, season: following.season, episode: following.episode)?.watched != true { next.nextEpisodes[title.id] = following }
+            } else {
+                next.nextEpisodes[title.id] = nil
+            }
+        }
         return next
     }
 
@@ -179,6 +239,8 @@ public extension LibraryData {
 
 public let HISTORY_AFTER_MS = 60_000
 public let HISTORY_MAX = 300
+/** How many finished series are looked up for a next episode. */
+private let FINISHED_MAX = 30
 
 /** A day heading for the history: "Today", "Yesterday", "Wednesday 3 December", or with the year when it isn't this one. */
 public func historyDay(_ at: Int, now: Int, zone: TimeZone = .current) -> String {
@@ -222,11 +284,13 @@ public func releasedRecently(_ released: String?, nowMs: Int, days: Int = 14) ->
     guard let released, released.count >= 10 else { return false }
     let date = String(released.prefix(10))
     guard date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return false }
+    return date >= utcDay(nowMs - days * 86_400_000) && date <= utcDay(nowMs)
+}
+
+private func utcDay(_ ms: Int) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
     f.timeZone = TimeZone(identifier: "UTC")
     f.dateFormat = "yyyy-MM-dd"
-    let today = f.string(from: Date(timeIntervalSince1970: Double(nowMs) / 1000))
-    let from = f.string(from: Date(timeIntervalSince1970: Double(nowMs - days * 86_400_000) / 1000))
-    return date >= from && date <= today
+    return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
 }

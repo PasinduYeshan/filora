@@ -1,5 +1,7 @@
 package com.yeshandev.kinematv.data
 
+import com.yeshandev.kinematv.model.Release
+import com.yeshandev.kinematv.model.TitleDetail
 import com.yeshandev.kinematv.model.TitleRef
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -71,15 +73,59 @@ fun LibraryData.resumePoint(id: String): TitleProgress? =
 fun LibraryData.lastPlayed(id: String): TitleProgress? =
     playbacks(byTitle[id].orEmpty()).filter { it.first.unfinished || it.first.watched }.maxByOrNull { it.second }?.first
 
-/** Titles with a resumable position, newest first, without the ones taken off the row. */
-fun LibraryData.continueWatching(): List<TitleRef> {
+/** When an episode was last played to its end, not only marked watched; null when none was. */
+private fun finishedAt(entries: List<Map.Entry<String, Progress>>): Long? =
+    entries.filter { (key, p) -> p.watched && !p.onlyMarked && parseProgressKey(key).episode != null }.maxOfOrNull { it.value.updatedAt }
+
+/**
+ * Up next: titles with a resumable position, and series left after a finished episode that
+ * have a next one. Newest first, without the ones taken off the row.
+ */
+fun LibraryData.continueWatching(): List<TitleRef> = newestFirst { id, entries ->
+    resumable(entries).maxOfOrNull { it.value.updatedAt } ?: if (nextEpisode(id) != null) finishedAt(entries) else null
+}
+
+/** Series left after a finished episode, whether or not there is a next one, newest first. */
+fun LibraryData.finishedSeries(): List<TitleRef> = newestFirst { _, entries ->
+    if (resumable(entries).isEmpty()) finishedAt(entries) else null
+}.take(FINISHED_MAX)
+
+/** The titles [at] gives a time for, newest first, without the ones taken off Up next. */
+private fun LibraryData.newestFirst(at: (id: String, entries: List<Map.Entry<String, Progress>>) -> Long?): List<TitleRef> {
     val latest = HashMap<String, Long>()
-    for ((id, entries) in byTitle) {
-        if (id in hiddenFromContinue) continue
-        resumable(entries).maxOfOrNull { it.value.updatedAt }?.let { latest[id] = it }
-    }
+    for ((id, entries) in byTitle) if (id !in hiddenFromContinue) at(id, entries)?.let { latest[id] = it }
     val known = (history.map { it.title } + recent + titles.map { it.title }).reversed().associateBy { it.id }
     return latest.entries.sortedByDescending { it.value }.mapNotNull { known[it.key] }
+}
+
+/** The episode a series goes on with after a finished one; null while one is paused, or when none is known. */
+fun LibraryData.nextEpisode(id: String): NextEpisode? =
+    nextEpisodes[id]?.takeIf { entry(id, it.season, it.episode)?.watched != true && resumable(byTitle[id].orEmpty()).isEmpty() }
+
+/** Where Up next carries on with a title: the paused playback, else the start of the next episode. */
+fun LibraryData.upNextPoint(id: String): TitleProgress? =
+    resumePoint(id) ?: nextEpisode(id)?.let { TitleProgress(it.season, it.episode, positionMs = 0, durationMs = null, watched = false) }
+
+/**
+ * The library with the next episode of each of its [finishedSeries] in [details], by title ID.
+ * One that isn't out yet doesn't count. Nor does one of a show on the watchlist that came out
+ * in the last two weeks and since the show was last watched: New episodes has that one.
+ */
+fun LibraryData.notingNext(details: Map<String, TitleDetail>, now: Long): LibraryData {
+    val listed = titles.mapTo(HashSet()) { it.title.id }
+    val next = HashMap(nextEpisodes)
+    for (title in finishedSeries()) {
+        // No episodes: they didn't load, so what was noted before stands.
+        val found = details[title.id]?.takeIf { it.episodes.isNotEmpty() } ?: continue
+        val detail = if (found.ref.id == title.id) found else found.copy(ref = title)
+        val at = continuePoint(detail, this)
+        val episode = detail.episodes.firstOrNull { it.season == at?.season?.toInt() && it.episode == at.episode.toInt() }
+        val day = Release.date(episode?.released)
+        val isNew = title.id in listed && day != null && releasedRecently(day, now) && day > utcDay(finishedAt(byTitle[title.id].orEmpty()) ?: 0)
+        if (episode == null || isNew || (day != null && day > Release.today(now))) next.remove(title.id)
+        else next[title.id] = NextEpisode(episode.season, episode.episode)
+    }
+    return if (next == nextEpisodes) this else copy(nextEpisodes = next)
 }
 
 /**
@@ -89,8 +135,19 @@ fun LibraryData.continueWatching(): List<TitleRef> {
  * A finished one played again resumes like any other once it has run a minute: it is
  * unfinished until it reaches the end again. Opened and left within the minute, it stays
  * finished and nothing changes.
+ *
+ * A finished episode makes way for [next], the one after it, unless that was watched before.
  */
-fun LibraryData.afterPlaying(title: TitleRef, season: Int?, episode: Int?, positionMs: Long, durationMs: Long?, watched: Boolean, now: Long): LibraryData {
+fun LibraryData.afterPlaying(
+    title: TitleRef,
+    season: Int?,
+    episode: Int?,
+    positionMs: Long,
+    durationMs: Long?,
+    watched: Boolean,
+    now: Long,
+    next: NextEpisode? = null,
+): LibraryData {
     val key = progressKey(title.id, season, episode)
     val before = progress[key]
     if (before?.watched == true && !watched && positionMs < HISTORY_AFTER_MS) return this
@@ -99,6 +156,12 @@ fun LibraryData.afterPlaying(title: TitleRef, season: Int?, episode: Int?, posit
         progress = progress + (key to entry),
         hiddenFromContinue = hiddenFromContinue - title.id,
         history = historyAfterPlaying(title, season, episode, positionMs, watched, now),
+        nextEpisodes = when {
+            !watched -> nextEpisodes
+            next == null -> nextEpisodes - title.id
+            entry(title.id, next.season, next.episode)?.watched == true -> nextEpisodes
+            else -> nextEpisodes + (title.id to next)
+        },
     )
 }
 
@@ -142,6 +205,8 @@ fun LibraryData.seededHistory(): List<HistoryEntry> {
 
 const val HISTORY_AFTER_MS = 60_000L
 const val HISTORY_MAX = 300
+/** How many finished series are looked up for a next episode. */
+private const val FINISHED_MAX = 30
 
 /** Where a history entry stands now: "Watched", or the time left. */
 fun LibraryData.historyStatus(e: HistoryEntry): String? {
@@ -184,10 +249,10 @@ fun timeLeft(ms: Long): String {
 /** Whether an episode's release date (date first, as the catalog gives it) falls within the [days] days up to [nowMs]. */
 fun releasedRecently(released: String?, nowMs: Long, days: Int = 14): Boolean {
     val date = released?.take(10)?.takeIf { DATE.matches(it) } ?: return false
-    val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-    val today = format.format(nowMs)
-    val from = format.format(nowMs - days * 86_400_000L)
-    return date in from..today
+    return date in utcDay(nowMs - days * 86_400_000L)..utcDay(nowMs)
 }
+
+private fun utcDay(ms: Long): String =
+    SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(ms)
 
 private val DATE = Regex("\\d{4}-\\d{2}-\\d{2}")

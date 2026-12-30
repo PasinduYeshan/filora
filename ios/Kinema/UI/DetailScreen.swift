@@ -177,6 +177,7 @@ private struct DetailBody: View {
         }
         .ignoresSafeArea(edges: .top)
         .task(id: d.ref.id) { app.library.touch(title) }
+        .onChange(of: library.progress, initial: true) { app.library.noteNext([title.id: d]) }
         .task(id: d.collection) {
             guard let c = d.collection, app.catalog.extrasActive else { collectionFilms = nil; return }
             collectionFilms = try? await app.catalog.collection(c)

@@ -153,7 +153,8 @@ private fun SpotlightPage(
     onToggleWatchlist: (TitleRef) -> Unit,
 ) {
     val title = pick.title
-    val resume = library.resumePoint(title.id)
+    // Paused partway; null for one left after a finished episode, which goes on with the next.
+    val resume = library.resumePoint(title.id).takeIf { pick.reason == SpotlightReason.Continue }
     Box(Modifier.fillMaxSize().background(Palette.background).clickable { open(title) }) {
         val image = detail?.background ?: title.poster
         // The backdrop across the top, at most 4:3 so its sides are kept, fading into the page below.
@@ -171,19 +172,16 @@ private fun SpotlightPage(
             TitleLogo(title, detail)
             val facts = listOfNotNull(if (title.kind == Kind.Series) "Show" else "Movie", title.year, detail?.genres?.take(2)?.joinToString(", ")?.ifEmpty { null })
             Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (pick.reason == SpotlightReason.Continue && resume != null) {
+            if (resume != null) {
                 val line = listOfNotNull(resume.episodeLabel, episodeName(detail, resume.season, resume.episode), resume.leftMs?.let(::timeLeft)).joinToString(" · ")
                 if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ProgressLine(resume.fraction ?: 0f, Modifier.width(140.dp))
-            } else if (pick.reason == SpotlightReason.NewEpisode) {
+            } else if (pick.reason != SpotlightReason.Trending) {
                 nextLine(title, detail, library)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-            val start = when (pick.reason) {
-                SpotlightReason.Continue -> resume?.let { PlayTarget(detail?.ref ?: title, it.season, it.episode) }
-                else -> startOf(detail, library)
-            }
+            val start = if (resume != null) PlayTarget(detail?.ref ?: title, resume.season, resume.episode) else startOf(detail, library)
             val label = when {
-                pick.reason == SpotlightReason.Continue -> resume?.episodeLabel?.let { "Resume $it" } ?: "Resume"
+                resume != null -> resume.episodeLabel?.let { "Resume $it" } ?: "Resume"
                 start?.season != null -> "Play ${episodeLabel(start.season, start.episode ?: 1)}"
                 else -> "Play"
             }
@@ -276,7 +274,7 @@ fun upNextStill(library: LibraryData, title: TitleRef, detail: TitleDetail?): St
     return still ?: detail.background
 }
 
-/** Continue watching as 16:9 cards. A long press asks to take a title off the row. */
+/** Up next as 16:9 cards. A long press asks to take a title off the row. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun UpNextShelf(items: List<TitleRef>, details: Map<String, TitleDetail>, library: LibraryData, open: (TitleRef) -> Unit, onLongPress: (TitleRef) -> Unit) {
