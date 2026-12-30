@@ -421,7 +421,7 @@ private fun PlaybackGroup(app: KinemaApp, rows: Map<Picker, FocusRequester>, onO
         ) { onOpen(Picker.Skip) }
         SwitchRow(
             "External player",
-            "For formats this TV can't play, such as DTS audio. That app gets the debrid link, and progress isn't tracked.",
+            "For video the built-in player can't play. That app gets the debrid link, and progress isn't tracked.",
             prefs.externalPlayer,
         ) { on -> app.settings.update { it.copy(externalPlayer = on) } }
     }

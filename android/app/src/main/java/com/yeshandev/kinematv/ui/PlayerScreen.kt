@@ -95,6 +95,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
@@ -323,7 +324,9 @@ fun PlayerScreen(
         val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(Http.media))
         // Prefer the TV's hardware decoders, then other decoders on the TV. Video starts on
         // the player's own surface (see KinemaRenderersFactory).
+        // Sound the TV can't decode or pass on (DTS, TrueHD) goes to the app's own decoder.
         renderers.setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         ExoPlayer.Builder(context, SubtitleTimingRenderers(renderers, timing))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(SEEK_STEP_MS)

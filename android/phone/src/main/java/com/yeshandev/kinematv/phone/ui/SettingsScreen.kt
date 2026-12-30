@@ -355,7 +355,7 @@ private fun PlaybackGroup(app: PhoneApp) {
         }
         SwitchRow(
             "External player",
-            "For formats this phone can't play, such as DTS audio. That app gets the debrid link, and progress isn't tracked.",
+            "For video the built-in player can't play. That app gets the debrid link, and progress isn't tracked.",
             prefs.externalPlayer,
         ) { on -> app.settings.update { it.copy(externalPlayer = on) } }
     }
@@ -748,7 +748,7 @@ private fun AboutGroup(app: PhoneApp) {
     UpdateSection(app)
     Section("Made by") { Hint("Pasindu Yeshan · yeshandev.com") }
     Section("Credits") {
-        Hint("Inspired by Kinema by ThilinaTLM · Catalog from Cinemeta and TMDB · Subtitles from OpenSubtitles.com · Skip times from IntroDB · Player by Media3 · Icons by Lucide")
+        Hint("Inspired by Kinema by ThilinaTLM · Catalog from Cinemeta and TMDB · Subtitles from OpenSubtitles.com · Skip times from IntroDB · Player by Media3 · DTS and TrueHD by FFmpeg (LGPL 2.1) · Icons by Lucide")
         Hint("This product uses the TMDB API but is not endorsed or certified by TMDB.")
     }
     OutlinedButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, SITE.toUri())) } }) {

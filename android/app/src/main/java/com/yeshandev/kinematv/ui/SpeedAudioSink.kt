@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import com.yeshandev.kinematv.data.AudioDecoder
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -13,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Dolby and DTS sound normally goes to the TV or soundbar undecoded, and sound sent
  * that way can't be played faster or slower. While [decode] is on, any such sound the
- * TV has a decoder for is decoded here instead, so a speed other than Normal works.
+ * TV or the app has a decoder for is decoded here instead, so a speed other than Normal works.
  * The audio renderer decides when it starts, so the player restarts it after a change.
  */
 @UnstableApi
@@ -26,7 +27,7 @@ internal class SpeedAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         val mime = format.sampleMimeType ?: return false
         if (!decode || mime == MimeTypes.AUDIO_RAW) return false
         return decoders.getOrPut(mime) {
-            runCatching { MediaCodecUtil.getDecoderInfos(mime, false, false).isNotEmpty() }.getOrDefault(false)
+            runCatching { MediaCodecUtil.getDecoderInfos(mime, false, false).isNotEmpty() }.getOrDefault(false) || AudioDecoder.decodes(mime)
         }
     }
 

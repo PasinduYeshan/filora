@@ -16,11 +16,12 @@ accepts.
 | `android/shared/.../data` | Catalog, playback resolver, library, settings, encrypted tokens, `Http`. |
 | `android/shared/.../model` | Plain rules in Kotlin, such as `SkipRule`. Unit tested. |
 | `android/shared/.../core` | Rules adapted from Kinema: file choice, ranking, episode order, track labels. No network. |
+| `android/ffmpeg` | The DTS and TrueHD decoder: Media3's FFmpeg renderer and the built library. See its [README](../android/ffmpeg/README.md). |
 | `ios/KinemaKit` | The iPad, iPhone and Mac apps' rules and services, in Swift. No UI. Unit tested. |
 | `ios/Kinema` | The iPad and iPhone app. The Mac app builds these screens and the player too. |
 | `ios/KinemaMac` | Only what the Mac does its own way: window, sidebar, menus, mouse and keys. |
 | `site/` | The website (GitHub Pages): home, features, guide, roadmap. |
-| `scripts/` | `upstream-check.sh`, `tv-install.sh`, `ios-install.sh`, `mac-install.sh`, `release.sh`, `make-gif.swift`. |
+| `scripts/` | `build-ffmpeg.sh`, `upstream-check.sh`, `tv-install.sh`, `ios-install.sh`, `mac-install.sh`, `release.sh`, `make-gif.swift`. |
 
 `core/` started as a port of Kinema's rules and is changed here directly;
 [upstream.md](upstream.md) shows how to pick up a later Kinema change worth
@@ -34,7 +35,7 @@ scripts/tv-install.sh <tv-ip>                     # release build, keeps the app
 scripts/ios-install.sh                            # signed with your Apple ID, on a connected iPad or iPhone
 scripts/mac-install.sh                            # release build of the Mac app, into Applications
 scripts/upstream-check.sh                         # Kinema changes to the adapted rules
-(cd android && ./gradlew testDebugUnitTest lintDebug)  # all three modules
+(cd android && ./gradlew testDebugUnitTest lintDebug)  # every module
 ```
 
 Judge speed on a TV with the release build only: a debug build is many times

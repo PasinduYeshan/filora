@@ -99,13 +99,14 @@ object SourceRules {
     fun withinQuality(resolution: String?, max: String?): Boolean =
         max == null || qualityRank(resolution) <= qualityRank(max)
 
-    // Audio the built-in player can't decode on many TVs: DTS (DTS-HD, DTS-X) and TrueHD.
+    // Audio many devices can't decode: DTS (DTS-HD, DTS-X) and TrueHD.
     private val HEAVY_AUDIO = Regex("(?<![\\p{L}\\p{N}])(dts|truehd)", RegexOption.IGNORE_CASE)
 
     /**
-     * False when a release carries DTS or TrueHD audio, which many TVs can't
-     * play in the built-in player. [text] is the audio label, the release name
-     * and the file name: an "Atmos" label alone doesn't say which codec.
+     * False when a release carries DTS or TrueHD audio, which many devices can't
+     * decode: the built-in player then needs a decoder of its own. [text] is the
+     * audio label, the release name and the file name: an "Atmos" label alone
+     * doesn't say which codec.
      */
     fun builtInAudio(text: String): Boolean = !HEAVY_AUDIO.containsMatchIn(text)
 
