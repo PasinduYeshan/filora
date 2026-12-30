@@ -226,9 +226,11 @@ The TV app answers only the remote, so on a phone it ignores taps. Phones have
 their own app, `filora-phone.apk`, built from the same code with a touch UI:
 tabs at the bottom (Home, Movies, Shows, Watchlist, Search), the same title
 pages, sources and rules, and a player that turns sideways, with tap for the
-controls and a double tap on either side to go back or on 10 seconds. Keys are
-typed or pasted in Settings and stay on the phone, encrypted with an Android
-Keystore key. It runs on Android 7.0 (API 24) or later.
+controls and a double tap on either side to go back or on 10 seconds. Back goes
+one step at a time, from another tab to Home first, and tapping the tab you're
+on takes you to its top. Keys are typed or pasted in Settings and stay on the
+phone, encrypted with an Android Keystore key. It runs on Android 7.0 (API 24)
+or later.
 
 <img src="docs/media/phone.gif" width="320" alt="Filora on an Android phone: Home with category chips, Movies with Genre, Year, Rating and Language filters, a locked Year filter explaining it needs a TMDB key, Search with category tiles, and Watchlist's history">
 

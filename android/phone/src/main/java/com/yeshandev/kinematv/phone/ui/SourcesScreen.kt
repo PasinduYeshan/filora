@@ -128,13 +128,22 @@ fun SourcesScreen(
     var ready by remember { mutableStateOf<Set<String>?>(null) }
     var accountMiss by remember { mutableStateOf(false) }
     var autoPick by remember { mutableStateOf<StreamCandidate?>(null) }
+    // Whether the page has chosen: a source to start by itself, or the list.
+    var decided by remember { mutableStateOf(false) }
+    // Opened from the player's Sources: whether Back still goes back to the video.
+    var carriesOn by remember { mutableStateOf(switched?.failed == false) }
 
-    // Back while a source prepares lets it go and shows the list.
-    BackHandler(enabled = preparing != null) {
+    /** Lets the source being prepared go and shows the list. */
+    fun stopPreparing() {
+        // The video just left, stopped here, isn't started again by the next Back.
+        if (switched != null && preparing?.let(::streamKey) == streamKey(switched.stream)) carriesOn = false
         job?.cancel()
         preparing = null
         autoPick = null
+        decided = true
     }
+
+    BackHandler(enabled = preparing != null) { stopPreparing() }
 
     if (!app.playback.debridReady()) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
@@ -178,7 +187,7 @@ fun SourcesScreen(
                         .thenByDescending { it.seeders ?: -1 },
                 )
                 // The source the player just left goes first; else a release like the last one played.
-                val first = sorted.firstOrNull { switched?.failed == false && streamKey(it) == switched.stream }
+                val first = sorted.firstOrNull { switched?.failed == false && streamKey(it) == streamKey(switched.stream) }
                     ?: app.playback.likeRelease(reference, sorted)?.let { sorted[it] }
                 first to (listOfNotNull(first) + sorted).distinctBy { SourceRules.releaseKey(it.name, it.size) }
             }
@@ -261,14 +270,14 @@ fun SourcesScreen(
     }
 
     // Opened from the player's Sources: Back goes back to the video, as a tap on the source
-    // playing now does, from the same minute. After a source failed, Back leaves as before.
-    val carryOn = switched?.takeIf { !it.failed && it.stream !in failedKeys }?.let { sw -> streams?.firstOrNull { streamKey(it) == sw.stream } }
+    // playing now does, from the same minute, whether or not the list has loaded. After that
+    // source failed, or was stopped here, Back leaves the page.
+    val carryOn = switched?.stream?.takeIf { carriesOn && streamKey(it) !in failedKeys }
     BackHandler(enabled = carryOn != null && preparing == null && !handedOff) { carryOn?.let(::play) }
 
     var autoStarted by remember { mutableStateOf(false) }
     val listOnly = switched != null || choose
     val startsAlone = autoPlay || (!listOnly && (prefs.playMode.maxResolution != null || prefs.playMode == PlayMode.Account))
-    var decided by remember { mutableStateOf(false) }
     val starting = startsAlone && loadError == null && (!decided || (autoPick != null && (preparing != null || handedOff)))
     LaunchedEffect(streams, ready) {
         val all = streams ?: return@LaunchedEffect
@@ -323,7 +332,8 @@ fun SourcesScreen(
     }
     val rest = remember(inFilter, short) { if (inFilter == null || short == null) emptyList() else inFilter - short.toSet() }
     val expanded = showAll || short.isNullOrEmpty()
-    val shown = if (starting) null else if (expanded) short.orEmpty() + rest else short
+    // Null until the list has loaded, which an empty one is not.
+    val shown = if (starting || short == null) null else if (expanded) short + rest else short
     val kindWord = if (target.season != null) "episode" else "film"
     val summary = listOfNotNull(
         ownLanguage?.takeIf { own -> !own.equals(prefs.audioLanguage ?: "en", ignoreCase = true) }
@@ -412,7 +422,7 @@ fun SourcesScreen(
                             inAccount = s.infoHash in ready.orEmpty(),
                             note = when {
                                 streamKey(s) in failedKeys -> "Couldn't play on this phone"
-                                switched != null && streamKey(s) == switched.stream -> if (switched.failed) "Couldn't play on this phone" else "Playing now · tap to carry on"
+                                switched != null && streamKey(s) == streamKey(switched.stream) -> if (switched.failed) "Couldn't play on this phone" else "Playing now · tap to carry on"
                                 s != liked -> null
                                 target.season != null -> "Like the last episode you played"
                                 else -> "Last played"
@@ -444,13 +454,14 @@ fun SourcesScreen(
                 },
                 note = retryNote.takeIf { preparing != null },
                 onCancel = {
-                    if (preparing != null) {
-                        job?.cancel()
-                        preparing = null
-                        autoPick = null
-                        decided = true
-                    } else {
-                        onBack()
+                    when {
+                        preparing != null -> stopPreparing()
+                        handedOff -> onBack()
+                        // Still finding one: the list shows as it loads, and none starts by itself.
+                        else -> {
+                            autoStarted = true
+                            decided = true
+                        }
                     }
                 },
                 cancelLabel = if (autoStarted || starting) "Show all sources" else "Cancel",
