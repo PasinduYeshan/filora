@@ -53,11 +53,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,26 +72,24 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.yeshandev.kinematv.core.commonLanguages
 import com.yeshandev.kinematv.core.languageName
-import com.yeshandev.kinematv.data.AppRelease
 import com.yeshandev.kinematv.data.DebridService
 import com.yeshandev.kinematv.data.Indexer
 import com.yeshandev.kinematv.data.MetadataProvider
 import com.yeshandev.kinematv.data.PlayMode
-import com.yeshandev.kinematv.data.ProviderException
 import com.yeshandev.kinematv.data.Secret
 import com.yeshandev.kinematv.data.SkipMode
 import com.yeshandev.kinematv.data.SubtitleSize
 import com.yeshandev.kinematv.data.SubtitleStyle
 import com.yeshandev.kinematv.data.UpdateCheck
-import com.yeshandev.kinematv.data.Updater
+import com.yeshandev.kinematv.phone.AppUpdate.Step
 import com.yeshandev.kinematv.phone.BuildConfig
 import com.yeshandev.kinematv.phone.PhoneApp
 import com.yeshandev.kinematv.phone.R
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 private const val SITE = "https://filora.yeshandev.com"
@@ -756,14 +752,6 @@ private fun AboutGroup(app: PhoneApp) {
     }
 }
 
-private sealed interface Step {
-    data object Idle : Step
-    data object Allow : Step
-    data class Downloading(val release: AppRelease) : Step
-    data object Confirm : Step
-    data class Failed(val message: String) : Step
-}
-
 /**
  * Where this copy stands and one button. Nothing is checked until the button is
  * pressed. A newer release shows its notes, then downloads and hands over to
@@ -772,70 +760,46 @@ private sealed interface Step {
 @Composable
 private fun UpdateSection(app: PhoneApp) {
     val updater = app.updater
+    val update = app.update
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val check by updater.check.collectAsState()
-    val installError by updater.installError.collectAsState()
-    var step by remember { mutableStateOf<Step>(Step.Idle) }
-    var done by remember { mutableLongStateOf(0L) }
-    var job by remember { mutableStateOf<Job?>(null) }
-    var pendingRelease by remember { mutableStateOf<AppRelease?>(null) }
     val current = BuildConfig.VERSION_NAME
 
-    fun start(release: AppRelease) {
-        pendingRelease = release
-        if (!updater.canInstall()) {
-            step = Step.Allow
-            return
-        }
-        done = 0
-        step = Step.Downloading(release)
-        job = scope.launch {
-            step = try {
-                val file = updater.download(release) { done = it }
-                updater.install(file)
-                Step.Confirm
-            } catch (e: ProviderException) {
-                Step.Failed(e.message ?: "Couldn't download the update.")
-            }
-        }
-    }
-
-    LaunchedEffect(installError) {
-        val error = installError
-        if (error != null && step == Step.Confirm) step = if (error == Updater.CANCELLED) Step.Idle else Step.Failed(error)
-    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (step == Step.Allow && updater.canInstall()) pendingRelease?.let(::start)
+        if (update.step == Step.Allow && updater.canInstall()) update.release?.let(update::start)
     }
+    // Android asks once this page is on show, whether it stayed open or was come back to.
+    val onShow = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
+    val ready = update.step as? Step.Ready
+    LaunchedEffect(ready, onShow) { if (ready != null && onShow) update.install(ready.file) }
 
     Section("Updates") {
-        when (val s = step) {
+        when (val s = update.step) {
             Step.Allow -> StatusCard(Palette.accent, "Allow Filora to install updates", "Android asks once. On the next screen, turn on Filora, then come back.") {
                 Button(onClick = {
                     try {
                         context.startActivity(updater.permissionIntent())
                     } catch (e: ActivityNotFoundException) {
-                        step = Step.Failed("In Android's settings, open Apps › Special app access › Install unknown apps, and allow Filora.")
+                        update.fail("In Android's settings, open Apps › Special app access › Install unknown apps, and allow Filora.")
                     }
                 }) { Text("Open the setting") }
-                TextButton(onClick = { step = Step.Idle }) { Text("Not now") }
+                TextButton(onClick = update::close) { Text("Not now") }
             }
             is Step.Downloading -> Column(
                 Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("Downloading ${s.release.version}", style = MaterialTheme.typography.titleSmall, color = Palette.text)
-                LinearProgressIndicator(progress = { if (s.release.size > 0) (done.toFloat() / s.release.size).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
-                Hint(if (s.release.size > 0) "${megabytes(done, unit = false)} of ${megabytes(s.release.size)}" else megabytes(done))
-                TextButton(onClick = { job?.cancel(); step = Step.Idle }) { Text("Cancel") }
+                LinearProgressIndicator(progress = { if (s.release.size > 0) (update.done.toFloat() / s.release.size).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
+                Hint(if (s.release.size > 0) "${megabytes(update.done, unit = false)} of ${megabytes(s.release.size)}" else megabytes(update.done))
+                TextButton(onClick = update::close) { Text("Cancel") }
             }
-            Step.Confirm -> StatusCard(Palette.accent, "Update Filora", "Android asks whether to update Filora. Choose Update; Filora closes while it installs.") {
-                TextButton(onClick = { step = Step.Idle }) { Text("Close") }
+            is Step.Ready, Step.Confirm -> StatusCard(Palette.accent, "Update Filora", "Android asks whether to update Filora. Choose Update; Filora closes while it installs.") {
+                TextButton(onClick = update::close) { Text("Close") }
             }
             is Step.Failed -> StatusCard(Palette.error, "Couldn't update", s.message) {
-                pendingRelease?.let { r -> Button(onClick = { start(r) }) { Text("Try again") } }
-                TextButton(onClick = { step = Step.Idle }) { Text("Close") }
+                update.release?.let { r -> Button(onClick = { update.start(r) }) { Text("Try again") } }
+                TextButton(onClick = update::close) { Text("Close") }
             }
             Step.Idle -> when {
                 updater.sourceBuild -> StatusCard(Palette.muted, "Built from source", "Signed with a development key, so it updates from your build, not GitHub.", null)
@@ -859,7 +823,7 @@ private fun UpdateSection(app: PhoneApp) {
                         c.release.notes.take(12).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Palette.text) }
                         Hint("Your library, keys and settings stay.")
                         Spacer(Modifier.width(0.dp))
-                        Button(onClick = { start(c.release) }) { Text("Install update") }
+                        Button(onClick = { update.start(c.release) }) { Text("Install update") }
                     }
                 }
             }

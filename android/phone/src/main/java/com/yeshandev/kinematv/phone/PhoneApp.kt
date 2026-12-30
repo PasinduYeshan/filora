@@ -34,6 +34,7 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
     lateinit var playback: Playback
     lateinit var openSubtitles: OpenSubtitles
     override lateinit var updater: Updater
+    lateinit var update: AppUpdate
     val introDb = IntroDb()
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -51,6 +52,7 @@ class PhoneApp : Application(), SingletonImageLoader.Factory, UpdaterHost {
         catalog = Catalog(settings, secrets)
         recentSearches = RecentSearches(this)
         updater = Updater(this, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), Releases.PHONE_APK_NAME, device = "phone")
+        update = AppUpdate(updater, appScope)
         playback = Playback(settings, secrets)
         openSubtitles = OpenSubtitles(
             apiKey = { secrets.get(Secret.OpenSubtitlesKey) },

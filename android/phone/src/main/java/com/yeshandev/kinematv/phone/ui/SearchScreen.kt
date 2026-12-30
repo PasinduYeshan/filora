@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
@@ -61,7 +62,7 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
     val text = query.trim()
     val searching = text.length >= 2
     var results by remember { mutableStateOf(app.catalog.cachedSearch(text)) }
-    var people by remember { mutableStateOf<List<Category.Person>>(emptyList()) }
+    var people by remember { mutableStateOf(app.catalog.cachedPeople(text).orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf<Kind?>(null) }
@@ -73,8 +74,14 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
     val kinds = remember(categories) { categories.associateWith { app.catalog.kinds(it) } }
     val keyboard = LocalSoftwareKeyboardController.current
     val box = remember { FocusRequester() }
-    // The keyboard comes up on a fresh search, not when coming back to results.
-    LaunchedEffect(Unit) { if (query.isEmpty()) runCatching { box.requestFocus() } }
+    // The keyboard comes up when Search is first opened, not on coming back to it from a page or another tab.
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!opened) runCatching { box.requestFocus() }
+        opened = true
+    }
+    val grid = rememberLazyGridState()
+    OnTabTap { grid.animateScrollToItem(0) }
 
     LaunchedEffect(text, prefs.providers, attempt) {
         if (!searching) {
@@ -119,6 +126,7 @@ fun SearchScreen(app: PhoneApp, open: (TitleRef) -> Unit, openCategory: (Categor
     }
 
     LazyVerticalGrid(
+        state = grid,
         columns = GridCells.Adaptive(minSize = 104.dp),
         contentPadding = PaddingValues(start = Spacing.page, end = Spacing.page, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

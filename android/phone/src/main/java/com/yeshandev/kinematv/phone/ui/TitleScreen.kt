@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -149,7 +150,12 @@ private fun TitleBody(
     val seasons = d.seasons
     val counts = remember(d) { seasons.map { s -> SeasonCount(s.toUInt(), d.episodesIn(s).size.toUInt()) } }
     val continueAt = remember(d, library) { continuePoint(d, library) }
-    var season by rememberSaveable(title.id, seasons) { mutableStateOf(defaultSeason(null, continueAt, counts)?.toInt() ?: seasons.firstOrNull()) }
+    // The season the show stands in as the page comes up. When that has changed since the last
+    // time, as after the player went on into a new season, it opens in place of the one picked before.
+    val standsIn = remember(title.id, seasons) { continueAt?.season }
+    var season by key(standsIn) {
+        rememberSaveable(title.id, seasons) { mutableStateOf(defaultSeason(null, continueAt, counts)?.toInt() ?: seasons.firstOrNull()) }
+    }
     var storyOpen by rememberSaveable { mutableStateOf(false) }
     val trailer = remember(d.trailer) {
         d.trailer?.let { Intent(Intent.ACTION_VIEW, "https://www.youtube.com/watch?v=$it".toUri()) }
@@ -352,8 +358,8 @@ private fun EpisodeRow(title: TitleRef, e: EpisodeInfo, library: LibraryData, cu
 
 @Composable
 private fun CastRow(app: PhoneApp, title: TitleRef) {
-    var cast by remember(title.id) { mutableStateOf<List<CastMember>?>(null) }
-    LaunchedEffect(title.id) { cast = quietly { app.catalog.cast(title) }.orEmpty() }
+    var cast by remember(title.id) { mutableStateOf(app.catalog.cachedCast(title)) }
+    LaunchedEffect(title.id) { if (cast == null) cast = quietly { app.catalog.cast(title) }.orEmpty() }
     val list = cast.orEmpty().take(20)
     if (list.isEmpty()) return
     Column(Modifier.padding(top = Spacing.section), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -377,8 +383,8 @@ private fun CastRow(app: PhoneApp, title: TitleRef) {
 @Composable
 private fun CollectionRow(app: PhoneApp, collection: com.yeshandev.kinematv.model.FilmCollection, open: (TitleRef) -> Unit) {
     val library by app.library.state.collectAsState()
-    var items by remember(collection.id) { mutableStateOf<List<TitleRef>?>(null) }
-    LaunchedEffect(collection.id) { items = quietly { app.catalog.collection(collection) }.orEmpty() }
+    var items by remember(collection.id) { mutableStateOf(app.catalog.cachedCollection(collection)) }
+    LaunchedEffect(collection.id) { if (items == null) items = quietly { app.catalog.collection(collection) }.orEmpty() }
     val list = items
     // A collection of one says nothing the page doesn't.
     if (list == null || list.size < 2) return
@@ -396,8 +402,8 @@ private fun CollectionRow(app: PhoneApp, collection: com.yeshandev.kinematv.mode
 @Composable
 private fun SimilarRow(app: PhoneApp, title: TitleRef, open: (TitleRef) -> Unit) {
     val library by app.library.state.collectAsState()
-    var items by remember(title.id) { mutableStateOf<List<TitleRef>?>(null) }
-    LaunchedEffect(title.id) { items = quietly { app.catalog.similar(title) }.orEmpty() }
+    var items by remember(title.id) { mutableStateOf(app.catalog.cachedSimilar(title)) }
+    LaunchedEffect(title.id) { if (items == null) items = quietly { app.catalog.similar(title) }.orEmpty() }
     val list = items?.filter { it.id != title.id }
     if (list.isNullOrEmpty()) return
     Column(Modifier.padding(top = Spacing.section)) {

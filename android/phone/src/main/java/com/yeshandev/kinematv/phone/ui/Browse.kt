@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -119,11 +122,11 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Un
         if (trendingMovies == null) trendingMovies = quietly { app.catalog.listing(Kind.Movie, Listing.Trending) }
         if (trendingShows == null) trendingShows = quietly { app.catalog.listing(Kind.Series, Listing.Trending) }
     }
-    // Details give the backdrops, episode names and new episodes; most are cached already.
-    val details = remember { mutableStateMapOf<String, TitleDetail>() }
     val now = remember { System.currentTimeMillis() }
     val continuingIds = remember(continuing) { continuing.map { it.id }.toSet() }
     val savedShows = remember(library.titles) { library.titles.map { it.title }.filter { it.kind == Kind.Series } }
+    // Details give the backdrops, episode names and new episodes; most are cached already.
+    val details = rememberDetails(app, continuing + savedShows + trendingMovies.orEmpty() + trendingShows.orEmpty())
     val fresh = savedShows.filter { it.id !in continuingIds && watchlistInfo(library, it, details[it.id], now).highlight }
     // Saved from the Spotlight itself: they stay in it, so the page doesn't change under the finger.
     var savedHere by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -136,14 +139,9 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Un
     }
     val wanted = remember(picks, continuing, savedShows) { (picks.map { it.title } + continuing + savedShows).distinctBy { it.id } }
     LaunchedEffect(wanted.map { it.id }) {
-        for (t in wanted) {
-            if (t.id in details) continue
-            quietly { app.catalog.detail(t) }?.let {
-                details[t.id] = it
-                app.library.adopt(t.id, it.ref)
-            }
-        }
+        for (t in wanted) loadDetail(app, t, details)
     }
+    OnTabTap { listState.animateScrollToItem(0) }
 
     // Movies come before shows on Home.
     LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
@@ -179,6 +177,20 @@ fun HomeScreen(app: PhoneApp, open: (TitleRef) -> Unit, play: (PlayTarget) -> Un
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep it") } },
         )
     }
+}
+
+/** Details by title ID, starting with those of [titles] already loaded, so a page you come back to has every row in its place. */
+@Composable
+private fun rememberDetails(app: PhoneApp, titles: List<TitleRef>): SnapshotStateMap<String, TitleDetail> = remember {
+    mutableStateMapOf<String, TitleDetail>().apply {
+        titles.filter(app.catalog::hasDetail).forEach { t -> app.catalog.knownDetail(t)?.let { put(t.id, it) } }
+    }
+}
+
+/** Adds [title]'s details to [details], and saves it in the library under the ID they give. */
+private suspend fun loadDetail(app: PhoneApp, title: TitleRef, details: SnapshotStateMap<String, TitleDetail>) {
+    val detail = details[title.id] ?: quietly { app.catalog.detail(title) }?.also { details[title.id] = it } ?: return
+    app.library.adopt(title.id, detail.ref)
 }
 
 /** Every category as a picture tile in one sideways row. */
@@ -228,8 +240,8 @@ internal fun CategoryTile(category: Category, art: String?, onClick: () -> Unit,
 @Composable
 private fun SimilarShelf(app: PhoneApp, title: TitleRef, open: (TitleRef) -> Unit) {
     val library by app.library.state.collectAsState()
-    var items by remember(title.id) { mutableStateOf<List<TitleRef>?>(null) }
-    LaunchedEffect(title.id) { items = quietly { app.catalog.similar(title) }.orEmpty() }
+    var items by remember(title.id) { mutableStateOf(app.catalog.cachedSimilar(title)) }
+    LaunchedEffect(title.id) { if (items == null) items = quietly { app.catalog.similar(title) }.orEmpty() }
     val list = items?.filter { it.id != title.id && library.titles.none { s -> s.title.id == app.catalog.resolved(it).id } }
     if (!list.isNullOrEmpty()) Shelf("Because you watched ${title.name}", list, open, info = { resumeInfo(library, it) })
 }
@@ -272,6 +284,7 @@ fun BrowseScreen(app: PhoneApp, kind: Kind, open: (TitleRef) -> Unit, listState:
         FilterBar(app, kind, filters, sorts, sort, onFilters = ::change, onSort = { chosenSort = it; total = null }, clearable = filtering, onClear = ::clear)
     }
     if (!filtering) {
+        OnTabTap { listState.animateScrollToItem(0) }
         LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(Spacing.section), modifier = Modifier.fillMaxSize()) {
             item(key = "filters") { bar() }
             item(key = "popular") { CatalogShelf(app, "Popular $noun", kind, null, open, onLoaded = { list -> popularIds = list.map { it.id }.toSet() }) }
@@ -562,14 +575,9 @@ fun WatchlistScreen(app: PhoneApp, open: (TitleRef) -> Unit, onBrowse: () -> Uni
     var confirmClear by remember { mutableStateOf(false) }
     val titles = remember(library, view) { if (view == LibraryView.History) emptyList() else app.library.titles(view.kind) }
     // Shows need their episode lists to say what's next; they load in the background.
-    val details = remember { mutableStateMapOf<String, TitleDetail>() }
+    val details = rememberDetails(app, titles)
     LaunchedEffect(titles.map { it.id }) {
-        titles.filter { it.kind == Kind.Series && it.id !in details }.forEach { t ->
-            quietly { app.catalog.detail(t) }?.let {
-                details[t.id] = it
-                app.library.adopt(t.id, it.ref)
-            }
-        }
+        for (t in titles) if (t.kind == Kind.Series) loadDetail(app, t, details)
     }
     val now = remember { System.currentTimeMillis() }
     Column(Modifier.fillMaxSize()) {
@@ -587,16 +595,21 @@ fun WatchlistScreen(app: PhoneApp, open: (TitleRef) -> Unit, onBrowse: () -> Uni
         when {
             view == LibraryView.History -> HistoryList(library, now, open, onClear = { confirmClear = true })
             titles.isEmpty() -> Message("No ${view.label.lowercase()} here yet")
-            else -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 104.dp),
-                contentPadding = PaddingValues(Spacing.page),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(titles.size, key = { titles[it].id }) { i ->
-                    val t = titles[i]
-                    PosterCard(t, onClick = { open(t) }, info = watchlistInfo(library, t, details[t.id], now))
+            else -> {
+                val grid = rememberLazyGridState()
+                OnTabTap { grid.animateScrollToItem(0) }
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    state = grid,
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 104.dp),
+                    contentPadding = PaddingValues(Spacing.page),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(titles.size, key = { titles[it].id }) { i ->
+                        val t = titles[i]
+                        PosterCard(t, onClick = { open(t) }, info = watchlistInfo(library, t, details[t.id], now))
+                    }
                 }
             }
         }
@@ -621,7 +634,9 @@ private fun HistoryList(library: LibraryData, now: Long, open: (TitleRef) -> Uni
     }
     // Up to 300 entries, each a date sum: worked out once per change.
     val days = remember(library.history, now) { library.history.groupBy { historyDay(it.at, now) }.toList() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    val list = rememberLazyListState()
+    OnTabTap { list.animateScrollToItem(0) }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         days.forEach { (day, entries) ->
             item(key = "day-$day") {
                 Text(day, style = MaterialTheme.typography.labelLarge, color = Palette.muted, modifier = Modifier.padding(start = Spacing.page, end = Spacing.page, top = 16.dp, bottom = 4.dp))
