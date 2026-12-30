@@ -95,6 +95,10 @@ fun KinemaRoot(
     // would put the same page on the stack twice, so it is dropped.
     val settled = { nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED }
     val openTitle: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.detail(Handoff.title(it))) }
+    // Films of one collection take each other's place, so Back leaves for where the first was opened.
+    val swapTitle: (TitleRef) -> Unit = {
+        if (settled()) nav.navigate(Routes.detail(Handoff.title(it))) { popUpTo(Routes.DETAIL) { inclusive = true } }
+    }
     val openResume: (TitleRef) -> Unit = { if (settled()) nav.navigate(Routes.resume(Handoff.title(it))) }
     val openSources: (PlayTarget) -> Unit = { if (settled()) nav.navigate(Routes.sources(Handoff.target(it))) }
     val chooseSource: (PlayTarget) -> Unit = {
@@ -243,7 +247,7 @@ fun KinemaRoot(
         composable(Routes.DETAIL) { entry ->
             val ref = entry.arguments?.getString("key")?.let(Handoff::title)
             if (ref == null) Message("This page has expired.", action = "Back", onAction = { nav.popBackStack() }, takeFocus = true)
-            else DetailScreen(app, ref, onPlay = openSources, onChoose = chooseSource, onOpenTitle = openTitle)
+            else DetailScreen(app, ref, onPlay = openSources, onChoose = chooseSource, onOpenTitle = openTitle, onSwapTitle = swapTitle)
         }
         composable(Routes.RESUME) { entry ->
             val ref = entry.arguments?.getString("key")?.let(Handoff::title)

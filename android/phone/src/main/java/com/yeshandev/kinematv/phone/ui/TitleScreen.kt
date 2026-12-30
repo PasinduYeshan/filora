@@ -82,6 +82,8 @@ fun TitleScreen(
     /** The list of sources for [PlayTarget], with nothing started by itself. */
     onChoose: (PlayTarget) -> Unit,
     onOpenTitle: (TitleRef) -> Unit,
+    /** Another film of this one's collection, in place of this page. */
+    onSwapTitle: (TitleRef) -> Unit,
 ) {
     var detail by remember { mutableStateOf(app.catalog.knownDetail(ref)) }
     var complete by remember { mutableStateOf(app.catalog.hasDetail(ref)) }
@@ -113,7 +115,7 @@ fun TitleScreen(
                 Text(ref.name, style = MaterialTheme.typography.headlineSmall, color = Palette.text, modifier = Modifier.padding(horizontal = Spacing.page))
                 Loading("Loading…")
             }
-            else -> TitleBody(app, d, complete, library, onPlay, onChoose, onOpenTitle, onRetry = { complete = false; attempt++ })
+            else -> TitleBody(app, d, complete, library, onPlay, onChoose, onOpenTitle, onSwapTitle, onRetry = { complete = false; attempt++ })
         }
         // Over the picture, so the page keeps its full height for the title.
         IconButton(
@@ -134,6 +136,7 @@ private fun TitleBody(
     onPlay: (PlayTarget, Boolean) -> Unit,
     onChoose: (PlayTarget) -> Unit,
     onOpenTitle: (TitleRef) -> Unit,
+    onSwapTitle: (TitleRef) -> Unit,
     /** Loads the page again, after its episodes didn't load. */
     onRetry: () -> Unit,
 ) {
@@ -286,7 +289,7 @@ private fun TitleBody(
         }
         if (extras) {
             item(key = "cast") { CastRow(app, title) }
-            d.collection?.let { c -> item(key = "collection") { CollectionRow(app, c, onOpenTitle) } }
+            d.collection?.let { c -> item(key = "collection") { CollectionRow(app, c, onSwapTitle) } }
             item(key = "similar") { SimilarRow(app, title, onOpenTitle) }
         }
         item(key = "credit") {

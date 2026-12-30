@@ -161,7 +161,7 @@ private struct DetailBody: View {
                         title: c.name,
                         items: films,
                         // This film's page is the one open.
-                        open: { t in if !c.isThisFilm(t) { app.openTitle(t) } },
+                        open: { t in if !c.isThisFilm(t) { app.swapTitle(t) } },
                         info: { t in c.isThisFilm(t) ? PosterInfo(badge: "This film") : resumeInfo(library, t) }
                     )
                     .padding(.top, Spacing.section)

@@ -68,6 +68,10 @@ fun PhoneRoot(app: PhoneApp) {
     fun openTitle(ref: TitleRef) {
         if (settled()) nav.navigate(Routes.detail(Handoff.title(ref)))
     }
+    // Films of one collection take each other's place, so Back leaves for where the first was opened.
+    fun swapTitle(ref: TitleRef) {
+        if (settled()) nav.navigate(Routes.detail(Handoff.title(ref))) { popUpTo(Routes.DETAIL) { inclusive = true } }
+    }
     fun openCategory(c: Category, kind: Kind?) {
         if (settled()) nav.navigate(Routes.category(Handoff.category(c), kind))
     }
@@ -105,6 +109,7 @@ fun PhoneRoot(app: PhoneApp) {
                     onPlay = { target, fromStart -> if (settled()) openSources(target, fromStart) },
                     onChoose = { target -> if (settled()) openSources(target, fromStart = false, choose = true) },
                     onOpenTitle = ::openTitle,
+                    onSwapTitle = ::swapTitle,
                 )
             }
             composable(Routes.SOURCES) { entry ->
