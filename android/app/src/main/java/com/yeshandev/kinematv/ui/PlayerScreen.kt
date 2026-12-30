@@ -158,6 +158,7 @@ import com.yeshandev.kinematv.core.languageName
 import com.yeshandev.kinematv.core.rankSubtitles
 import com.yeshandev.kinematv.core.subtitleRejection
 import com.yeshandev.kinematv.core.subtitleTarget
+import com.yeshandev.kinematv.core.isPictures
 import com.yeshandev.kinematv.core.splitSubtitles
 import com.yeshandev.kinematv.core.trackLabels
 import com.yeshandev.kinematv.core.qualifiesWatched
@@ -1104,7 +1105,7 @@ fun PlayerScreen(
                 )
             }
         }
-        val imageSubtitles = tracks.any { it.track.role == Role.SUBTITLE && it.track.selected && it.track.codec in IMAGE_SUBTITLES }
+        val imageSubtitles = tracks.any { it.track.selected && it.track.isPictures }
         AndroidView(
             factory = { ctx -> SubtitleView(ctx) },
             update = { view ->
@@ -1487,9 +1488,6 @@ private fun styleSubtitles(view: SubtitleView, style: SubtitleStyle, size: Subti
     view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * size.scale)
     view.setBottomPaddingFraction(maxOf(lift ?: 0f, SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION))
 }
-
-/** Subtitles drawn as pictures (Blu-ray and DVD), which size and style don't change. */
-private val IMAGE_SUBTITLES = setOf("hdmv_pgs_subtitle", "dvd_subtitle")
 
 /** Space between the subtitles and an overlay under them. */
 private const val SUBTITLE_GAP_DP = 12
