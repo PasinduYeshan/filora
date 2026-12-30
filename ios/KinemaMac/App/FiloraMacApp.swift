@@ -121,7 +121,9 @@ private struct PlaybackMenu: View {
             item("Faster", .faster)
             Button("Normal Speed") { player?.setSpeed(1) }
             Divider()
-            item("Audio, Subtitles and Picture…", .tracks)
+            item("Subtitles", .subtitles)
+            item("Audio", .audio)
+            item("Speed and Picture", .playback)
             item("Next Episode", .next).disabled(!hasNext)
             Divider()
             item("Full Screen Video", .fullScreen)

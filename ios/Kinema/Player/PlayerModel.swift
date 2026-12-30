@@ -10,7 +10,15 @@ import SwiftUI
 /// What is drawn over the video. Skip: a skip button. Skipped: the note after a part was skipped automatically.
 enum PlayerOverlay: Equatable { case none, controls, info, upNext, skip, skipped }
 
-/// The OpenSubtitles search from the track panel.
+/// A panel at the side of the video. More languages and the online search open from Subtitles.
+enum PlayerPanel: Equatable {
+    case subtitles, languages, search, audio, playback
+
+    /// The panel this one was opened from.
+    var parent: PlayerPanel? { self == .languages || self == .search ? .subtitles : nil }
+}
+
+/// The OpenSubtitles search from the Subtitles panel.
 enum SubtitleSearchState: Equatable {
     case idle
     case searching
@@ -31,8 +39,10 @@ enum PlayerTiming {
     static let saveEvery: Duration = .seconds(10)
     /// Speed runs from 0.25× to 2× in steps of 0.05, as on YouTube; the engine plays video at up to 2×.
     static let speedRange: ClosedRange<Float> = 0.25...2
-    /// The quick choices, each under its mark on the speed slider.
-    static let speedChoices: [Float] = [0.5, 1, 1.5, 2]
+    /// The usual speeds, listed to pick from; any other is reached in steps.
+    static let speedChoices: [Float] = [0.5, 1, 1.25, 1.5, 2]
+    /// How long a sample line shows after the subtitles' size or style changes with nothing said.
+    static let sampleLine: Duration = .seconds(3)
 }
 
 /// [speed] moved by [steps] of 0.05, kept in range and on the 0.05 grid.
@@ -83,11 +93,11 @@ final class PlayerModel {
     var overlay: PlayerOverlay = .none {
         didSet { if overlay != oldValue { overlayChanged(from: oldValue) } }
     }
-    var showTracks = false
-    var showSpeed = false
+    private(set) var panel: PlayerPanel?
+    /// A line to show the subtitles' new size or style with, while nothing is said.
+    private(set) var sampling = false
     /// How fast it plays: carried to the next episode of the same show, Normal for anything else.
     private(set) var speed: Float = 1
-    var showSearch = false
 
     // Engine state, copied for the views.
     private(set) var playing = false
@@ -109,8 +119,6 @@ final class PlayerModel {
     /// title, so every episode of a show has them.
     private(set) var subtitleOffsetMs = 0
     private(set) var audioOffsetMs = 0
-    /// The Sync card over the video.
-    var showSync = false
     /// The last step, so a held button moves faster.
     @ObservationIgnored private var lastStep: (kind: SyncKind, up: Bool, at: Date, count: Int)?
 
@@ -298,6 +306,7 @@ final class PlayerModel {
                 return
             }
             overlay = .none
+            closePanel()
             ended = true
         case .error(let message):
             failed(message)
@@ -315,6 +324,7 @@ final class PlayerModel {
         }
         save()
         overlay = .none
+        closePanel()
         // Choosing it again asks for a new link.
         app.playback.forget(stream)
         error = describe(engine.errorInfo?.kind, message)
@@ -570,7 +580,7 @@ final class PlayerModel {
 
     /// The pointer moved over the video, or a key was used: the controls show, and stay while it goes on.
     func pointerMoved() {
-        guard firstFrame, !ended, error == nil, !showSync else { return }
+        guard firstFrame, !ended, error == nil, panel == nil else { return }
         switch overlay {
         case .none, .skip: showControls()
         case .controls:
@@ -632,7 +642,7 @@ final class PlayerModel {
     func scheduleHide() async {
         guard overlay == .controls, playing else { return }
         try? await Task.sleep(for: PlayerTiming.controlsTimeout)
-        guard !Task.isCancelled, overlay == .controls, playing, !showTracks, !showSpeed else { return }
+        guard !Task.isCancelled, overlay == .controls, playing else { return }
         withAnimation(.easeOut(duration: 0.2)) { overlay = .none }
     }
 
@@ -655,7 +665,8 @@ final class PlayerModel {
     private func watchForUpNext() async {
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(500))
-            guard next != nil, prefs.autoplayNext, !upNextDismissed, !ended, error == nil, Date() >= upNextFrom else { continue }
+            // Not while a panel covers the card.
+            guard next != nil, prefs.autoplayNext, !upNextDismissed, !ended, error == nil, panel == nil, Date() >= upNextFrom else { continue }
             let d = duration
             let nearEnd = d > PlayerTiming.upNextBeforeEnd * 4 && d - position <= PlayerTiming.upNextBeforeEnd
             let credits = active?.kind == .credits
@@ -812,12 +823,13 @@ final class PlayerModel {
         return Array(zip(of, labels)).map { (track: $0.0, label: $0.1) }
     }
 
-    func toggleSubtitleStyle() {
+    func setSubtitleStyle(_ style: SubtitleStyle) {
         app.settings.update { p in
             var p = p
-            p.subtitleStyle = p.subtitleStyle == .shadow ? .box : .shadow
+            p.subtitleStyle = style
             return p
         }
+        showSample()
     }
 
     /// Fill crops the frame to cover the screen; Zoom covers the screen with the middle of the
@@ -851,15 +863,27 @@ final class PlayerModel {
         }
     }
 
-    /// The Sync card takes the side of the screen, so the controls step aside for it.
-    func openSync() {
-        showSync = true
-        if overlay == .controls { overlay = .none }
+    // MARK: Panels
+
+    /// A panel takes the side of the screen, so the controls step aside for it. The
+    /// next-episode card is counting down, and stays.
+    func openPanel(_ p: PlayerPanel) {
+        guard !ended, error == nil, overlay != .upNext else { return }
+        panel = p
+        if overlay == .controls || overlay == .info { overlay = .none }
+        if p == .search {
+            if case .found = search {} else { runSearch() }
+        }
     }
 
-    func resetSync() {
-        setSubtitleOffset(0)
-        setAudioOffset(0)
+    func closePanel() {
+        panel = nil
+        sampling = false
+    }
+
+    /// Back to the panel this one was opened from, or to the video.
+    func leavePanel() {
+        if let parent = panel?.parent { panel = parent } else { closePanel() }
     }
 
     /// The overlay applies it to the clock; the engine applies it to what it draws for Picture in Picture.
@@ -897,6 +921,16 @@ final class PlayerModel {
             var p = p
             p.subtitleSize = size
             return p
+        }
+        showSample()
+    }
+
+    private func showSample() {
+        sampling = true
+        tasks["sample"]?.cancel()
+        tasks["sample"] = Task { [weak self] in
+            try? await Task.sleep(for: PlayerTiming.sampleLine)
+            if !Task.isCancelled { self?.sampling = false }
         }
     }
 
@@ -964,8 +998,7 @@ final class PlayerModel {
                 added[track.id] = "OpenSubtitles"
                 engine.selectSubtitleTrack(index: track.id)
                 search = .found(results)
-                showSearch = false
-                showTracks = false
+                closePanel()
                 if !away { engine.play() }
             } catch is CancellationError {
                 return

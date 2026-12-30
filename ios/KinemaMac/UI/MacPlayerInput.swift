@@ -77,8 +77,8 @@ struct MacPlayerInput: View {
             return
         }
         toggled = false
-        if model.showSync {
-            model.showSync = false
+        if model.panel != nil {
+            model.closePanel()
             return
         }
         click = Task {
@@ -91,9 +91,9 @@ struct MacPlayerInput: View {
     }
 
     /// The player's keys, taken before any view sees them: the button used last would keep the
-    /// space bar for itself. Not while a sheet or the speed panel is open, which have their own use for them.
+    /// space bar for itself. Not while a sheet is open, which has its own use for them.
     private func handled(_ event: NSEvent) -> Bool {
-        guard let window = event.window, window === MacWindow.main, window.attachedSheet == nil, !model.showSpeed else { return false }
+        guard let window = event.window, window === MacWindow.main, window.attachedSheet == nil else { return false }
         let held = event.modifierFlags.intersection([.command, .control, .option])
         if held == .command, event.charactersIgnoringModifiers == "." {
             model.exit()
@@ -110,8 +110,8 @@ struct MacPlayerInput: View {
     }
 
     private func escape() {
-        if model.showSync {
-            model.showSync = false
+        if model.panel != nil {
+            model.leavePanel()
         } else if model.overlay == .info {
             model.resume()
         } else if MacWindow.isFullScreen {

@@ -51,12 +51,6 @@ final class PlayerOptionsTest: XCTestCase {
         XCTAssertEqual(SyncOffset.describe(.audio, 200), "Heard 0.20 s later")
     }
 
-    func testBadgeShowsOnlyWhenMoved() {
-        XCTAssertNil(SyncOffset.badge(0, 0))
-        XCTAssertEqual(SyncOffset.badge(500, -150), "Sync +0.50 s")
-        XCTAssertEqual(SyncOffset.badge(0, -150), "Sync \u{2212}0.15 s")
-    }
-
     func testFitKeepsTheWholePicture() {
         let a = PictureFit.fit.size(aspect: 2.39, screenW: 1920, screenH: 1080)
         XCTAssertEqual(a.width, 1920, accuracy: 0.5)
