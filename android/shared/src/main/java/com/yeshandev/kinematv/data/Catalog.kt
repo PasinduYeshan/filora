@@ -83,23 +83,45 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     val primaryName: String get() = ordered().firstOrNull()?.name ?: cinemeta.name
 
     /**
-     * Browse rows are kept in memory for [ROW_TTL_MS], so switching tabs or coming
-     * back from a title shows them at once instead of downloading them again.
+     * Browse rows are kept in memory, so switching tabs or coming back from a title shows
+     * them at once instead of downloading them again.
      */
-    private val rows = BoundedCache<String, Pair<Long, List<TitleRef>>>(ROWS_KEPT)
+    private val rows = AgingCache<String, List<TitleRef>>(ROWS_KEPT, ROW_TTL_MS, ::now)
 
-    /** The cached row, if it is still fresh. Lets a screen draw it on the first frame. */
+    /** The keys being brought up to date by [kept]. */
+    private val renewing = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * What [cache] has under [key], however old: a page you come back to after a long film
+     * shows the same titles, and your place among them. One past its time is loaded again by
+     * [renew] for the next time, not swapped in under you.
+     */
+    private fun <V : Any> kept(cache: AgingCache<String, V>, key: String, renew: suspend () -> Unit): V? {
+        val value = cache[key] ?: return null
+        if (cache.fresh(key) == null && renewing.add(key)) {
+            scope.launch {
+                try {
+                    quietly { renew() }
+                } finally {
+                    renewing.remove(key)
+                }
+            }
+        }
+        return value
+    }
+
+    /** The row as last loaded. Lets a screen draw it on the first frame. */
     fun cachedRow(kind: Kind, genre: Genre? = null): List<TitleRef>? =
-        rows[rowKey(primaryName, kind, genre)]?.takeIf { now() - it.first < ROW_TTL_MS }?.second
+        kept(rows, rowKey(primaryName, kind, genre)) { row(kind, genre) }
 
     /** Popular titles, or popular titles of one genre. */
     suspend fun row(kind: Kind, genre: Genre? = null): List<TitleRef> {
-        cachedRow(kind, genre)?.let { return it }
+        rows.fresh(rowKey(primaryName, kind, genre))?.let { return it }
         val primary = ordered().firstOrNull() ?: cinemeta
         // Kept under the provider asked, even if the order changes while it loads.
         val key = rowKey(primary.name, kind, genre)
         val list = out(if (genre == null) primary.popular(kind, 1) else primary.genre(kind, genre))
-        rows[key] = now() to list
+        rows[key] = list
         return list
     }
 
@@ -115,14 +137,14 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     fun listingSource(listing: Listing): String? = ordered().firstOrNull { it.offers(listing) }?.name
 
     fun cachedListing(kind: Kind, listing: Listing): List<TitleRef>? =
-        listingKey(kind, listing)?.let { key -> rows[key]?.takeIf { now() - it.first < ROW_TTL_MS }?.second }
+        listingKey(kind, listing)?.let { key -> kept(rows, key) { listing(kind, listing) } }
 
     /** Trending or Top rated; empty when no active provider offers it. */
     suspend fun listing(kind: Kind, listing: Listing): List<TitleRef> {
-        cachedListing(kind, listing)?.let { return it }
+        listingKey(kind, listing)?.let(rows::fresh)?.let { return it }
         val source = ordered().firstOrNull { it.offers(listing) } ?: return emptyList()
         val list = out(source.listing(kind, listing))
-        rows["${source.name}|$kind|${listing.name}"] = now() to list
+        rows["${source.name}|$kind|${listing.name}"] = list
         return list
     }
 
@@ -145,18 +167,18 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         browser(category, kind, sort)?.let { "${it.name}|${category.key}|$kind|${sort.name}|$page" }
 
     fun cachedPage(category: Category, kind: Kind, sort: Sort, page: Int): Page? =
-        browseKey(category, kind, sort, page)?.let { key -> pages[key]?.takeIf { now() - it.first < ROW_TTL_MS }?.second }
+        browseKey(category, kind, sort, page)?.let { key -> kept(pages, key) { browse(category, kind, sort, page) } }
 
     /** One page of a category page; an empty last page when no provider lists it. */
     suspend fun browse(category: Category, kind: Kind, sort: Sort, page: Int): Page {
-        cachedPage(category, kind, sort, page)?.let { return it }
+        browseKey(category, kind, sort, page)?.let(pages::fresh)?.let { return it }
         val source = browser(category, kind, sort) ?: return Page(emptyList(), more = false)
         val result = source.browse(category, kind, sort, page).let { it.copy(items = out(it.items)) }
-        pages["${source.name}|${category.key}|$kind|${sort.name}|$page"] = now() to result
+        pages["${source.name}|${category.key}|$kind|${sort.name}|$page"] = result
         return result
     }
 
-    private val pages = BoundedCache<String, Pair<Long, Page>>(ROWS_KEPT)
+    private val pages = AgingCache<String, Page>(ROWS_KEPT, ROW_TTL_MS, ::now)
 
     /**
      * The provider that lists [kind] narrowed by [filters] in [sort]: the first in the
@@ -179,9 +201,8 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         finder(kind, filters, sort)?.let { "${it.name}|find|$kind|${filters.key}|${sort.name}|$page" }
 
     fun cachedFind(kind: Kind, filters: Filters, sort: Sort, page: Int): Page? =
-        findKey(kind, filters, sort, page)?.let { key -> pages[key]?.takeIf { now() - it.first < ROW_TTL_MS }?.second }
+        findKey(kind, filters, sort, page)?.let { key -> kept(pages, key) { find(kind, filters, sort, page) } }
 
-    /** One page of [kind] narrowed by [filters]; an empty last page when no provider can list it. */
     /**
      * A wide still for [category]'s tile: the first popular title that has one not in [taken],
      * from the same list the tile opens. Null when no list has one.
@@ -202,24 +223,24 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         return null
     }
 
+    /** One page of [kind] narrowed by [filters]; an empty last page when no provider can list it. */
     suspend fun find(kind: Kind, filters: Filters, sort: Sort, page: Int): Page {
-        cachedFind(kind, filters, sort, page)?.let { return it }
+        findKey(kind, filters, sort, page)?.let(pages::fresh)?.let { return it }
         val source = finder(kind, filters, sort) ?: return Page(emptyList(), more = false)
         val result = source.find(kind, filters, sort, page).let { it.copy(items = out(it.items)) }
-        pages["${source.name}|find|$kind|${filters.key}|${sort.name}|$page"] = now() to result
+        pages["${source.name}|find|$kind|${filters.key}|${sort.name}|$page"] = result
         return result
     }
 
-    private val peopleFound = object : LinkedHashMap<String, List<Category.Person>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Category.Person>>) = size > 20
-    }
+    private val peopleFound = BoundedCache<String, List<Category.Person>>(PEOPLE_KEPT)
+
+    /** The people [people] last found for [query], if it was asked. */
+    fun cachedPeople(query: String): List<Category.Person>? = if (tmdb.active) peopleFound[query.trim().lowercase()] else null
 
     /** People whose names match [query], for search suggestions; empty without TMDB. */
     suspend fun people(query: String): List<Category.Person> {
         if (!tmdb.active) return emptyList()
-        val key = query.trim().lowercase()
-        synchronized(peopleFound) { peopleFound[key] }?.let { return it }
-        return tmdb.people(query).also { synchronized(peopleFound) { peopleFound[key] = it } }
+        return cachedPeople(query) ?: tmdb.people(query).also { peopleFound[query.trim().lowercase()] = it }
     }
 
     /**
@@ -236,19 +257,16 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
     /** The last few searches, so going back to the results doesn't search again. */
-    private val searches = object : LinkedHashMap<String, Pair<Long, Pair<List<TitleRef>, List<TitleRef>>>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, Pair<List<TitleRef>, List<TitleRef>>>>) = size > 12
-    }
+    private val searches = AgingCache<String, Pair<List<TitleRef>, List<TitleRef>>>(SEARCHES_KEPT, SEARCH_TTL_MS, ::now)
 
     private fun searchKey(provider: String, query: String) = "$provider|${query.trim().lowercase()}"
 
-    fun cachedSearch(query: String): Pair<List<TitleRef>, List<TitleRef>>? = synchronized(searches) {
-        searches[searchKey(primaryName, query)]?.takeIf { now() - it.first < SEARCH_TTL_MS }?.second
-    }
+    fun cachedSearch(query: String): Pair<List<TitleRef>, List<TitleRef>>? =
+        kept(searches, searchKey(primaryName, query)) { search(query) }
 
     /** Searches movies and series in parallel on the primary provider. */
     suspend fun search(query: String): Pair<List<TitleRef>, List<TitleRef>> {
-        cachedSearch(query)?.let { return it }
+        searches.fresh(searchKey(primaryName, query))?.let { return it }
         val primary = ordered().firstOrNull() ?: cinemeta
         val key = searchKey(primary.name, query)
         val result = coroutineScope {
@@ -256,7 +274,7 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
             val series = async { primary.search(Kind.Series, query) }
             movies.await() to series.await()
         }
-        synchronized(searches) { searches[key] = now() to result }
+        searches[key] = result
         return result
     }
 
@@ -389,6 +407,11 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
     /** The main cast, loaded the first time it is asked for and kept for recent titles. */
     suspend fun cast(ref: TitleRef): List<CastMember> = casts.let { kept -> kept[ref.id] ?: tmdb.cast(ref).also { kept[ref.id] = it } }
 
+    /** The cast, titles like this one and a collection's films when already loaded, so a page you come back to has them on its first frame. */
+    fun cachedCast(ref: TitleRef): List<CastMember>? = casts[ref.id]
+    fun cachedSimilar(ref: TitleRef): List<TitleRef>? = similars[ref.id]
+    fun cachedCollection(c: com.yeshandev.kinematv.model.FilmCollection): List<TitleRef>? = collections[c.id]
+
     /** Titles like this one, loaded the first time they are asked for and kept for recent titles. */
     suspend fun similar(ref: TitleRef): List<TitleRef> = similars.let { kept -> kept[ref.id] ?: tmdb.similar(ref).also { kept[ref.id] = it } }
 
@@ -397,8 +420,13 @@ class Catalog(private val settings: Settings, secrets: SecretStore) {
         collections.let { kept -> kept[c.id] ?: tmdb.collection(c.id).also { kept[c.id] = it } }
 
     companion object {
+        /** After this, a browse row or category page is loaded again for the next time it is shown. */
         const val ROW_TTL_MS = 30 * 60 * 1000L
         const val SEARCH_TTL_MS = 10 * 60 * 1000L
+
+        /** The last searches whose results and people stay in memory. */
+        const val SEARCHES_KEPT = 12
+        const val PEOPLE_KEPT = 20
 
         /** How long titles' details are kept before they are asked for again. */
         const val KEPT_TTL_MS = 6 * 60 * 60 * 1000L
