@@ -72,7 +72,8 @@ struct PlayerScreen: View {
 
                 PlayerSubtitles(
                     model: model,
-                    lift: model.overlay == .controls && bottomBar > 0 ? max(0, geo.frame(in: .global).maxY - bottomBar + 12) : 0
+                    lift: model.overlay == .controls && bottomBar > 0 ? max(0, geo.frame(in: .global).maxY - bottomBar + 12) : 0,
+                    covered: model.panel == nil ? 0 : PlayerSidePanel.width + geo.safeAreaInsets.trailing
                 )
                 .ignoresSafeArea()
                 .opacity(model.overlay == .info || model.ended || model.error != nil ? 0 : 1)
@@ -95,17 +96,13 @@ struct PlayerScreen: View {
                         .transition(.opacity)
                 }
 
-                overlays(model)
+                overlays(model, screen: CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing, height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom))
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.overlay)
-        .sheet(isPresented: Binding(get: { model.showTracks }, set: { model.showTracks = $0; if !$0 { model.showSearch = false } })) {
-            PlayerTrackPanel(model: model)
-        }
+        .animation(.easeOut(duration: 0.2), value: model.panel)
         .task(id: model.interaction) { await model.scheduleHide() }
         .task(id: model.playing) { await model.scheduleHide() }
-        // The speed menu and the track sheet hold the controls up; when they close, the wait starts again.
-        .task(id: model.showSpeed || model.showTracks) { await model.scheduleHide() }
     }
 
     #if os(macOS)
@@ -130,8 +127,8 @@ struct PlayerScreen: View {
                     }
                 }
                 .exclusively(before: TapGesture().onEnded {
-                    if model.showSync {
-                        model.showSync = false
+                    if model.panel != nil {
+                        model.closePanel()
                         return
                     }
                     switch model.overlay {
@@ -170,13 +167,14 @@ struct PlayerScreen: View {
     }
 
     @ViewBuilder
-    private func overlays(_ model: PlayerModel) -> some View {
+    private func overlays(_ model: PlayerModel, screen: CGSize) -> some View {
         if let message = model.error {
             PlayerErrorScreen(model: model, message: message)
         } else if model.ended {
             PlayerFinishedScreen(model: model)
         } else {
-            switch model.overlay {
+            // A panel covers where the cards and buttons sit; what is due shows when it closes.
+            switch model.panel == nil ? model.overlay : .none {
             case .controls:
                 PlayerControls(model: model, pip: pip, bottomBar: $bottomBar)
             case .info:
@@ -203,15 +201,14 @@ struct PlayerScreen: View {
                 EmptyView()
             }
 
-            if model.showSync {
-                PlayerSyncCard(model: model)
-                    .padding(.trailing, 24).padding(.bottom, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            if let panel = model.panel {
+                PlayerSidePanel(model: model, panel: panel, screen: screen)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     .transition(.opacity)
             }
 
             sourceNote(model)
-                .padding(.top, 24).padding(.trailing, 24)
+                .padding(.top, 24).padding(.trailing, 24 + (model.panel == nil ? 0 : PlayerSidePanel.width))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
     }
@@ -235,6 +232,7 @@ struct PlayerScreen: View {
 private struct PlayerSubtitles: View {
     let model: PlayerModel
     let lift: CGFloat
+    let covered: CGFloat
 
     var body: some View {
         SubtitleOverlay(
@@ -244,6 +242,8 @@ private struct PlayerSubtitles: View {
             style: model.prefs.subtitleStyle,
             size: model.prefs.subtitleSize,
             lift: lift,
+            covered: covered,
+            sample: model.sampling && model.panel == .subtitles ? "This is how subtitles look" : nil,
             fit: model.fit,
             video: model.videoSize
         )

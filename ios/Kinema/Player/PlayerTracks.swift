@@ -39,7 +39,7 @@ func playerTracks(_ engine: AetherEngine, added: [Int: String]) -> [Track] {
         Track(
             id: info.id,
             role: .audio,
-            title: nonEmpty(info.name),
+            title: givenTitle(info),
             lang: nonEmpty(info.language),
             codec: nonEmpty(info.codec),
             channels: info.channels > 0 ? info.channels : nil,
@@ -54,7 +54,7 @@ func playerTracks(_ engine: AetherEngine, added: [Int: String]) -> [Track] {
         Track(
             id: info.id,
             role: .subtitle,
-            title: nonEmpty(info.name),
+            title: givenTitle(info),
             lang: nonEmpty(info.language),
             codec: nonEmpty(info.codec),
             channels: nil,
@@ -66,6 +66,17 @@ func playerTracks(_ engine: AetherEngine, added: [Int: String]) -> [Track] {
         )
     }
     return audio + subtitles
+}
+
+/// The title the file gives a track. For one without, the engine makes a name up from the
+/// language and format ("ENG (srt)"), which the labels say better themselves.
+private func givenTitle(_ info: TrackInfo) -> String? {
+    guard let name = nonEmpty(info.name) else { return nil }
+    let format = " (\(info.codec))"
+    guard name.hasSuffix(format) else { return name }
+    let rest = name.dropLast(format.count)
+    let madeUp = rest == info.language?.uppercased() ?? "" || (rest.hasPrefix("Track ") && rest.dropFirst(6).allSatisfy(\.isNumber))
+    return madeUp ? nil : name
 }
 
 private func nonEmpty(_ s: String?) -> String? {

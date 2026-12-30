@@ -28,7 +28,7 @@ struct PlayerIconButton: View {
  * times and "Ends at" along the bottom.
  */
 struct PlayerControls: View {
-    @Bindable var model: PlayerModel
+    let model: PlayerModel
     let pip: PictureInPicture
     /// The top edge of the bottom bar, so subtitles can sit above it.
     @Binding var bottomBar: CGFloat
@@ -89,28 +89,6 @@ struct PlayerControls: View {
         }
     }
 
-    /// Shown only while the timing is moved, so it is seen; opens the Sync card.
-    @ViewBuilder private var syncPill: some View {
-        if let badge = SyncOffset.badge(model.subtitleOffsetMs, model.audioOffsetMs) {
-            PlayerActionPill(symbol: "timer", label: "Sync", value: String(badge.dropFirst(5))) {
-                model.openSync()
-            }
-        }
-    }
-
-    /// Speed and how fast it plays now; opens the list of speeds above it.
-    private var speedPill: some View {
-        PlayerActionPill(symbol: "gauge.with.dots.needle.67percent", label: "Speed", value: speedLabel(model.speed), active: model.showSpeed) {
-            model.showSpeed = true
-            model.touch()
-        }
-        .popover(isPresented: $model.showSpeed, arrowEdge: .bottom) {
-            PlayerSpeedPanel(model: model)
-                .presentationCompactAdaptation(.popover)
-                .presentationBackground(Palette.panel)
-        }
-    }
-
     private var center: some View {
         HStack(spacing: 56) {
             PlayerIconButton(symbol: "gobackward.10", label: "Back 10 seconds", size: 30) { model.seekBy(-PlayerTiming.seekStep) }
@@ -146,38 +124,46 @@ struct PlayerControls: View {
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.white.opacity(0.85))
-            HStack(spacing: 10) {
-                PlayerActionPill(symbol: "captions.bubble", label: "Subtitles", value: model.subtitleNow) {
-                    model.showTracks = true
-                    model.touch()
-                }
-                speedPill
-                syncPill
-                PlayerActionPill(symbol: "list.bullet.rectangle", label: "Sources", value: model.qualityNow) { model.toSources() }
-                if model.target.title.kind == .series {
-                    PlayerActionPill(symbol: "list.bullet", label: "Episodes") { model.toTitle() }
-                }
-                Spacer(minLength: 0)
-                if let next = model.next {
-                    Button { model.goNext(next) } label: {
-                        Label("Next episode", systemImage: "forward.end.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 16)
-                            .frame(height: 44)
-                            .overlay(Capsule().stroke(.white.opacity(0.4)))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(PressStyle())
-                }
+            // As much said on the buttons as fits: names and values, then one of them, then the icons.
+            ViewThatFits(in: .horizontal) {
+                if !Device.isPhone { actions(.full) }
+                actions(.short)
+                actions(.icons)
             }
         }
         .background(GeometryReader { geo in
             Color.clear.onAppear { bottomBar = geo.frame(in: .global).minY }
                 .onChange(of: geo.frame(in: .global).minY) { _, y in bottomBar = y }
         })
+    }
+
+    private func actions(_ text: PlayerActionPill.Detail) -> some View {
+        HStack(spacing: 10) {
+            PlayerActionPill(symbol: "captions.bubble", label: "Subtitles", value: model.subtitleNow, detail: text) { model.openPanel(.subtitles) }
+            PlayerActionPill(symbol: "waveform", label: "Audio", detail: text) { model.openPanel(.audio) }
+            // The speed is said only when it isn't the usual one.
+            PlayerActionPill(symbol: "gauge.with.dots.needle.67percent", label: "Playback", value: model.speed == 1 ? nil : speedLabel(model.speed), detail: text) { model.openPanel(.playback) }
+            PlayerActionPill(symbol: "list.bullet.rectangle", label: "Sources", value: model.qualityNow, detail: text) { model.toSources() }
+            if model.target.title.kind == .series {
+                PlayerActionPill(symbol: "list.bullet", label: "Episodes", detail: text) { model.toTitle() }
+            }
+            Spacer(minLength: 0)
+            if let next = model.next {
+                Button { model.goNext(next) } label: {
+                    Label(text == .full ? "Next episode" : "Next", systemImage: "forward.end.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 16)
+                        .frame(height: 44)
+                        .overlay(Capsule().stroke(.white.opacity(0.4)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("Next episode")
+            }
+        }
     }
 
     private var scrubber: some View {
@@ -246,148 +232,35 @@ struct PlayerControls: View {
     }
 }
 
-/// A labelled action under the scrubber, with what is set now beside its name. White while its menu is open.
+/// A labelled action under the scrubber, with what is set now beside its name.
 struct PlayerActionPill: View {
+    /// How much it says: its name and value, the value alone (the name when it has none), or the icon only.
+    enum Detail { case full, short, icons }
+
     let symbol: String
     let label: String
     var value: String? = nil
-    var active = false
+    var detail = Detail.full
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
-                // A phone has no room for both: the value alone says what the icon is set to.
-                if value == nil || !Device.isPhone { Text(label).font(.subheadline.weight(.semibold)).lineLimit(1) }
-                if let value {
-                    Text(value).font(.subheadline.monospacedDigit())
-                        .foregroundStyle(active ? Palette.accentOnLight : .white.opacity(0.7))
-                        .lineLimit(1)
+                if detail == .full || (detail == .short && value == nil) { Text(label).font(.subheadline.weight(.semibold)).lineLimit(1) }
+                if detail != .icons, let value {
+                    Text(value).font(.subheadline.monospacedDigit()).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
                 }
             }
-            .foregroundStyle(active ? Palette.background : .white)
-            .padding(.horizontal, Device.isPhone ? 14 : 16)
+            .foregroundStyle(.white)
+            .padding(.horizontal, detail == .full ? 16 : 14)
             .frame(height: 44)
-            .background(active ? Color.white : Color.white.opacity(0.14), in: Capsule())
+            .background(Color.white.opacity(0.14), in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(label)
         .accessibilityValue(value ?? "")
-    }
-}
-
-/// Speed in steps of 0.05: − and + either side of it, a slider, and quick choices that pick and close.
-struct PlayerSpeedPanel: View {
-    let model: PlayerModel
-
-    private let low = PlayerTiming.speedRange.lowerBound, high = PlayerTiming.speedRange.upperBound
-    /// The thumb's radius: the track starts and ends this far in, so its centre can reach both ends.
-    private let inset: CGFloat = 13
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Playback speed").font(.headline).foregroundStyle(Palette.text)
-                Spacer()
-                Text("Sound keeps its pitch").font(.footnote).foregroundStyle(Palette.muted)
-            }
-            HStack(spacing: 12) {
-                stepButton("minus", "Slower", -1, enabled: model.speed > low)
-                Text(speedLabel(model.speed))
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Palette.text)
-                    .frame(maxWidth: .infinity)
-                    .contentTransition(.numericText())
-                stepButton("plus", "Faster", 1, enabled: model.speed < high)
-            }
-            VStack(spacing: 4) {
-                track
-                stops
-            }
-            .padding(.horizontal, 4)
-        }
-        .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
-        .frame(width: 380)
-    }
-
-    private func fraction(_ speed: Float) -> CGFloat { CGFloat((speed - low) / (high - low)) }
-
-    private func x(_ speed: Float, in width: CGFloat) -> CGFloat { inset + fraction(speed) * (width - 2 * inset) }
-
-    /// A slider that stops every 0.05, marked at 0.5×, Normal, 1.5× and 2×. Drag or tap along it.
-    private var track: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, at = x(model.speed, in: w)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.outline).frame(height: 4).padding(.horizontal, inset)
-                Capsule().fill(Palette.accent).frame(width: max(at - inset, 0), height: 4).offset(x: inset)
-                ForEach(PlayerTiming.speedChoices, id: \.self) { s in
-                    Rectangle().fill(Color(hex: 0x484848)).frame(width: 2, height: 10).offset(x: x(s, in: w) - 1)
-                }
-                Circle().fill(.white).frame(width: 26, height: 26).shadow(color: .black.opacity(0.4), radius: 2, y: 1).offset(x: at - inset)
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                let f = Float((drag.location.x - inset) / (w - 2 * inset))
-                let speed = speedStep(low + min(max(f, 0), 1) * (high - low), 0)
-                if speed != model.speed { model.setSpeed(speed) }
-            })
-        }
-        .frame(height: 32)
-        .accessibilityElement()
-        .accessibilityLabel("Playback speed")
-        .accessibilityValue(speedLabel(model.speed))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: model.setSpeed(speedStep(model.speed, 1))
-            case .decrement: model.setSpeed(speedStep(model.speed, -1))
-            @unknown default: break
-            }
-        }
-    }
-
-    /// Quick choices under their marks; a tap picks one and closes the menu.
-    private var stops: some View {
-        GeometryReader { geo in
-            ForEach(PlayerTiming.speedChoices, id: \.self) { s in
-                let on = Int((s * 100).rounded()) == Int((model.speed * 100).rounded())
-                Button {
-                    model.setSpeed(s)
-                    model.showSpeed = false
-                } label: {
-                    Text(speedLabel(s))
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(on ? Palette.accentHigh : Palette.muted)
-                        .padding(.horizontal, 10)
-                        .frame(minWidth: 44, minHeight: 32)
-                        .background(on ? Palette.accentWash : .clear, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .fixedSize()
-                .position(x: min(x(s, in: geo.size.width), geo.size.width - 24), y: 16)
-            }
-        }
-        .frame(height: 32)
-    }
-
-    private func stepButton(_ symbol: String, _ label: String, _ steps: Int, enabled: Bool) -> some View {
-        Button {
-            model.setSpeed(speedStep(model.speed, steps))
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Palette.text.opacity(enabled ? 1 : 0.3))
-                .frame(width: 44, height: 44)
-                .background(Palette.raised, in: Circle())
-        }
-        .buttonStyle(PressStyle())
-        .disabled(!enabled)
-        .accessibilityLabel(label)
     }
 }
 

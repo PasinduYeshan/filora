@@ -5,7 +5,7 @@ import SwiftUI
 /// the keys itself (MacPlayerInput), because a menu that hasn't been opened yet doesn't know a
 /// video started and would swallow them.
 enum PlayerCommand: CaseIterable {
-    case playPause, back, forward, louder, quieter, mute, slower, faster, tracks, next, fullScreen
+    case playPause, back, forward, louder, quieter, mute, slower, faster, subtitles, audio, playback, next, fullScreen
 
     var key: KeyEquivalent {
         switch self {
@@ -17,7 +17,9 @@ enum PlayerCommand: CaseIterable {
         case .mute: "m"
         case .slower: "["
         case .faster: "]"
-        case .tracks: "t"
+        case .subtitles: "t"
+        case .audio: "a"
+        case .playback: "p"
         case .next: "n"
         case .fullScreen: "f"
         }
@@ -55,10 +57,17 @@ enum PlayerCommand: CaseIterable {
         case .mute: player.toggleMute()
         case .slower: player.setSpeed(speedStep(player.speed, -1))
         case .faster: player.setSpeed(speedStep(player.speed, 1))
-        case .tracks: player.showTracks = true
+        case .subtitles: toggle(.subtitles, on: player)
+        case .audio: toggle(.audio, on: player)
+        case .playback: toggle(.playback, on: player)
         case .next: if let next = player.next { player.goNext(next) }
         case .fullScreen: break
         }
         player.pointerMoved()
+    }
+
+    /// The key that opened a panel closes it again.
+    @MainActor private func toggle(_ panel: PlayerPanel, on player: PlayerModel) {
+        if player.panel == panel || player.panel?.parent == panel { player.closePanel() } else { player.openPanel(panel) }
     }
 }

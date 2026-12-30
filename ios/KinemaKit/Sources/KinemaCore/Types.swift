@@ -246,6 +246,13 @@ public struct Track: Sendable, Hashable {
         self.hearingImpaired = hearingImpaired
         self.source = source
     }
+
+    /// Subtitles that are pictures (Blu-ray, DVD and broadcast formats), whose size and style can't
+    /// change. By either name FFmpeg has for the format: the engine reports the decoder's.
+    public var isPictures: Bool {
+        guard role == .subtitle, let codec else { return false }
+        return ["pgssub", "hdmv_pgs_subtitle", "dvdsub", "dvd_subtitle", "dvbsub", "dvb_subtitle", "xsub"].contains(codec)
+    }
 }
 
 public struct TrackLabel: Sendable, Hashable {

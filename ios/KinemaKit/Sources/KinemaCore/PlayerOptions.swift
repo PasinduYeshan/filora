@@ -3,7 +3,7 @@
 import CoreGraphics
 import Foundation
 
-/// The two values the player's Sync panel moves, each later (positive) or earlier (negative)
+/// The two timings the player's panels move, each later (positive) or earlier (negative)
 /// than the file says, in its own steps: subtitles by 0.25 s up to 10 s, and audio by 0.05 s up
 /// to 2 s, since lip sync needs finer steps and a file is rarely off by more.
 public enum SyncKind: Sendable {
@@ -43,13 +43,6 @@ public enum SyncOffset {
         case .subtitles: return "Shown \(amount) " + (offsetMs > 0 ? "later" : "earlier")
         case .audio: return "Heard \(amount) " + (offsetMs > 0 ? "later" : "sooner")
         }
-    }
-
-    /// "Sync +0.50 s" for the controls while anything is moved, the subtitles' value first; nil when nothing is.
-    public static func badge(_ subtitleMs: Int, _ audioMs: Int) -> String? {
-        if subtitleMs != 0 { return "Sync \(label(subtitleMs))" }
-        if audioMs != 0 { return "Sync \(label(audioMs))" }
-        return nil
     }
 }
 
