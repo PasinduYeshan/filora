@@ -6,8 +6,18 @@ enum MacWindow {
     static let mainId = "main"
     static let settingsId = "settings"
 
-    static var main: NSWindow? {
-        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(mainId) == true }
+    static var main: NSWindow? { window(mainId) }
+    static var settings: NSWindow? { window(settingsId) }
+
+    private static func window(_ id: String) -> NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(id) == true }
+    }
+
+    /// In front of everything, also from the Dock.
+    static func bringForward() {
+        NSApp.activate()
+        main?.deminiaturize(nil)
+        main?.makeKeyAndOrderFront(nil)
     }
 
     static var isFullScreen: Bool { main?.styleMask.contains(.fullScreen) ?? false }

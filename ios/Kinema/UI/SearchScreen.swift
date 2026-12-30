@@ -10,6 +10,9 @@ import SwiftUI
  */
 struct SearchScreen: View {
     @Environment(AppModel.self) private var app
+    #if os(macOS)
+    @Environment(\.pageShown) private var shown
+    #endif
     @State private var query = ""
     @State private var results: Catalog.SearchResults?
     @State private var people: [Category] = []
@@ -85,8 +88,13 @@ struct SearchScreen: View {
             .padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.immediately)
-        .navigationTitle("Search")
+        .pageTitle("Search")
+        #if os(macOS)
+        // Asked for from behind the page, as its name is, so the field leaves the window's bar with it.
+        .background { if shown { Color.clear.searchable(text: $query, prompt: "Title, category or person") } }
+        #else
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title, category or person")
+        #endif
         .onSubmit(of: .search) { keep() }
         .task(id: "\(text)|\(app.settings.state.providers.map(\.rawValue))|\(attempt)") { await search(text) }
     }

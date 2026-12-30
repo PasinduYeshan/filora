@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +68,9 @@ import com.yeshandev.kinematv.model.TitleRef
 import com.yeshandev.kinematv.phone.PhoneApp
 import com.yeshandev.kinematv.phone.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 
 /** What a poster shows besides its picture: a progress bar, a corner badge, the line under the name. */
 data class PosterInfo(val progress: Float? = null, val badge: String? = null, val caption: String? = null, val highlight: Boolean = false)
@@ -246,6 +250,17 @@ fun CatalogShelf(
     }
 }
 
+/** Presses of the tab that is already open; none on a page over the tabs. */
+val LocalTabTaps = staticCompositionLocalOf<Flow<Unit>> { emptyFlow() }
+
+/** Runs [toTop] when the open tab is pressed again. */
+@Composable
+fun OnTabTap(toTop: suspend () -> Unit) {
+    val taps = LocalTabTaps.current
+    // A finger that stops the scroll ends only that scroll; the next press starts another.
+    LaunchedEffect(taps) { taps.collectLatest { toTop() } }
+}
+
 /**
  * A grid of titles read a page at a time, the next page loading as the end comes into view.
  * [cached] draws what is already known on the first frame.
@@ -273,6 +288,7 @@ fun TitleGrid(
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     val grid = rememberLazyGridState()
+    OnTabTap { grid.animateScrollToItem(0) }
     val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 9 } }
     LaunchedEffect(nearEnd, more, attempt, page) {
         if (!nearEnd || !more || loading) return@LaunchedEffect

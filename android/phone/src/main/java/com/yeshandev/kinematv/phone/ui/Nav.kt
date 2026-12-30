@@ -22,6 +22,15 @@ object Handoff {
     fun title(ref: TitleRef): String = ref.id.also { titles[it] = ref }
     fun title(key: String): TitleRef? = titles[key]
 
+    /**
+     * Every key [ref]'s page may be open under. A title opened by its TMDB ID goes by its IMDb
+     * ID once its details are in; [resolved] gives that one.
+     */
+    fun keys(ref: TitleRef, resolved: (TitleRef) -> TitleRef): List<String> {
+        val id = resolved(ref).id
+        return (listOf(ref) + titles.values.filter { resolved(it).id == id }).map { it.id }.distinct()
+    }
+
     /** A genre or region needs only its key; a person's name is kept here. */
     fun category(category: Category): String = category.key.also { if (category is Category.Person) people[it] = category }
     fun category(key: String): Category? = Category.parse(key) ?: people[key]
@@ -49,8 +58,8 @@ object Handoff {
     @Volatile var carriedSpeed: Pair<String, Float>? = null
 }
 
-/** A source the player left: `stream` is its [streamKey]; `failed` when it couldn't play. */
-class Switched(val key: String, val stream: String, val failed: Boolean, val failedKeys: Set<String> = emptySet())
+/** A source the player left, whole, so Back can carry on with it without the list; `failed` when it couldn't play. */
+class Switched(val key: String, val stream: StreamCandidate, val failed: Boolean, val failedKeys: Set<String> = emptySet())
 
 /**
  * What the player needs. `url` is the debrid link: memory only. `fallbacks` are the

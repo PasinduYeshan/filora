@@ -41,6 +41,8 @@ enum PlayerCommand: CaseIterable {
     }
 
     @MainActor func run(on player: PlayerModel) {
+        // The menu can still know a player that has made way for the pages.
+        guard player.app.watching else { return }
         if self == .fullScreen {
             MacWindow.toggleFullScreen()
             return

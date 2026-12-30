@@ -19,6 +19,7 @@ private enum LibraryView: String, CaseIterable {
  */
 struct LibraryScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.pageShown) private var pageShown
     @State private var view: LibraryView?
     @State private var confirmClear = false
     // Show details give the next episode and its release date; usually cached.
@@ -34,7 +35,11 @@ struct LibraryScreen: View {
                     "Your watchlist is empty",
                     body: "Open a title and \(Device.tap) Watchlist to keep it here. What you watch is listed here too.",
                     action: "Browse titles"
-                ) { app.tab = .home }
+                ) {
+                    // Home itself, not a page left open on it.
+                    app.paths[.home] = []
+                    app.tab = .home
+                }
                 .frame(maxHeight: .infinity)
             } else {
                 let current = view ?? (saved.isEmpty ? .history : .all)
@@ -63,8 +68,9 @@ struct LibraryScreen: View {
                 }
             }
         }
-        .navigationTitle("Watchlist")
+        .pageTitle("Watchlist")
         .onAppear { now = Int(Date().timeIntervalSince1970 * 1000) }
+        .onChange(of: pageShown) { now = Int(Date().timeIntervalSince1970 * 1000) }
         .task(id: saved.filter { $0.kind == .series }.map(\.id)) {
             for t in saved where t.kind == .series && details[t.id] == nil {
                 if let d = try? await app.catalog.detail(t) {

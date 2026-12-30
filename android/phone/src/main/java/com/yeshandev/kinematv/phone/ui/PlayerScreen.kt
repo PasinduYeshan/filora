@@ -378,6 +378,11 @@ fun PlayerScreen(
         onSources(stream, streamKey(stream) in failed, failed)
     }
 
+    /** Leaves the video: for the list while another source is being tried, else for the page before it. */
+    fun back() {
+        if (trying != null) toSources() else onExit()
+    }
+
     /** The source playing wouldn't start: the next fallback plays from the same place; with none left, the list. */
     fun tryNext() {
         app.playback.forget(stream)
@@ -541,15 +546,16 @@ fun PlayerScreen(
                     .setLabel(file.fileName ?: sub.release.ifBlank { null })
                     .setId(id)
                     .build()
+                search = found.copy(error = null)
                 val item = player.currentMediaItem ?: return@launch
                 val configs = item.localConfiguration?.subtitleConfigurations.orEmpty().filter { it.id != id } + config
                 restore = tracks.map { it.track }
                 pendingAdded = id
-                // Reloading the item with the file keeps the position; the tracks come back with it.
+                // Reloading the item with the file keeps the position, and a paused video paused; the tracks come back with it.
                 player.setMediaItem(item.buildUpon().setSubtitleConfigurations(configs).build(), false)
                 player.prepare()
-                panel = null
-                playIfOpen()
+                // Another panel opened while it downloaded stays.
+                if (panel == Panel.Search) panel = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -806,8 +812,7 @@ fun PlayerScreen(
         when {
             panel == Panel.Languages || panel == Panel.Search -> panel = Panel.Subtitles
             panel != null -> panel = null
-            trying != null -> toSources()
-            else -> onExit()
+            else -> back()
         }
     }
 
@@ -907,7 +912,7 @@ fun PlayerScreen(
                 endsAt = endsAt,
                 speed = speed,
                 hasNext = next != null,
-                onBack = onExit,
+                onBack = ::back,
                 onToggle = ::togglePause,
                 onSeekBy = ::seekBy,
                 onScrub = { scrubbing = it; interaction++ },

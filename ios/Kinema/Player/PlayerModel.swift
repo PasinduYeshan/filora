@@ -150,6 +150,8 @@ final class PlayerModel {
     @ObservationIgnored private let fromStart: Bool
     /// The app was left with the video paused: nothing that finishes meanwhile starts it.
     @ObservationIgnored private var away = false
+    /// The app was left, with the video paused or in its small window.
+    @ObservationIgnored private var inBackground = false
     /// The video is being rebuilt after a while away, and whether Play was pressed meanwhile.
     @ObservationIgnored private var restoring = false
     @ObservationIgnored private var playAfterRestore = false
@@ -165,10 +167,18 @@ final class PlayerModel {
     /// Called when the player should go away; the screen dismisses itself.
     @ObservationIgnored var onClose: (() -> Void)?
 
+    let pip = PictureInPicture()
+    /// The tab the video was started from: leaving the player changes that tab's pages, whichever is on show.
+    @ObservationIgnored private let tab: AppTab
+    /// The pages were on show with the video in its small window. The ones it was started from have
+    /// been cleared away by then, and what is there now is the viewer's own.
+    @ObservationIgnored private var browsed = false
+
     init(app: AppModel, request: PlayRequest) {
         self.app = app
         engine = app.engine
         target = request.target
+        tab = app.tab
         stream = request.stream
         url = request.url
         fallbacks = request.fallbacks
@@ -189,8 +199,10 @@ final class PlayerModel {
 
     // MARK: Session
 
-    func start() {
+    /// [paused]: started while the app is away, where sound would play with no picture.
+    func start(paused: Bool = false) {
         guard tasks["load"] == nil else { return }
+        away = paused
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         #endif
@@ -251,6 +263,7 @@ final class PlayerModel {
         // PiP and AirPlay can't show Kinema's own subtitle overlay; the engine hands them WebVTT.
         options.prepareNativeSubtitles = true
         options.nativeSubtitlePreferredLanguages = prefs.subtitleLanguages
+        options.autoplay = !away
         do {
             try await engine.load(url: link, startPosition: start > 0 ? start : nil, options: options)
             // A new source starts at 1× in the engine; the speed belongs to this session.
@@ -301,7 +314,7 @@ final class PlayerModel {
             save()
             app.library.record(target.title, season: target.season, episode: target.episode, positionMs: Int(duration * 1000), durationMs: duration > 0 ? Int(duration * 1000) : nil, watched: true)
             // The card is counting down: play the next episode now instead of the end screen.
-            if overlay == .upNext, let next {
+            if overlay == .upNext, !pip.active, let next {
                 goNext(next, auto: true)
                 return
             }
@@ -426,34 +439,41 @@ final class PlayerModel {
 
     // MARK: Leaving
 
-    /// Back to where the player was opened from. A Resume page under it gives way to the title page.
     /// Back to the page before Play: the Sources page is gone, as on the TV, and the Resume
-    /// page gives way to the title's page.
+    /// page gives way to the title's page. After browsing with the video in its small window, the
+    /// page on show stays.
     func exit() {
-        leave { path in Self.dropPlayPages(&path) }
+        leave(to: app.tab) { path in if !browsed { Self.dropPlayPages(&path) } }
     }
 
     /// The list in place of the player; the source picked there resumes where this one was.
     func toSources(failedNow: Bool = false) {
+        guard !leaving else { return }
         var failed = failedKeys
         if failedNow { failed.insert(streamKey(stream)) }
-        app.switched = Switched(target: target, stream: streamKey(stream), failed: failed.contains(streamKey(stream)), failedKeys: failed)
         let target = self.target
         // Play from beginning holds until some of it has played; then the next source carries on.
         let startOver = fromStart && !firstFrame
-        leave { path in
-            Self.dropPlayPages(&path)
-            path.append(.sources(target, fromStart: startOver, choose: true))
+        let list = Route.sources(target, fromStart: startOver, choose: true)
+        leave(to: tab) { path in
+            if !browsed { Self.dropPlayPages(&path) }
+            // The viewer can have opened this same list with the video in its small window.
+            if path.last != list { path.append(list) }
         }
+        // After the pages change, so the page this list takes the place of can't read it first.
+        app.switched = Switched(target: target, stream: stream, failed: failed.contains(streamKey(stream)), failedKeys: failed)
     }
 
-    /// Leaves for the title's page: the one under the player, else one opened in place of the Resume page.
+    /// Leaves for the title's page: the one under the player, which can know the title by another ID,
+    /// else one opened in place of the Resume page.
     func toTitle() {
         let ref = target.title
-        leave { path in
-            Self.dropPlayPages(&path)
-            if case .title(let shown) = path.last, shown.id == ref.id { return }
-            path.append(.title(ref))
+        leave(to: tab) { path in
+            if !browsed {
+                Self.dropPlayPages(&path)
+                if case .title? = path.last { return }
+            }
+            path = app.opening(ref, on: path)
         }
     }
 
@@ -465,14 +485,14 @@ final class PlayerModel {
         save()
         app.carriedTracks = (target.title.id, tracks)
         app.carriedSpeed = (target.title.id, speed)
-        leave { path in
-            Self.dropPlayPages(&path)
+        leave(to: tab) { path in
+            if !browsed { Self.dropPlayPages(&path) }
             path.append(.sources(n, autoPlay: auto))
         }
     }
 
     /// The sources and Resume pages under the player, so Back from the next page never comes round to them.
-    private static func dropPlayPages(_ path: inout [Route]) {
+    static func dropPlayPages(_ path: inout [Route]) {
         while let last = path.last {
             switch last {
             case .sources: path.removeLast()
@@ -486,23 +506,61 @@ final class PlayerModel {
         }
     }
 
-    private func leave(_ change: @escaping (inout [Route]) -> Void) {
+    private func leave(to tab: AppTab, _ change: (inout [Route]) -> Void) {
         guard !leaving else { return }
         leaving = true
         close()
-        // The stack changes while the player still covers it, without animation, so the page
-        // that was under the player (Sources, saying Starting) is never seen on the way out.
-        var path = app.paths[app.tab] ?? []
-        change(&path)
-        var quiet = Transaction()
-        quiet.disablesAnimations = true
-        withTransaction(quiet) { app.paths[app.tab] = path }
+        changePages(of: tab, change)
         // The player goes once the new page is in place.
         let dismiss = onClose
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(60))
             dismiss?()
         }
+    }
+
+    /// The stack changes while the player still covers it, without animation, so the page
+    /// that was under the player (Sources, saying Starting) is never seen on the way out.
+    private func changePages(of tab: AppTab, _ change: (inout [Route]) -> Void) {
+        var path = app.paths[tab] ?? []
+        change(&path)
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) {
+            app.paths[tab] = path
+            app.tab = tab
+        }
+    }
+
+    // MARK: Picture in Picture
+
+    /// The viewer opened the small window: the player makes way for the pages, and waits under them.
+    func putAway() {
+        guard !closed else { return }
+        closePanel()
+        overlay = .none
+        if !browsed { changePages(of: tab) { Self.dropPlayPages(&$0) } }
+        browsed = true
+        app.floating = true
+    }
+
+    /// The small window's own button: the player is back over the pages, as it was.
+    func comeBack() {
+        guard app.floating, !closed else { return }
+        app.floating = false
+        #if os(macOS)
+        MacWindow.bringForward()
+        #else
+        // The player can't show under a sheet.
+        app.settingsOpen = false
+        #endif
+    }
+
+    /// The viewer closed the small window: the video ends where it was, and the page on show stays.
+    /// With the player still in the app, it is paused there, as when the app is left without a window.
+    func pipClosed() {
+        guard !closed else { return }
+        if app.floating { exit() } else if inBackground { backgrounded() }
     }
 
     // MARK: Transport
@@ -666,7 +724,8 @@ final class PlayerModel {
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(500))
             // Not while a panel covers the card.
-            guard next != nil, prefs.autoplayNext, !upNextDismissed, !ended, error == nil, panel == nil, Date() >= upNextFrom else { continue }
+            // Nor with the video in its small window, where the card can't be seen: the end screen offers the next one.
+            guard next != nil, prefs.autoplayNext, !upNextDismissed, !ended, error == nil, panel == nil, !pip.active, Date() >= upNextFrom else { continue }
             let d = duration
             let nearEnd = d > PlayerTiming.upNextBeforeEnd * 4 && d - position <= PlayerTiming.upNextBeforeEnd
             let credits = active?.kind == .credits
@@ -687,6 +746,11 @@ final class PlayerModel {
         while upNextLeft > 0 {
             try? await Task.sleep(for: .seconds(1))
             if Task.isCancelled || overlay != .upNext { return }
+            // The small window opened over the card: it is offered again once the video is back.
+            if pip.active {
+                overlay = .none
+                return
+            }
             if playing && upNextLeft > 0 { upNextLeft -= 1 }
         }
         if let next { goNext(next, auto: true) }
@@ -1013,6 +1077,7 @@ final class PlayerModel {
     /// Leaving the app pauses, so the film doesn't play on unseen and the position is saved,
     /// unless it carries on in Picture in Picture.
     func backgrounded() {
+        inBackground = true
         guard !engine.pictureInPictureActive else { return }
         away = true
         engine.pause()
@@ -1022,6 +1087,8 @@ final class PlayerModel {
     /// Back in the app: a video paused by leaving stays paused until Play.
     /// After a while away the engine has let go of the video; it is rebuilt where it was.
     func foregrounded() {
+        if inBackground, !app.floating { pip.bringBack() }
+        inBackground = false
         away = false
         guard !closed, !ended, error == nil, !restoring, engine.needsForegroundVideoRestore else { return }
         restoring = true

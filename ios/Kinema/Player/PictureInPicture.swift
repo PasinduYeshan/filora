@@ -7,7 +7,8 @@ import SwiftUI
  * Picture in Picture on whichever route the engine picked: around its own
  * AVPlayerLayer on the native route, or the controller it builds on the
  * software route (rebuilt on every change). Tells the engine when the window
- * is up, which keeps the pipeline alive in the background.
+ * is up, which keeps the pipeline alive in the background, and the player when
+ * to make way for the pages and when to come back.
  */
 @MainActor
 @Observable
@@ -17,14 +18,17 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     @ObservationIgnored private var controller: AVPictureInPictureController?
     @ObservationIgnored private var possibleWatch: NSKeyValueObservation?
     @ObservationIgnored private var bag = Set<AnyCancellable>()
-    @ObservationIgnored private weak var engine: AetherEngine?
+    @ObservationIgnored private weak var player: PlayerModel?
     /// What the controller was built around: the native layer or the software source.
     @ObservationIgnored private var builtFor: AnyObject?
-    /// The player screen hides itself while the window is up, and comes back with it.
-    @ObservationIgnored var onRestore: (() -> Void)?
+    /// The window was asked for with the player's button, and not opened by leaving the app.
+    @ObservationIgnored private var asked = false
+    /// The window is closing because the video goes back to the player.
+    @ObservationIgnored private var returning = false
 
-    func attach(_ engine: AetherEngine) {
-        self.engine = engine
+    func attach(_ player: PlayerModel) {
+        self.player = player
+        let engine = player.engine
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
         Publishers.CombineLatest(engine.$videoRoute, engine.$softwarePiPSource.map { $0 != nil })
             .receive(on: RunLoop.main)
@@ -43,13 +47,14 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
         builtFor = nil
         possibleWatch = nil
         bag.removeAll()
-        engine?.pictureInPictureActive = false
+        player?.engine.pictureInPictureActive = false
+        player = nil
         active = false
         possible = false
     }
 
     private func rebuild() {
-        guard let engine else { return }
+        guard let engine = player?.engine else { return }
         // Only a new layer or source gets a new controller: AVKit keeps observing the old one's
         // layer, and releasing a controller it still observes crashes.
         let basis: AnyObject? = engine.nativePlayerLayer ?? engine.softwarePiPSource
@@ -73,31 +78,74 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
             Task { @MainActor in self?.possible = value }
         }
         if next == nil { possible = false }
+        // The window went with the picture it showed, and the controller let go here never says so.
+        stopped()
     }
 
     func toggle() {
         guard let controller else { return }
-        if controller.isPictureInPictureActive { controller.stopPictureInPicture() } else { controller.startPictureInPicture() }
+        if controller.isPictureInPictureActive {
+            returning = true
+            controller.stopPictureInPicture()
+        } else {
+            asked = true
+            controller.startPictureInPicture()
+        }
+    }
+
+    /// The app is open again, and the window that leaving it opened goes back to the player.
+    func bringBack() {
+        guard active, !returning, let controller else { return }
+        returning = true
+        controller.stopPictureInPicture()
+    }
+
+    /// The window has gone: the video is back in the player, or the viewer closed it.
+    private func stopped() {
+        guard active else { return }
+        active = false
+        let back = returning
+        returning = false
+        if !back { player?.pipClosed() }
     }
 
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
         MainActor.assumeIsolated {
-            engine?.pictureInPictureActive = true
+            player?.engine.pictureInPictureActive = true
             active = true
+            returning = false
         }
     }
 
+    nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        MainActor.assumeIsolated {
+            if asked { player?.putAway() }
+            asked = false
+        }
+    }
+
+    #if os(macOS)
+    // On the Mac the engine is told before the window goes: a change to the picture while the window
+    // is taken down crashes the system's process that draws it.
+    nonisolated func pictureInPictureControllerWillStopPictureInPicture(_ controller: AVPictureInPictureController) {
+        MainActor.assumeIsolated { player?.engine.pictureInPictureActive = false }
+    }
+    #endif
+
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         MainActor.assumeIsolated {
-            engine?.pictureInPictureActive = false
-            active = false
+            #if os(iOS)
+            player?.engine.pictureInPictureActive = false
+            #endif
+            stopped()
         }
     }
 
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         MainActor.assumeIsolated {
-            engine?.pictureInPictureActive = false
+            player?.engine.pictureInPictureActive = false
             active = false
+            asked = false
         }
     }
 
@@ -105,7 +153,10 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
         _ controller: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
-        MainActor.assumeIsolated { onRestore?() }
+        MainActor.assumeIsolated {
+            returning = true
+            player?.comeBack()
+        }
         completionHandler(true)
     }
 }

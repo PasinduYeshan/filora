@@ -9,14 +9,12 @@ import SwiftUI
  */
 struct PlayerScreen: View {
     let request: PlayRequest
-    /// How the player goes away where it is no cover that can dismiss itself: on the Mac it lies over the window.
-    var closed: (() -> Void)?
+    /// Takes the player off the screen.
+    let closed: () -> Void
 
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: PlayerModel?
-    @State private var pip = PictureInPicture()
     @State private var bottomBar: CGFloat = 0
     /// A double tap on a side: which side, shown briefly.
     @State private var seekFlash: Double?
@@ -28,31 +26,30 @@ struct PlayerScreen: View {
                 content(model)
             }
         }
-        #if os(iOS)
-        .statusBarHidden(true)
-        .persistentSystemOverlays(.hidden)
-        #endif
+        // Under the pages while the video is in its small window: there to come back to, and out of reach.
+        .disabled(app.floating)
+        .allowsHitTesting(!app.floating)
+        .accessibilityHidden(app.floating)
         .onAppear {
-            #if os(iOS)
-            ScreenTurn.setPlaying(true)
-            #endif
             guard model == nil else { return }
             let m = PlayerModel(app: app, request: request)
-            m.onClose = { [dismiss, closed] in if let closed { closed() } else { dismiss() } }
+            m.onClose = closed
             model = m
             app.player = m
-            pip.attach(app.engine)
+            m.pip.attach(m)
+            #if os(iOS)
+            // The app can be left while a source is prepared.
+            m.start(paused: scenePhase == .background)
+            #else
             m.start()
+            #endif
         }
         .onDisappear {
-            #if os(iOS)
-            ScreenTurn.setPlaying(false)
-            #endif
-            pip.detach()
+            model?.pip.detach()
             model?.close()
             if app.player === model { app.player = nil }
             // The window closed with the video on: opened again, it shows the pages.
-            closed?()
+            closed()
         }
         #if os(iOS)
         .onChange(of: scenePhase) { _, phase in
@@ -117,6 +114,7 @@ struct PlayerScreen: View {
             .ignoresSafeArea()
             .gesture(
                 SpatialTapGesture(count: 2).onEnded { value in
+                    if model.overlay == .upNext { turnAwayUpNext(model) }
                     guard model.overlay == .none || model.overlay == .controls else { return }
                     let back = value.location.x < size.width / 2
                     model.seekBy(back ? -PlayerTiming.seekStep : PlayerTiming.seekStep)
@@ -134,7 +132,8 @@ struct PlayerScreen: View {
                     switch model.overlay {
                     case .none, .skip, .skipped: model.showControls()
                     case .controls: model.overlay = .none
-                    default: break
+                    case .upNext: turnAwayUpNext(model)
+                    case .info: break
                     }
                 })
             )
@@ -143,6 +142,13 @@ struct PlayerScreen: View {
                     if value.magnification > 1.08, model.fit == .fit { model.fit = .fill } else if value.magnification < 0.92 { model.fit = .fit }
                 }
             )
+    }
+
+    /// A touch while the next episode counts down wants the video: the countdown is over for good, as
+    /// after Watch credits, and the controls show. The next episode is offered again at the end.
+    private func turnAwayUpNext(_ model: PlayerModel) {
+        model.dismissUpNext()
+        model.showControls()
     }
 
     #endif
@@ -176,7 +182,7 @@ struct PlayerScreen: View {
             // A panel covers where the cards and buttons sit; what is due shows when it closes.
             switch model.panel == nil ? model.overlay : .none {
             case .controls:
-                PlayerControls(model: model, pip: pip, bottomBar: $bottomBar)
+                PlayerControls(model: model, bottomBar: $bottomBar)
             case .info:
                 PlayerInfoPanel(model: model)
             case .upNext:

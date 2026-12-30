@@ -226,9 +226,11 @@ The TV app answers only the remote, so on a phone it ignores taps. Phones have
 their own app, `filora-phone.apk`, built from the same code with a touch UI:
 tabs at the bottom (Home, Movies, Shows, Watchlist, Search), the same title
 pages, sources and rules, and a player that turns sideways, with tap for the
-controls and a double tap on either side to go back or on 10 seconds. Keys are
-typed or pasted in Settings and stay on the phone, encrypted with an Android
-Keystore key. It runs on Android 7.0 (API 24) or later.
+controls and a double tap on either side to go back or on 10 seconds. Back goes
+one step at a time, from another tab to Home first, and tapping the tab you're
+on takes you to its top. Keys are typed or pasted in Settings and stay on the
+phone, encrypted with an Android Keystore key. It runs on Android 7.0 (API 24)
+or later.
 
 <img src="docs/media/phone.gif" width="320" alt="Filora on an Android phone: Home with category chips, Movies with Genre, Year, Rating and Language filters, a locked Year filter explaining it needs a TMDB key, Search with category tiles, and Watchlist's history">
 
@@ -244,8 +246,10 @@ The app is native Swift and SwiftUI, in `ios/`, with the same rules as
 the TV app: the version you picked, never a guessed file, and subtitles in
 your language. It has the same tabs, title pages and player, made for touch,
 with Picture in Picture, AirPlay and lock-screen controls, and your keys stay
-in the device's Keychain. It is one app for both, laid out for each screen; on
-an iPhone the player turns sideways by itself. It needs iPadOS or iOS 18 or later.
+in the device's Keychain. With Picture in Picture the video carries on in its
+small window while you browse. It is one app for both, laid out for each screen;
+on an iPhone the player turns sideways by itself. It needs iPadOS or iOS 18 or
+later.
 
 **Install on an iPad or iPhone:** download `filora-ios-1.2.0.ipa` from the
 [iPad and iPhone release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.2.0)
@@ -299,13 +303,16 @@ While a video plays, click it to pause and double-click it for full screen. The 
 | ↑ ↓ | Volume |
 | M | Mute |
 | [ ] | Slower or faster |
-| T | Audio and subtitles |
+| T | Subtitles |
+| A | Audio |
+| P | Speed and picture |
 | N | Next episode |
 | F | Full screen |
 | Esc | Leave full screen, then close the video |
 
 Elsewhere, ⌘1 to ⌘4 open Home, Movies, Shows and Watchlist, ⌘F opens Search and
-⌘[ goes back.
+⌘[ goes back, in Settings too. Each page in the sidebar keeps its place while
+you're on another; click the open one to go back to its start.
 
 ## What it doesn't do
 
