@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,11 +15,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -36,7 +40,6 @@ import androidx.tv.material3.Text
 import com.yeshandev.kinematv.R
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,35 +51,35 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextAlign
 import com.yeshandev.kinematv.core.Speed
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.BiasAlignment
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.FilterChip
+import androidx.compose.ui.graphics.graphicsLayer
 import com.yeshandev.kinematv.core.PictureFit
 import com.yeshandev.kinematv.core.Subtitle
 import com.yeshandev.kinematv.core.SyncKind
 import com.yeshandev.kinematv.core.SyncOffset
 import com.yeshandev.kinematv.core.languageName
+import com.yeshandev.kinematv.data.SubtitleSize
+import com.yeshandev.kinematv.data.SubtitleStyle
+import kotlin.math.sign
 
-/** A row in the track panel. `key` is the player track's ID, or null for "Off". */
-class TrackRow(val key: Long?, val primary: String, val detail: String?, val selected: Boolean)
+/** A track in a side panel. `key` is the player track's ID, or null for "Off"; [value] sits at the row's end. */
+class TrackRow(val key: Long?, val label: String, val value: String?, val selected: Boolean)
 
 /** The list key of the Off row, whose track key is null. */
 private const val OFF_KEY = -1L
 
-/** Shade from the right so the panel reads over any picture. */
+/** How much of the screen's right side a side panel takes. */
+internal val SIDE_PANEL_WIDTH = 404.dp
+
+/** Shade from the right so the panel reads over any picture; it deepens between [from] and [to] of the width. */
 @Composable
-private fun RightShade(content: @Composable () -> Unit) {
+private fun RightShade(from: Float = 0.3f, to: Float = 0.55f, content: @Composable () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
             .background(
                 Brush.horizontalGradient(
-                    0.3f to Color.Transparent,
-                    0.55f to Color.Black.copy(alpha = 0.85f),
+                    from to Color.Transparent,
+                    to to Color.Black.copy(alpha = 0.85f),
                     1f to Color.Black.copy(alpha = 0.94f),
                 ),
             ),
@@ -84,89 +87,270 @@ private fun RightShade(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Where focus starts in the track panel: the chosen subtitle, or the row a side panel was opened from. */
-enum class TracksFocus { Subtitle, Picture, Sync }
-
 /**
- * Audio and subtitles in two centred columns over the dimmed picture, with a Picture row
- * under the audio and a Sync row under both; those two open their own panels at the side.
- * OK picks a track and the panel stays open; Back closes it.
+ * A panel on the right with the picture in view on the left: a title, its rows, and at the
+ * bottom a line about the row focus is on. The line keeps its room, so rows never move.
  */
 @Composable
-fun TracksPanel(
-    header: String,
-    subtitles: List<TrackRow>,
-    audio: List<TrackRow>,
-    styleLabel: String,
-    syncLabel: String,
-    pictureLabel: String,
-    focus: TracksFocus,
-    firstFocus: FocusRequester,
-    onSubtitle: (Long?) -> Unit,
-    onAudio: (Long) -> Unit,
-    onSearch: () -> Unit,
-    onStyle: () -> Unit,
-    onSync: () -> Unit,
-    onPicture: () -> Unit,
-) {
-    Box(Modifier.fillMaxSize().background(Color(0xDB0A0A0A))) {
+private fun SidePanel(title: String, hint: String?, content: @Composable ColumnScope.() -> Unit) {
+    // Only just before the panel: subtitles beside it keep their own white.
+    RightShade(from = 0.5f, to = 0.58f) {
         Column(
-            Modifier.fillMaxSize().padding(top = 40.dp, bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH).padding(top = 32.dp, bottom = 24.dp, end = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(header, style = MaterialTheme.typography.bodyMedium, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-                Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Audio", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 16.dp))
-                    if (audio.isEmpty()) {
-                        Text("No audio tracks this TV can play.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(start = 16.dp))
-                    }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                        itemsIndexed(audio, key = { _, row -> row.key ?: OFF_KEY }) { _, row -> Choice(row, Modifier) { row.key?.let(onAudio) } }
-                        item(key = "divider") {
-                            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Palette.hairline))
-                        }
-                        item(key = "picture") {
-                            PanelRow(
-                                R.drawable.ic_picture,
-                                "Picture",
-                                pictureLabel,
-                                if (focus == TracksFocus.Picture) Modifier.focusRequester(firstFocus) else Modifier,
-                                onPicture,
-                            )
-                        }
-                    }
-                }
-                Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Subtitles", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 16.dp))
-                    val focusAt = if (focus != TracksFocus.Subtitle) -1 else subtitles.indexOfFirst { it.selected }.coerceAtLeast(0)
-                    // Start scrolled to the row taking focus, so it is composed and can take it.
-                    val list = rememberLazyListState(initialFirstVisibleItemIndex = focusAt.coerceAtLeast(0))
-                    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                        itemsIndexed(subtitles, key = { _, row -> row.key ?: OFF_KEY }) { i, row ->
-                            Choice(row, if (i == focusAt) Modifier.focusRequester(firstFocus) else Modifier) { onSubtitle(row.key) }
-                        }
-                        item {
-                            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Palette.hairline))
-                        }
-                        item { PanelRow(R.drawable.ic_search, "Find more online", "OpenSubtitles", Modifier, onSearch) }
-                        item { PanelRow(R.drawable.ic_captions, "Style", styleLabel, Modifier, onStyle) }
-                    }
-                }
-            }
-            // Subtitle and audio timing together, under both columns.
-            Box(Modifier.width(696.dp)) {
-                PanelRow(R.drawable.ic_timing, "Sync", syncLabel, if (focus == TracksFocus.Sync) Modifier.focusRequester(firstFocus) else Modifier, onSync)
-            }
+            Text(title, style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 12.dp))
+            Column(Modifier.weight(1f), content = content)
+            Text(
+                hint.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.accentHigh,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
         }
     }
 }
 
+/** Where focus starts in the subtitles panel: the chosen track, or the row another panel was opened from. */
+enum class SubtitlesFocus { Chosen, More, Find }
+
+/** The rows with a value of their own, which say something about it at the bottom of the panel. */
+private enum class Adjust { Size, Style, Timing, Speed, Picture }
+
+/**
+ * Subtitles over the picture: the tracks in the viewer's languages, [more] for the others
+ * (null when there are none), the online search, then size, style and timing, which Left and
+ * Right change at once. Those three stay in place however long the list is.
+ * OK picks a track and the panel stays open; Back closes it.
+ *
+ * [images]: the track's subtitles are pictures, which size and style can't change.
+ * [onLook] says whether focus is on size or style, so the player can show a sample line.
+ */
 @Composable
-private fun Choice(row: TrackRow, modifier: Modifier, onClick: () -> Unit) {
-    PanelRow(if (row.selected) R.drawable.ic_check else null, row.primary, row.detail, modifier, onClick)
+fun SubtitlesPanel(
+    rows: List<TrackRow>,
+    more: TrackRow?,
+    style: SubtitleStyle,
+    size: SubtitleSize,
+    offsetMs: Long,
+    images: Boolean,
+    focus: SubtitlesFocus,
+    firstFocus: FocusRequester,
+    onPick: (Long?) -> Unit,
+    onMore: () -> Unit,
+    onFind: () -> Unit,
+    onStyle: (SubtitleStyle) -> Unit,
+    onSize: (SubtitleSize) -> Unit,
+    onTiming: (Int) -> Unit,
+    onTimingReset: () -> Unit,
+    onLook: (Boolean) -> Unit,
+) {
+    var at by remember { mutableStateOf<Adjust?>(null) }
+    fun Modifier.adjusts(row: Adjust) = onFocusChanged {
+        if (it.isFocused) at = row else if (at == row) at = null
+        if (row != Adjust.Timing) onLook(at == Adjust.Size || at == Adjust.Style)
+    }
+    DisposableEffect(Unit) { onDispose { onLook(false) } }
+    val off = rows.firstOrNull { it.key == null }?.selected == true
+    val hint = when (at) {
+        Adjust.Size, Adjust.Style ->
+            if (images) "This track's subtitles are pictures, so their size and style can't change."
+            else "Changes as you go. Kept for everything you watch."
+        Adjust.Timing -> when {
+            offsetMs != 0L -> timingHint(SyncKind.Subtitles, offsetMs)
+            off -> "Pick a track to see it move."
+            else -> "Words before anyone speaks? Press ▶ to show them later."
+        }
+        else -> null
+    }
+    SidePanel("Subtitles", hint) {
+        val chosen = when (focus) {
+            SubtitlesFocus.Chosen -> rows.indexOfFirst { it.selected }.let { if (it >= 0) it else if (more?.selected == true) rows.size else 0 }
+            SubtitlesFocus.More -> rows.size
+            SubtitlesFocus.Find -> rows.size + if (more != null) 1 else 0
+        }
+        fun start(i: Int) = if (i == chosen) Modifier.focusRequester(firstFocus) else Modifier
+        TrackList(rows, chosen, firstFocus, onPick, Modifier.weight(1f, fill = false)) {
+            if (more != null) item(key = "more") { LineRow(more.label, more.value, start(rows.size), checked = more.selected, opens = true, onClick = onMore) }
+            item(key = "find") { LineRow("Find online", null, start(rows.size + if (more != null) 1 else 0), opens = true, onClick = onFind) }
+        }
+        PanelDivider()
+        ChoiceStep("Size", SubtitleSize.entries, size, { it.label }, Modifier.adjusts(Adjust.Size), onSize)
+        Spacer(Modifier.height(ROW_GAP))
+        ChoiceStep("Style", SubtitleStyle.entries, style, { it.label }, Modifier.adjusts(Adjust.Style), onStyle)
+        Spacer(Modifier.height(ROW_GAP))
+        TimingStep(SyncKind.Subtitles, offsetMs, Modifier.adjusts(Adjust.Timing), onTiming, onTimingReset)
+    }
 }
+
+/** The subtitle tracks outside the viewer's languages, by name. Back returns to the subtitles panel. */
+@Composable
+fun MoreLanguagesPanel(rows: List<TrackRow>, firstFocus: FocusRequester, onPick: (Long?) -> Unit) {
+    SidePanel("More languages", null) {
+        // Only where focus starts: picking another track must not move the list.
+        val chosen = remember { rows.indexOfFirst { it.selected }.coerceAtLeast(0) }
+        TrackList(rows, chosen, firstFocus, onPick, Modifier.weight(1f))
+    }
+}
+
+/** Audio tracks and their timing, over the picture. OK picks a track and the panel stays open; Back closes it. */
+@Composable
+fun AudioPanel(rows: List<TrackRow>, offsetMs: Long, firstFocus: FocusRequester, onPick: (Long) -> Unit, onTiming: (Int) -> Unit, onTimingReset: () -> Unit) {
+    var timing by remember { mutableStateOf(false) }
+    val hint = when {
+        !timing -> null
+        offsetMs != 0L -> timingHint(SyncKind.Audio, offsetMs)
+        else -> "Lips move before you hear the words? Press ◀ so the sound comes sooner."
+    }
+    SidePanel("Audio", hint) {
+        if (rows.isEmpty()) {
+            Text("No audio tracks this TV can play.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(12.dp))
+        } else {
+            val chosen = rows.indexOfFirst { it.selected }.coerceAtLeast(0)
+            TrackList(rows, chosen, firstFocus, { key -> key?.let(onPick) }, Modifier.weight(1f, fill = false))
+        }
+        PanelDivider()
+        TimingStep(
+            SyncKind.Audio,
+            offsetMs,
+            (if (rows.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier).onFocusChanged { timing = it.isFocused },
+            onTiming,
+            onTimingReset,
+        )
+    }
+}
+
+/** Track rows with a tick on the chosen one, starting scrolled to the row [chosen], which takes [firstFocus]. */
+@Composable
+private fun TrackList(
+    rows: List<TrackRow>,
+    chosen: Int,
+    firstFocus: FocusRequester,
+    onPick: (Long?) -> Unit,
+    modifier: Modifier,
+    after: LazyListScope.() -> Unit = {},
+) {
+    // Scrolled there from the start, so the row is composed and can take focus.
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = chosen)
+    LazyColumn(modifier, state = list, verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+        itemsIndexed(rows, key = { _, row -> row.key ?: OFF_KEY }) { i, row ->
+            LineRow(row.label, row.value, if (i == chosen) Modifier.focusRequester(firstFocus) else Modifier, checked = row.selected) { onPick(row.key) }
+        }
+        after()
+    }
+}
+
+/** Between the rows of a side panel. */
+private val ROW_GAP = 2.dp
+
+@Composable
+private fun PanelDivider() {
+    Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.2f)))
+}
+
+/** A one-line row: a tick when it is the one in use, its name, a value at the end, and an arrow when it [opens] another panel. */
+@Composable
+private fun LineRow(label: String, value: String?, modifier: Modifier, checked: Boolean = false, opens: Boolean = false, onClick: () -> Unit) {
+    DenseListItem(
+        selected = false,
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        leadingContent = {
+            Box(Modifier.size(20.dp)) {
+                if (checked) Icon(painterResource(R.drawable.ic_check), contentDescription = "In use", modifier = Modifier.size(20.dp))
+            }
+        },
+        headlineContent = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingContent = if (value == null && !opens) null else {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+                    if (opens) Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+        },
+        shape = ListItemDefaults.shape(RoundedCornerShape(8.dp)),
+        colors = ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = Palette.text,
+            focusedContainerColor = Palette.focus,
+            focusedContentColor = Palette.onFocus,
+        ),
+        scale = ListItemDefaults.scale(focusedScale = 1f),
+    )
+}
+
+/**
+ * A row whose value Left and Right change in place (several steps at a time when held), with
+ * an arrow at each side that fades where it can't go further. OK calls [onOk].
+ */
+@Composable
+private fun StepRow(label: String, value: String, canLess: Boolean, canMore: Boolean, modifier: Modifier, onStep: (Int) -> Unit, onOk: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val content = if (focused) Palette.onFocus else Palette.text
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .background(if (focused) Palette.focus else Color.Transparent, RoundedCornerShape(8.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val steps = SyncOffset.stepsFor(event.nativeKeyEvent.repeatCount)
+                when (event.key) {
+                    Key.DirectionLeft -> { onStep(-steps); true }
+                    Key.DirectionRight -> { onStep(steps); true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onOk(); true }
+                    else -> false
+                }
+            }
+            .focusable()
+            // The name lines up with the track names, past their ticks.
+            .padding(start = 40.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall, color = content, modifier = Modifier.weight(1f))
+        StepArrow(-1f, content, canLess)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = content, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(112.dp))
+        StepArrow(1f, content, canMore)
+    }
+}
+
+@Composable
+private fun StepArrow(side: Float, tint: Color, enabled: Boolean) {
+    Icon(
+        painterResource(R.drawable.ic_chevron_right),
+        contentDescription = null,
+        tint = tint.copy(alpha = if (enabled) 1f else 0.25f),
+        modifier = Modifier.size(20.dp).graphicsLayer { scaleX = side },
+    )
+}
+
+/** A [StepRow] over a few named choices; OK goes to the next one, and round to the first. */
+@Composable
+private fun <T> ChoiceStep(label: String, choices: List<T>, value: T, name: (T) -> String, modifier: Modifier, onPick: (T) -> Unit) {
+    val i = choices.indexOf(value)
+    StepRow(
+        label,
+        name(value),
+        canLess = i > 0,
+        canMore = i < choices.lastIndex,
+        modifier = modifier,
+        onStep = { steps -> choices[(i + steps.sign).coerceIn(0, choices.lastIndex)].let { if (it != value) onPick(it) } },
+        onOk = { onPick(choices[(i + 1) % choices.size]) },
+    )
+}
+
+/** A [StepRow] that moves the subtitles or the sound; OK puts them back as in the file. */
+@Composable
+private fun TimingStep(kind: SyncKind, offsetMs: Long, modifier: Modifier, onStep: (Int) -> Unit, onReset: () -> Unit) {
+    StepRow("Timing", SyncOffset.label(offsetMs), offsetMs > -kind.maxMs, offsetMs < kind.maxMs, modifier, onStep, onReset)
+}
+
+private fun timingHint(kind: SyncKind, offsetMs: Long) = "${SyncOffset.describe(kind, offsetMs)}. OK puts it back to 0. Kept for this title."
 
 @Composable
 internal fun PanelRow(icon: Int?, primary: String, detail: String?, modifier: Modifier, onClick: () -> Unit) {
@@ -192,275 +376,72 @@ internal fun PanelRow(icon: Int?, primary: String, detail: String?, modifier: Mo
     )
 }
 
-/** One row of the Sync panel: what it moves, its track, and its value. */
-class SyncLine(val kind: SyncKind, val title: String, val track: String, val offsetMs: Long, val hint: String)
-
-/**
- * Subtitle and audio timing on the right, so the picture and its subtitles stay in view on the
- * left while they move. On a row, Left and Right move it earlier or later (held, faster) and OK
- * closes; Up and Down move between the rows and the buttons. Back returns to the track panel.
- */
-@Composable
-fun SyncPanel(lines: List<SyncLine>, focusRow: Int, firstFocus: FocusRequester, onStep: (SyncKind, Int) -> Unit, onReset: () -> Unit, onDone: () -> Unit) {
-    var focused by remember { mutableIntStateOf(focusRow) }
-    RightShade {
-        Column(
-            Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH).padding(top = 40.dp, bottom = 32.dp, end = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Sync", style = MaterialTheme.typography.titleLarge, color = Palette.text)
-                Text("Match the subtitles and sound to the picture.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-            }
-            lines.forEachIndexed { i, line ->
-                SyncRow(
-                    line,
-                    (if (i == focusRow) Modifier.focusRequester(firstFocus) else Modifier).onFocusChanged { if (it.isFocused) focused = i },
-                    onStep = { onStep(line.kind, it) },
-                    onDone = onDone,
-                )
-            }
-            lines.getOrNull(focused)?.let { Text(it.hint, style = MaterialTheme.typography.bodyMedium, color = Palette.text) }
-            Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-                OutlinedButton(
-                    onClick = {
-                        onReset()
-                        // The button turns off at 0: focus goes back to the first row.
-                        firstFocus.requestFocus()
-                    },
-                    enabled = lines.any { it.offsetMs != 0L },
-                ) { Text("Reset both") }
-                OutlinedButton(onClick = onDone) { Text("Done") }
-            }
-            Text("Kept for this title  ·  ◀ ▶ change  ·  ▲ ▼ move", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-        }
-    }
-}
-
-/** A Sync row: large with its stepper and scale when focused, one line otherwise. */
-@Composable
-private fun SyncRow(line: SyncLine, modifier: Modifier, onStep: (Int) -> Unit, onDone: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val content = if (focused) Palette.onFocus else Palette.text
-    val muted = if (focused) Palette.onFocus.copy(alpha = 0.7f) else Palette.muted
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(if (focused) Palette.focus else Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                val steps = SyncOffset.stepsFor(event.nativeKeyEvent.repeatCount)
-                when (event.key) {
-                    Key.DirectionLeft -> { onStep(-steps); true }
-                    Key.DirectionRight -> { onStep(steps); true }
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onDone(); true }
-                    else -> false
-                }
-            }
-            .focusable()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(line.title, style = MaterialTheme.typography.titleMedium, color = content, modifier = Modifier.weight(1f))
-            if (focused) {
-                Text(line.track, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            } else {
-                Text(SyncOffset.label(line.offsetMs), style = MaterialTheme.typography.titleMedium, color = content)
-            }
-        }
-        if (focused) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StepMark(R.drawable.ic_remove, "Earlier", content, enabled = line.offsetMs > -line.kind.maxMs)
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(SyncOffset.label(line.offsetMs), style = MaterialTheme.typography.headlineMedium, color = content)
-                    Text(SyncOffset.describe(line.kind, line.offsetMs), style = MaterialTheme.typography.bodySmall, color = muted)
-                }
-                StepMark(R.drawable.ic_add, "Later", content, enabled = line.offsetMs < line.kind.maxMs)
-            }
-            SyncScale(line.offsetMs.toFloat() / line.kind.maxMs, content)
-        } else {
-            Text(
-                listOf(line.track, SyncOffset.describe(line.kind, line.offsetMs)).joinToString("  ·  "),
-                style = MaterialTheme.typography.bodySmall,
-                color = muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** Where a value sits between earliest (-1) and latest (1), drawn out from 0 in the middle. */
-@Composable
-private fun SyncScale(at: Float, tint: Color) {
-    Canvas(Modifier.fillMaxWidth().height(14.dp)) {
-        val mid = size.height / 2
-        val x0 = size.width / 2
-        val x = x0 + x0 * at.coerceIn(-1f, 1f)
-        drawLine(tint.copy(alpha = 0.2f), Offset(0f, mid), Offset(size.width, mid), 2.dp.toPx())
-        drawLine(tint.copy(alpha = 0.5f), Offset(x0, mid - 6.dp.toPx()), Offset(x0, mid + 6.dp.toPx()), 2.dp.toPx())
-        drawLine(Palette.accent, Offset(x0, mid), Offset(x, mid), 4.dp.toPx(), StrokeCap.Round)
-        drawCircle(Palette.accent, 7.dp.toPx(), Offset(x, mid))
-    }
-}
-
-/**
- * The picture's fit on the right, with the picture in view on the left. Moving onto a
- * choice applies it at once, so each can be seen; OK closes and Back returns to the
- * track panel. [fillSameAsFit] says Fill would look like Fit (the video has the screen's
- * shape), so its line says so.
- */
-@Composable
-fun PicturePanel(fit: PictureFit, fillSameAsFit: Boolean, firstFocus: FocusRequester, onFit: (PictureFit) -> Unit, onDone: () -> Unit) {
-    RightShade {
-        Column(
-            Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH).padding(top = 40.dp, bottom = 32.dp, end = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Picture", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
-            PictureFit.entries.forEach { f ->
-                val detail = if (f == PictureFit.Fill && fillSameAsFit) "Same as Fit for this video" else f.detail
-                PanelRow(
-                    if (f == fit) R.drawable.ic_check else null,
-                    f.label,
-                    detail,
-                    (if (f == fit) Modifier.focusRequester(firstFocus) else Modifier).onFocusChanged { if (it.isFocused) onFit(f) },
-                    onDone,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                "Changes as you move  ·  OK closes\nFor this title only.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Palette.muted,
-                modifier = Modifier.padding(start = 16.dp),
-            )
-        }
-    }
-}
-
-/** How much of the screen's right side the speed, timing and picture panels take. */
-internal val SIDE_PANEL_WIDTH = 404.dp
-
 /** "Normal" at 1×, otherwise "1.05×". */
 internal fun speedLabel(speed: Float): String = Speed.label(speed)
 
 /**
- * Playback speed on the right over the picture: the speed, where it sits between 0.25× and 2×,
- * and quick choices under it. On the speed, Left/Right step by 0.05 and OK closes; Down
- * reaches the choices, which pick and close. Back closes.
- */
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-fun SpeedPanel(speed: Float, note: String?, firstFocus: FocusRequester, onStep: (Float) -> Unit, onPick: (Float) -> Unit, onDone: () -> Unit) {
-    RightShade {
-        Column(
-            Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH).padding(top = 40.dp, bottom = 32.dp, end = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("Playback speed", style = MaterialTheme.typography.titleLarge, color = Palette.text, modifier = Modifier.weight(1f))
-                if (note == null) Text("Sound keeps its pitch", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-            }
-            if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-            ValueStepper(
-                value = speedLabel(speed),
-                less = "Slower" to (speed > Speed.MIN),
-                more = "Faster" to (speed < Speed.MAX),
-                modifier = Modifier.focusRequester(firstFocus),
-                onStep = { onStep(Speed.step(speed, it)) },
-                onDone = onDone,
-            )
-            SpeedScale(speed)
-            Text("◀ ▶ slower or faster by 0.05  ·  ▼ quick choices", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Speed.choices.forEach { s ->
-                    FilterChip(
-                        selected = Speed.label(s) == Speed.label(speed),
-                        onClick = { onPick(s) },
-                        colors = chipColors(),
-                        scale = chipScale(),
-                    ) { Text(speedLabel(s), maxLines = 1) }
-                }
-            }
-        }
-    }
-}
-
-/**
- * A value between − and +, such as the speed. Focused, Left and Right step it (−1 or +1
- * to [onStep]) and OK calls [onDone]. [less] and [more] name each side and say whether it
- * can go further.
+ * Speed and picture fit over the picture: the usual speeds to pick from, then a finer speed
+ * and the picture's fit, which Left and Right change at once. OK picks a speed and the panel
+ * stays open; Back closes it.
+ *
+ * [refused]: the speed went back to Normal, since the sound goes to the speaker as it is.
+ * [fillSameAsFit] says Fill would look like Fit (the video has the screen's shape).
  */
 @Composable
-internal fun ValueStepper(
-    value: String,
-    less: Pair<String, Boolean>,
-    more: Pair<String, Boolean>,
-    modifier: Modifier,
-    onStep: (Int) -> Unit,
-    onDone: () -> Unit,
+fun PlaybackPanel(
+    speed: Float,
+    refused: Boolean,
+    fit: PictureFit,
+    fillSameAsFit: Boolean,
+    firstFocus: FocusRequester,
+    onStep: (Float) -> Unit,
+    onPick: (Float) -> Unit,
+    onFit: (PictureFit) -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val content = if (focused) Palette.onFocus else Palette.text
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .background(if (focused) Palette.focus else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (event.key) {
-                    Key.DirectionLeft -> { onStep(-1); true }
-                    Key.DirectionRight -> { onStep(1); true }
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onDone(); true }
-                    else -> false
-                }
+    var at by remember { mutableStateOf<Adjust?>(null) }
+    fun Modifier.adjusts(row: Adjust) = onFocusChanged { if (it.isFocused) at = row else if (at == row) at = null }
+    val hint = when {
+        at == Adjust.Picture && fit == PictureFit.Fill && fillSameAsFit -> "Same as Fit for this video."
+        at == Adjust.Picture -> "${fit.detail}. For this video only."
+        refused -> "This sound goes to your speaker as it is, so it only plays at Normal. Another audio track may allow it."
+        at == Adjust.Speed && speed != 1f -> "0.05 at a time. OK puts it back to Normal."
+        at == Adjust.Speed -> "0.05 at a time."
+        else -> "The sound keeps its pitch."
+    }
+    SidePanel("Playback", hint) {
+        // Where focus starts: the speed in use, or the finer speed when it is none of these.
+        // Kept while the panel is open, so focus stays put as the speed changes.
+        val start = remember { Speed.choices.indexOfFirst { Speed.label(it) == Speed.label(speed) } }
+        PanelHeading("Speed")
+        Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+            Speed.choices.forEachIndexed { i, s ->
+                LineRow(
+                    speedLabel(s),
+                    null,
+                    if (i == start) Modifier.focusRequester(firstFocus) else Modifier,
+                    checked = Speed.label(s) == Speed.label(speed),
+                ) { onPick(s) }
             }
-            .focusable()
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StepMark(R.drawable.ic_remove, less.first, content, enabled = less.second)
-        Text(value, style = MaterialTheme.typography.titleLarge, color = content, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-        StepMark(R.drawable.ic_add, more.first, content, enabled = more.second)
+        }
+        PanelDivider()
+        StepRow(
+            "Fine-tune",
+            speedLabel(speed),
+            canLess = speed > Speed.MIN,
+            canMore = speed < Speed.MAX,
+            modifier = (if (start < 0) Modifier.focusRequester(firstFocus) else Modifier).adjusts(Adjust.Speed),
+            onStep = { onStep(Speed.step(speed, it)) },
+            onOk = { onPick(1f) },
+        )
+        Spacer(Modifier.height(ROW_GAP))
+        ChoiceStep("Picture", PictureFit.entries, fit, { it.label }, Modifier.adjusts(Adjust.Picture), onFit)
     }
 }
 
+/** Names the rows under it, in line with the panel's title. */
 @Composable
-private fun StepMark(icon: Int, label: String, tint: Color, enabled: Boolean) {
-    Box(Modifier.size(36.dp).background(tint.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), contentDescription = label, tint = if (enabled) tint else tint.copy(alpha = 0.3f), modifier = Modifier.size(18.dp))
-    }
-}
-
-/** Where the speed sits between the slowest and fastest, marked at 0.5×, Normal and 1.5×. */
-@Composable
-private fun SpeedScale(speed: Float) {
-    fun at(s: Float) = (s - Speed.MIN) / (Speed.MAX - Speed.MIN)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
-            val mid = size.height / 2
-            val track = 6.dp.toPx()
-            val x = size.width * at(speed)
-            drawLine(Color.White.copy(alpha = 0.18f), Offset(0f, mid), Offset(size.width, mid), track, StrokeCap.Round)
-            drawLine(Palette.accent, Offset(0f, mid), Offset(x, mid), track, StrokeCap.Round)
-            listOf(0.5f, 1f, 1.5f).forEach { s ->
-                val mx = size.width * at(s)
-                drawLine(Color.White.copy(alpha = 0.45f), Offset(mx, mid - 5.dp.toPx()), Offset(mx, mid + 5.dp.toPx()), 2.dp.toPx())
-            }
-            drawCircle(Palette.text, 8.dp.toPx(), Offset(x, mid))
-        }
-        Box(Modifier.fillMaxWidth()) {
-            Text("0.25×", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.align(Alignment.CenterStart))
-            Text("Normal", style = MaterialTheme.typography.labelSmall, color = Palette.text, modifier = Modifier.align(BiasAlignment(at(1f) * 2 - 1, 0f)))
-            Text("2×", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.align(Alignment.CenterEnd))
-        }
-    }
+private fun PanelHeading(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = Palette.muted, modifier = Modifier.padding(start = 12.dp, bottom = 4.dp))
 }
 
 sealed interface SubtitleSearch {

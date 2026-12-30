@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 object Speed {
     const val MIN = 0.25f
     const val MAX = 2f
-    /** The quick choices under the stepper. */
+    /** The usual speeds, listed to pick from; any other is reached in steps. */
     val choices = listOf(0.5f, 1f, 1.25f, 1.5f, 2f)
 
     /** [speed] moved by [steps] of 0.05, kept in range and on the 0.05 grid. */
