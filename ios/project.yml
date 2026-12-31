@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "6"
     # Set your team in Xcode (Signing & Capabilities) or pass DEVELOPMENT_TEAM on the command line.
     CODE_SIGN_STYLE: Automatic
 packages:
