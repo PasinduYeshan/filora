@@ -66,6 +66,23 @@ language. No account with us, no ads, no tracking.
 - **Smooth on the TV you already have.** 8 to 20 ms a frame in the release
   build, on a 32-bit TV too.
 
+## New in 2.3
+
+- **Series stay in Up next.** Finish an episode and the show stays on Home with
+  its next one, ready to play, until no next episode is out or you remove it.
+- **Side panels in the player.** Subtitles, Audio and Playback each have a button
+  and a panel beside the picture, so size, style, timing and speed change while
+  you watch.
+- **DTS and TrueHD sound.** The Android apps play them on devices that can't
+  decode them; they used to be silent there.
+- **Back up and restore.** Save your watchlist, progress, history and settings to
+  a file, and restore it on any of the apps. Keys are never in it.
+- **Back keeps your place.** Back goes one step at a time, to what you opened.
+- **On iPad and iPhone** (Filora for iPad and iPhone 1.3): the side panels, series
+  in Up next, picture subtitles (PGS, VobSub), and browsing while Picture in
+  Picture plays.
+- **Filora for the Mac**, built from source for now: see [On the Mac](#on-the-mac).
+
 ## New in 2.2
 
 - **A new Home.** A *Spotlight* fills the top with one title at a time: what
@@ -252,8 +269,8 @@ small window while you browse. It is one app for both, laid out for each screen;
 on an iPhone the player turns sideways by itself. It needs iPadOS or iOS 18 or
 later.
 
-**Install on an iPad or iPhone:** download `filora-ios-1.2.0.ipa` from the
-[iPad and iPhone release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.2.0)
+**Install on an iPad or iPhone:** download `filora-ios-1.3.0.ipa` from the
+[iPad and iPhone release](https://github.com/PasinduYeshan/filora/releases/tag/ipad-v1.3.0)
 and install it with [AltStore](https://altstore.io) or
 [Sideloadly](https://sideloadly.io), which sign it with your own Apple ID.
 With a free Apple ID the app has to be signed again every 7 days (AltStore can

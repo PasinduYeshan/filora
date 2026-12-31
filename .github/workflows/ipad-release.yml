@@ -27,7 +27,7 @@ jobs:
         id: version
         run: |
           tag="${GITHUB_REF_NAME#ipad-v}"
-          version="$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)".*/\1/p' ios/project.yml)"
+          version="$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)".*/\1/p' ios/project.yml | head -1)"
           if [[ "$tag" != "$version" ]]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match MARKETING_VERSION $version"
             exit 1
